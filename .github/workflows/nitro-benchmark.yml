@@ -1,5 +1,5 @@
-# v12 — Phase 0.0 bounded local development benchmark
-name: Nitro resource qualification v12
+# v13 — Phase 0.0 bounded local development benchmark
+name: Nitro resource qualification v13
 on:
   workflow_dispatch:
     inputs:
@@ -749,12 +749,12 @@ jobs:
           cat > preflight.mjs <<'JS'
           import { createPublicClient, http, zeroAddress, formatEther } from 'viem';
           import { arbitrumSepolia } from 'viem/chains';
-          import { prepareChainConfig, createRollupPrepareDeploymentParamsConfig, createRollupPrepareTransactionRequest, utils } from '@arbitrum/chain-sdk';
+          import { prepareChainConfig, createRollupPrepareDeploymentParamsConfig, createRollupPrepareTransactionRequest, createRollupGetRetryablesFees, utils } from '@arbitrum/chain-sdk';
           import fs from 'node:fs';
           const rpc='https://arbitrum-sepolia-rpc.publicnode.com';
           const client=createPublicClient({chain:arbitrumSepolia,transport:http(rpc,{timeout:15000,retryCount:1})});
           const save=(name,obj)=>{const body=JSON.stringify(obj,(_,v)=>typeof v==='bigint'?v.toString():v,2);fs.writeFileSync('evidence/'+name+'.json',body+'\n');console.log(name,body)};
-          const chainId=33333333;
+          const chainId=7733;
           // Existing public signer address for cost estimation only; roles are not assigned on chain.
           const account='0x064256591313eeb86a84a5cbcc4c6460791b96dd';
           const parentId=await client.getChainId();
@@ -769,13 +769,22 @@ jobs:
           save('parent', {parentId,head,account,balanceWei:balance,balanceEth:formatEther(balance),gasPriceWei:gasPrice,creator,creatorCodeBytes:(code.length-2)/2,bridgeCreator,bridgeCodeBytes:bridgeCode?(bridgeCode.length-2)/2:null});
           save('candidate-config',{candidateOnly:true,chainId,config,chainConfig,roleAddressesForEstimateOnly:{owner:account,batchPoster:account,validator:account}});
           try {
-            const tx=await createRollupPrepareTransactionRequest({params:{config,batchPosters:[account],validators:[account],nativeToken:zeroAddress,deployFactoriesToL2:true},account,publicClient:client,rollupCreatorVersion:'v3.2'});
-            const gas=tx.gas, fee=tx.maxFeePerGas??tx.gasPrice??gasPrice;
-            const total=gas*fee+tx.value;
-            save('unsigned-estimate',{candidateOnly:true,to:tx.to,chainId:tx.chainId,gas,maxFeePerGas:fee,valueWei:tx.value,estimatedUpperBoundWei:total,estimatedUpperBoundEth:formatEther(total),funded:balance>=total});
-            fs.writeFileSync('evidence/unsigned-candidate.json',JSON.stringify(tx,(_,v)=>typeof v==='bigint'?v.toString():v,2));
+            const fee=await createRollupGetRetryablesFees(client,{account,nativeToken:zeroAddress},'v3.2');
+            save('factory-retryable-value',{valueWei:fee,valueEth:formatEther(fee),source:'live SDK quote'});
           } catch(e) {
-            save('unsigned-estimate',{candidateOnly:true,prepared:false,error:String(e.shortMessage??e.message).slice(0,1200),fundingBalanceWei:balance});
+            save('factory-retryable-value',{quoted:false,error:String(e.shortMessage??e.message).slice(0,1200)});
+          }
+          for(const factories of [true,false]) {
+            const name=factories?'with-factories':'core-only';
+            try {
+              const tx=await createRollupPrepareTransactionRequest({params:{config,batchPosters:[account],validators:[account],nativeToken:zeroAddress,deployFactoriesToL2:factories},account,publicClient:client,rollupCreatorVersion:'v3.2'});
+              const gas=tx.gas, fee=tx.maxFeePerGas??tx.gasPrice??gasPrice;
+              const total=gas*fee+tx.value;
+              save(name,{candidateOnly:true,deployFactoriesToL2:factories,to:tx.to,chainId:tx.chainId,gas,maxFeePerGas:fee,valueWei:tx.value,estimatedUpperBoundWei:total,estimatedUpperBoundEth:formatEther(total),funded:balance>=total,remainingWei:balance-total});
+              fs.writeFileSync('evidence/unsigned-'+name+'.json',JSON.stringify(tx,(_,v)=>typeof v==='bigint'?v.toString():v,2));
+            } catch(e) {
+              save(name,{candidateOnly:true,prepared:false,error:String(e.shortMessage??e.message).slice(0,1200),fundingBalanceWei:balance});
+            }
           }
           JS
           node preflight.mjs
@@ -783,6 +792,6 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: nitro-v12-testnet-preflight
+          name: nitro-v13-testnet-preflight
           path: evidence/
           retention-days: 14
