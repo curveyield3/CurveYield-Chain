@@ -1,13 +1,13 @@
-# v5 — Phase 0.0 bounded local development benchmark
-name: Nitro resource qualification v5
+# v6 — Phase 0.0 bounded local development benchmark
+name: Nitro resource qualification v6
 on:
   workflow_dispatch:
     inputs:
       profile:
         description: Benchmark profile
         type: choice
-        options: [replay, isolated, constrained, baseline]
-        default: replay
+        options: [handover, replay, isolated, constrained, baseline]
+        default: handover
   push:
     paths:
       - '.github/workflows/nitro-benchmark.yml'
@@ -162,7 +162,7 @@ jobs:
           path: evidence/
           retention-days: 14
   isolated:
-    if: github.event_name == 'push' || inputs.profile == 'isolated' || inputs.profile == 'replay'
+    if: github.event_name == 'push' || inputs.profile == 'isolated' || inputs.profile == 'replay' || inputs.profile == 'handover'
     strategy:
       fail-fast: false
       matrix:
@@ -310,6 +310,93 @@ jobs:
           PY
           docker stats --no-stream --format '{{json .}}' cy-replay | tee evidence/replay-resources.txt
           docker exec cy-replay du -sh /tmp/cy-replay/chain | tee evidence/replay-disk.txt
+      - name: Replace sequencer and verify new published transaction
+        if: github.event_name == 'push' || inputs.profile == 'handover'
+        run: |
+          set -euo pipefail
+          cast_local() { docker exec cy-parent /opt/arbitrum-testnode/bin/cast "$@"; }
+          rpc=http://127.0.0.1:8549
+          tx=$(jq -r .transactionHash evidence/receipt.json)
+          block=$(jq -r .blockNumber evidence/receipt.json)
+          recipient=0x000000000000000000000000000000000000dEaD
+          test "$(docker inspect --format '{{.State.Running}}' cy-l3)" = false
+          # The read-only replay node remains online independently. No shared database or active original signer.
+          start=$(date +%s%N)
+          docker run -d --name cy-replacement --network container:cy-parent --no-healthcheck --memory 512m --memory-swap 512m --cpus 0.5 --env HOME=/tmp/cy-replacement --mount "type=bind,source=$PWD/runtime-config,target=/opt/arbitrum-testnode/runtime-config,readonly" --entrypoint /bin/sh "$IMAGE" -ec '
+            mkdir -p /tmp/cy-replacement/chain /tmp/cy-replacement/global
+            test -z "$(ls -A /tmp/cy-replacement/chain)"
+            test -z "$(ls -A /tmp/cy-replacement/global)"
+            echo EMPTY_REPLACEMENT_DATABASE_CONFIRMED
+            exec /usr/local/bin/nitro "$@"
+          ' sh \
+            --validation.wasm.allowed-wasm-module-roots /home/user/nitro-legacy/machines,/home/user/target/machines \
+            --conf.file=/opt/arbitrum-testnode/runtime-config/l3-nodeConfig.json \
+            --persistent.global-config=/tmp/cy-replacement/global --persistent.chain=/tmp/cy-replacement/chain \
+            --init.url= --init.latest= --node.feed.input.url= --node.feed.input.secondary-url= \
+            --node.dangerous.disable-blob-reader --node.bold.check-staker-switch-interval=1s \
+            --node.staker.dangerous.without-block-validator --node.bold.state-provider-config.check-batch-finality=false \
+            --http.addr=0.0.0.0 --http.port=8549 --http.api=net,web3,eth,txpool,debug \
+            --http.vhosts='*' --ws.addr=0.0.0.0 --ws.port=8550 --auth.port=8553 \
+            --execution.stylus-target.allow-offchain-activation
+          for i in $(seq 1 100); do
+            if cast_local receipt "$tx" --rpc-url "$rpc" --json > evidence/replacement-old-receipt.json 2>/dev/null && jq -e --arg tx "$tx" '.transactionHash == $tx and .status == "0x1"' evidence/replacement-old-receipt.json >/dev/null; then
+              echo "replacement_recovered_ms=$(( ($(date +%s%N)-start)/1000000 ))" | tee evidence/handover-time.txt
+              break
+            fi
+            if [ "$(docker inspect --format '{{.State.Running}}' cy-replacement)" != true ] || [ "$i" -eq 100 ]; then echo "Replacement did not recover"; exit 1; fi
+            sleep 2
+          done
+          cast_local block "$block" --rpc-url "$rpc" --json > evidence/replacement-old-block.json
+          # Use only the upstream public local-development account.
+          mnemonic='indoor dish desk flag debris potato excuse depart ticket judge file exit'
+          test "$(cast_local balance "$recipient" --rpc-url "$rpc")" = 1
+          cast_local send "$recipient" --value 2 --rpc-url "$rpc" --mnemonic "$mnemonic" --mnemonic-index 0 --json | tee evidence/replacement-receipt.json
+          jq -e '.status == "0x1"' evidence/replacement-receipt.json
+          newtx=$(jq -r .transactionHash evidence/replacement-receipt.json)
+          newblock=$(jq -r .blockNumber evidence/replacement-receipt.json)
+          test "$newtx" != "$tx"
+          test "$((newblock))" -gt "$((block))"
+          test "$(cast_local balance "$recipient" --rpc-url "$rpc")" = 3
+          for i in $(seq 1 60); do
+            if batch=$(cast_local call 0x00000000000000000000000000000000000000C8 'findBatchContainingBlock(uint64)(uint64)' "$((newblock))" --rpc-url "$rpc" 2>/dev/null); then
+              printf '%s\n' "$batch" | tee evidence/replacement-batch.txt
+              break
+            fi
+            if [ "$i" -eq 60 ]; then echo "Replacement batch not published"; exit 1; fi
+            sleep 2
+          done
+          # Independent read-only replay node has no sequencer feed and must receive the new transaction from the parent.
+          for i in $(seq 1 100); do
+            if cast_local receipt "$newtx" --rpc-url http://127.0.0.1:8557 --json > evidence/observer-new-receipt.json 2>/dev/null && jq -e --arg tx "$newtx" '.transactionHash == $tx and .status == "0x1"' evidence/observer-new-receipt.json >/dev/null; then
+              echo "replacement_published_and_observed_ms=$(( ($(date +%s%N)-start)/1000000 ))" | tee -a evidence/handover-time.txt
+              break
+            fi
+            if [ "$i" -eq 100 ]; then echo "Independent observer did not recover new transaction"; exit 1; fi
+            sleep 2
+          done
+          cast_local block "$newblock" --rpc-url "$rpc" --json > evidence/replacement-new-block.json
+          cast_local block "$newblock" --rpc-url http://127.0.0.1:8557 --json > evidence/observer-new-block.json
+          cast_local balance "$recipient" --block "$newblock" --rpc-url http://127.0.0.1:8557 | tee evidence/observer-balance.txt
+          python3 - <<'PY' | tee evidence/handover-verification.json
+          import json, pathlib
+          p=pathlib.Path("evidence")
+          read=lambda name:json.loads((p/name).read_text())
+          fields=["hash","stateRoot","receiptsRoot","transactionsRoot"]
+          old=read("original-block.json")
+          recovered=read("replacement-old-block.json")
+          new=read("replacement-new-block.json")
+          observer=read("observer-new-block.json")
+          assert all(old[f]==recovered[f] for f in fields)
+          assert all(new[f]==observer[f] for f in fields)
+          a,b=read("replacement-receipt.json"),read("observer-new-receipt.json")
+          assert all(a[f]==b[f] for f in ["transactionHash","blockHash","status","gasUsed"])
+          assert int((p/"observer-balance.txt").read_text())==3
+          before=int((p/"published-batch.txt").read_text().split()[0])
+          after=int((p/"replacement-batch.txt").read_text().split()[0])
+          assert after>before
+          print(json.dumps({"old_block":old["hash"],"new_block":new["hash"],"new_state_root":new["stateRoot"],"new_transaction":a["transactionHash"],"old_batch":before,"new_batch":after,"observer_balance":3},indent=2))
+          PY
+          docker stats --no-stream --format '{{json .}}' cy-replacement | tee evidence/replacement-resources.txt
       - name: Collect isolated node diagnostics and stop
         if: always()
         run: |
@@ -321,11 +408,13 @@ jobs:
           docker ps --size --filter name=cy-l3 | tee -a evidence/l3-disk.txt
           docker logs --tail 400 cy-replay > evidence/replay.log 2>&1 || true
           docker inspect --format '{{json .State}}' cy-replay > evidence/replay-final-state.txt 2>&1 || true
-          docker rm -f cy-replay cy-l3 cy-parent || true
+          docker logs --tail 400 cy-replacement > evidence/replacement.log 2>&1 || true
+          docker inspect --format '{{json .State}}' cy-replacement > evidence/replacement-final-state.txt 2>&1 || true
+          docker rm -f cy-replacement cy-replay cy-l3 cy-parent || true
       - name: Upload isolated benchmark evidence
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: nitro-v5-${{ inputs.profile || 'replay' }}-${{ matrix.memory }}
+          name: nitro-v6-${{ inputs.profile || 'handover' }}-${{ matrix.memory }}
           path: evidence/
           retention-days: 14
