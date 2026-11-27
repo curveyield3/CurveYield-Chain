@@ -1,13 +1,13 @@
-# v4 — Phase 0.0 bounded local development benchmark
-name: Nitro resource qualification v4
+# v5 — Phase 0.0 bounded local development benchmark
+name: Nitro resource qualification v5
 on:
   workflow_dispatch:
     inputs:
       profile:
         description: Benchmark profile
         type: choice
-        options: [isolated, constrained, baseline]
-        default: isolated
+        options: [replay, isolated, constrained, baseline]
+        default: replay
   push:
     paths:
       - '.github/workflows/nitro-benchmark.yml'
@@ -162,17 +162,11 @@ jobs:
           path: evidence/
           retention-days: 14
   isolated:
-    if: github.event_name == 'push' || inputs.profile == 'isolated'
+    if: github.event_name == 'push' || inputs.profile == 'isolated' || inputs.profile == 'replay'
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - memory: 512m
-            cpu: '0.5'
-          - memory: 384m
-            cpu: '0.25'
-          - memory: 256m
-            cpu: '0.1'
+        include: ${{ fromJSON(inputs.profile == 'isolated' && '[{"memory":"512m","cpu":"0.5"},{"memory":"384m","cpu":"0.25"},{"memory":"256m","cpu":"0.1"}]' || '[{"memory":"512m","cpu":"0.5"}]') }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
@@ -186,7 +180,7 @@ jobs:
           mkdir -p evidence runtime-config
           docker pull "$IMAGE"
           # Parent uses L3 bundle's parent-chain state, but starts only L1 and L2.
-          docker run -d --name cy-parent -e TESTNODE_VARIANT=l2 -e TESTNODE_L1_BLOCK_TIME=0.25 -p 127.0.0.1:8547:8547 -p 127.0.0.1:3347:8549 "$IMAGE"
+          docker run -d --name cy-parent -e TESTNODE_VARIANT=l2 -e TESTNODE_L1_BLOCK_TIME=0.25 -p 127.0.0.1:8547:8547 -p 127.0.0.1:3347:8549 -p 127.0.0.1:3357:8557 "$IMAGE"
           for i in $(seq 1 80); do
             if curl -fsS --max-time 3 -H 'Content-Type: application/json' --data '{"jsonrpc":"2.0","method":"eth_chainId","params":[],"id":1}' http://127.0.0.1:8547 | jq -e '.result == "0x64aba"' >/dev/null; then break; fi
             if [ "$i" -eq 80 ]; then echo "Parent did not start"; exit 1; fi
@@ -218,6 +212,7 @@ jobs:
           done
           docker inspect --format '{{.HostConfig.Memory}} {{.HostConfig.NanoCpus}} {{.HostConfig.MemorySwap}}' cy-l3 | tee evidence/limits.txt
       - name: Measure idle standalone L3 for two minutes
+        if: inputs.profile == 'isolated'
         run: |
           set -euo pipefail
           for i in $(seq 1 13); do
@@ -253,6 +248,68 @@ jobs:
           cast_local balance "$recipient" --rpc-url "$rpc" | tee evidence/balance-after.txt
           python3 -c 'import pathlib; p=pathlib.Path("evidence"); assert int((p/"balance-after.txt").read_text())-int((p/"balance-before.txt").read_text())==1'
           docker stats --no-stream --format '{{json .}}' cy-l3 | tee evidence/transaction-resources.txt
+      - name: Confirm published batch and recover from an empty database
+        if: github.event_name == 'push' || inputs.profile == 'replay'
+        run: |
+          set -euo pipefail
+          cast_local() { docker exec cy-parent /opt/arbitrum-testnode/bin/cast "$@"; }
+          tx=$(jq -r .transactionHash evidence/receipt.json)
+          block=$(jq -r .blockNumber evidence/receipt.json)
+          recipient=0x000000000000000000000000000000000000dEaD
+          cast_local block "$block" --rpc-url http://127.0.0.1:8549 --json > evidence/original-block.json
+          cast_local balance "$recipient" --block "$block" --rpc-url http://127.0.0.1:8549 > evidence/original-balance.txt
+          # NodeInterface reports which published parent batch contains this L3 block.
+          for i in $(seq 1 60); do
+            if batch=$(cast_local call 0x00000000000000000000000000000000000000C8 'findBatchContainingBlock(uint64)(uint64)' "$((block))" --rpc-url http://127.0.0.1:8549 2>/dev/null); then
+              printf '%s\n' "$batch" | tee evidence/published-batch.txt
+              break
+            fi
+            if [ "$i" -eq 60 ]; then echo "Batch publication not observed"; exit 1; fi
+            sleep 2
+          done
+          # Stop the only sequencer; replacement will read only the local parent RPC.
+          docker stop -t 20 cy-l3
+          start=$(date +%s%N)
+          docker run -d --name cy-replay --network container:cy-parent --no-healthcheck --memory 512m --memory-swap 512m --cpus 0.5 --env HOME=/tmp/cy-replay --mount "type=bind,source=$PWD/runtime-config,target=/opt/arbitrum-testnode/runtime-config,readonly" --entrypoint /bin/sh "$IMAGE" -ec '
+            mkdir -p /tmp/cy-replay/chain /tmp/cy-replay/global
+            test -z "$(ls -A /tmp/cy-replay/chain)"
+            test -z "$(ls -A /tmp/cy-replay/global)"
+            echo EMPTY_DATABASE_CONFIRMED
+            exec /usr/local/bin/nitro "$@"
+          ' sh \
+            --validation.wasm.allowed-wasm-module-roots /home/user/nitro-legacy/machines,/home/user/target/machines \
+            --conf.file=/opt/arbitrum-testnode/runtime-config/l3-nodeConfig.json \
+            --persistent.global-config=/tmp/cy-replay/global --persistent.chain=/tmp/cy-replay/chain \
+            --init.url= --init.latest= --node.sequencer=false --node.delayed-sequencer.enable=false \
+            --execution.sequencer.enable=false --execution.forwarding-target=null --node.batch-poster.enable=false \
+            --node.staker.enable=false --node.feed.input.url= --node.feed.input.secondary-url= --node.feed.output.enable=false \
+            --node.dangerous.disable-blob-reader --http.addr=0.0.0.0 --http.port=8557 --http.api=net,web3,eth \
+            --http.vhosts='*' --ws.port=8558 --auth.port=8559
+          for i in $(seq 1 100); do
+            if cast_local receipt "$tx" --rpc-url http://127.0.0.1:8557 --json > evidence/replay-receipt.json 2>/dev/null && jq -e --arg tx "$tx" '.transactionHash == $tx and .status == "0x1"' evidence/replay-receipt.json >/dev/null; then
+              echo "replay_ms=$(( ($(date +%s%N)-start)/1000000 ))" | tee evidence/replay-time.txt
+              break
+            fi
+            if [ "$(docker inspect --format '{{.State.Running}}' cy-replay)" != true ] || [ "$i" -eq 100 ]; then echo "Replay did not recover transaction"; exit 1; fi
+            sleep 2
+          done
+          cast_local block "$block" --rpc-url http://127.0.0.1:8557 --json > evidence/replay-block.json
+          cast_local balance "$recipient" --block "$block" --rpc-url http://127.0.0.1:8557 > evidence/replay-balance.txt
+          python3 - <<'PY' | tee evidence/replay-verification.json
+          import json, pathlib
+          p=pathlib.Path("evidence")
+          original=json.loads((p/"original-block.json").read_text())
+          replay=json.loads((p/"replay-block.json").read_text())
+          a=json.loads((p/"receipt.json").read_text())
+          b=json.loads((p/"replay-receipt.json").read_text())
+          fields=["hash","stateRoot","receiptsRoot","transactionsRoot"]
+          assert all(original[f]==replay[f] for f in fields)
+          assert all(a[f]==b[f] for f in ["transactionHash","blockHash","status","gasUsed"])
+          assert (p/"original-balance.txt").read_text()==(p/"replay-balance.txt").read_text()
+          print(json.dumps({"matching_roots":{f:original[f] for f in fields},"matching_receipt":a["transactionHash"],"matching_balance":(p/"replay-balance.txt").read_text().strip()},indent=2))
+          PY
+          docker stats --no-stream --format '{{json .}}' cy-replay | tee evidence/replay-resources.txt
+          docker exec cy-replay du -sh /tmp/cy-replay/chain | tee evidence/replay-disk.txt
       - name: Collect isolated node diagnostics and stop
         if: always()
         run: |
@@ -262,11 +319,13 @@ jobs:
           docker logs --tail 200 cy-parent > evidence/parent.log 2>&1 || true
           docker exec cy-l3 du -sh /opt/arbitrum-testnode/runtime/l3node | tee evidence/l3-disk.txt || true
           docker ps --size --filter name=cy-l3 | tee -a evidence/l3-disk.txt
-          docker rm -f cy-l3 cy-parent || true
+          docker logs --tail 400 cy-replay > evidence/replay.log 2>&1 || true
+          docker inspect --format '{{json .State}}' cy-replay > evidence/replay-final-state.txt 2>&1 || true
+          docker rm -f cy-replay cy-l3 cy-parent || true
       - name: Upload isolated benchmark evidence
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: nitro-isolated-v4-${{ matrix.memory }}
+          name: nitro-v5-${{ inputs.profile || 'replay' }}-${{ matrix.memory }}
           path: evidence/
           retention-days: 14
