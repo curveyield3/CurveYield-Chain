@@ -1,5 +1,5 @@
-# v7 — Phase 0.0 bounded local development benchmark
-name: Nitro resource qualification v7
+# v8 — Phase 0.0 bounded local development benchmark
+name: Nitro resource qualification v8
 on:
   workflow_dispatch:
     inputs:
@@ -249,6 +249,14 @@ jobs:
               networks:
                 - architecture: evm
                   evm: {chainId: 412346}
+                  selectionPolicy:
+                    evalFunc: |
+                      (upstreams, ctx) => {
+                        const healthy = upstreams.removeCordoned()
+                        const pool = healthy.length ? healthy : upstreams
+                        return pool.byTag('!tier:fallback').sortByScore(PREFER_FASTEST)
+                          .concat(pool.byTag('tier:fallback').sortByScore(PREFER_FASTEST))
+                      }
                   failsafe:
                     - matchMethod: "*"
                       timeout: {duration: 25s}
@@ -367,7 +375,7 @@ jobs:
           python3 -c 'import pathlib; p=pathlib.Path("evidence"); assert int((p/"balance-after.txt").read_text())-int((p/"balance-before.txt").read_text())==1'
           docker stats --no-stream --format '{{json .}}' cy-l3 | tee evidence/transaction-resources.txt
       - name: Confirm published batch and recover from an empty database
-        if: github.event_name == 'push' || inputs.profile == 'replay'
+        if: github.event_name == 'push' || inputs.profile == 'replay' || inputs.profile == 'handover' || inputs.profile == 'rpc'
         run: |
           set -euo pipefail
           cast_local() { docker exec cy-parent /opt/arbitrum-testnode/bin/cast "$@"; }
@@ -429,7 +437,7 @@ jobs:
           docker stats --no-stream --format '{{json .}}' cy-replay | tee evidence/replay-resources.txt
           docker exec cy-replay du -sh /tmp/cy-replay/chain | tee evidence/replay-disk.txt
       - name: Replace sequencer and verify new published transaction
-        if: github.event_name == 'push' || inputs.profile == 'handover'
+        if: inputs.profile == 'handover'
         run: |
           set -euo pipefail
           cast_local() { docker exec cy-parent /opt/arbitrum-testnode/bin/cast "$@"; }
@@ -521,6 +529,7 @@ jobs:
           mkdir -p evidence
           docker inspect --format '{{json .State}}' cy-l3 | tee evidence/final-state.txt || true
           docker logs --tail 400 cy-l3 > evidence/l3.log 2>&1 || true
+          if [ "$(docker inspect --format '{{.State.ExitCode}}' cy-l3 2>/dev/null || echo 0)" != 0 ]; then tail -50 evidence/l3.log; fi
           docker logs --tail 200 cy-parent > evidence/parent.log 2>&1 || true
           docker exec cy-l3 du -sh /opt/arbitrum-testnode/runtime/l3node | tee evidence/l3-disk.txt || true
           docker ps --size --filter name=cy-l3 | tee -a evidence/l3-disk.txt
@@ -535,6 +544,6 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: nitro-v7-${{ inputs.profile || 'rpc' }}-${{ matrix.memory }}
+          name: nitro-v8-${{ inputs.profile || 'rpc' }}-${{ matrix.memory }}
           path: evidence/
           retention-days: 14
