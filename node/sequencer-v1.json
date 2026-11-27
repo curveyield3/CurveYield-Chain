@@ -1,0 +1,46 @@
+{
+  "parent-chain": {
+    "connection": {
+      "url": "http://127.0.0.1:4008"
+    }
+  },
+  "http": {
+    "addr": "127.0.0.1",
+    "port": 8449,
+    "vhosts": [
+      "localhost",
+      "127.0.0.1"
+    ]
+  },
+  "node": {
+    "sequencer": true,
+    "delayed-sequencer": {
+      "enable": true,
+      "use-merge-finality": true
+    },
+    "batch-poster": {
+      "enable": true,
+      "max-calldata-batch-size": 90000,
+      "max-delay": "30s",
+      "poll-interval": "5s"
+    },
+    "staker": {
+      "enable": false
+    },
+    "feed": {
+      "output": {
+        "enable": false
+      }
+    },
+    "dangerous": {
+      "no-sequencer-coordinator": true
+    }
+  },
+  "execution": {
+    "forwarding-target": "",
+    "sequencer": {
+      "enable": true,
+      "max-tx-data-size": 85000
+    }
+  }
+}
