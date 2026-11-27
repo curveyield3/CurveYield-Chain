@@ -1,13 +1,13 @@
-# v8 — Phase 0.0 bounded local development benchmark
-name: Nitro resource qualification v8
+# v9 — Phase 0.0 bounded local development benchmark
+name: Nitro resource qualification v9
 on:
   workflow_dispatch:
     inputs:
       profile:
         description: Benchmark profile
         type: choice
-        options: [rpc, handover, replay, isolated, constrained, baseline]
-        default: rpc
+        options: [public-rpc, rpc, handover, replay, isolated, constrained, baseline]
+        default: public-rpc
   push:
     paths:
       - '.github/workflows/nitro-benchmark.yml'
@@ -162,7 +162,7 @@ jobs:
           path: evidence/
           retention-days: 14
   isolated:
-    if: github.event_name == 'push' || inputs.profile == 'isolated' || inputs.profile == 'replay' || inputs.profile == 'handover' || inputs.profile == 'rpc'
+    if: github.event_name == 'workflow_dispatch' && (inputs.profile == 'isolated' || inputs.profile == 'replay' || inputs.profile == 'handover' || inputs.profile == 'rpc')
     strategy:
       fail-fast: false
       matrix:
@@ -545,5 +545,132 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: nitro-v8-${{ inputs.profile || 'rpc' }}-${{ matrix.memory }}
+          path: evidence/
+          retention-days: 14
+  public-rpc:
+    if: github.event_name == 'push' || inputs.profile == 'public-rpc'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      ERPC_IMAGE: ghcr.io/erpc/erpc@sha256:1d0687aa7b8eb13253a5802e0d56e23a39a0add25b4defd22eeb4985ef654c5c
+    steps:
+      - name: Start pinned router with public Arbitrum upstreams
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          cat > public-rpc.yaml <<'YAML'
+          logLevel: warn
+          server:
+            httpHostV4: 127.0.0.1
+            httpPortV4: 4000
+            maxTimeout: 25s
+          metrics:
+            enabled: true
+            hostV4: 127.0.0.1
+            port: 4001
+          projects:
+            - id: parent
+              scoreMetricsWindowSize: 60s
+              upstreamDefaults:
+                evm:
+                  statePollerInterval: 30s
+                failsafe:
+                  - matchMethod: "*"
+                    timeout: {duration: 8s}
+                    retry: {maxAttempts: 1}
+              networkDefaults:
+                selectionPolicy:
+                  evalFunc: |
+                    (upstreams, ctx) => {
+                      const healthy = upstreams.removeCordoned()
+                      const pool = healthy.length ? healthy : upstreams
+                      return pool.byTag('!tier:fallback').sortByScore(PREFER_FASTEST)
+                        .concat(pool.byTag('tier:fallback').sortByScore(PREFER_FASTEST))
+                    }
+                failsafe:
+                  - matchMethod: "*"
+                    timeout: {duration: 20s}
+                    retry: {maxAttempts: 3, delay: 200ms}
+              networks:
+                - architecture: evm
+                  evm: {chainId: 42161}
+                - architecture: evm
+                  evm: {chainId: 421614}
+              upstreams:
+                - id: official-one
+                  endpoint: https://arb1.arbitrum.io/rpc
+                  evm: {chainId: 42161}
+                - id: publicnode-one
+                  endpoint: https://arbitrum-one-rpc.publicnode.com
+                  evm: {chainId: 42161}
+                  tags: ["tier:fallback"]
+                - id: official-sepolia
+                  endpoint: https://sepolia-rollup.arbitrum.io/rpc
+                  evm: {chainId: 421614}
+                - id: publicnode-sepolia
+                  endpoint: https://arbitrum-sepolia-rpc.publicnode.com
+                  evm: {chainId: 421614}
+                  tags: ["tier:fallback"]
+          YAML
+          docker pull "$ERPC_IMAGE"
+          docker run --rm --network host --mount "type=bind,source=$PWD/public-rpc.yaml,target=/erpc.yaml,readonly" "$ERPC_IMAGE" /erpc-server validate /erpc.yaml | tee evidence/public-validation.json
+          docker run -d --name cy-public-router --network host --memory 256m --memory-swap 256m --cpus 0.25 --mount "type=bind,source=$PWD/public-rpc.yaml,target=/erpc.yaml,readonly" "$ERPC_IMAGE"
+          cp public-rpc.yaml evidence/public-rpc.yaml
+          for i in $(seq 1 20); do
+            if curl -fsS --max-time 2 http://127.0.0.1:4001/metrics >/dev/null; then break; fi
+            if [ "$i" -eq 20 ]; then exit 1; fi
+            sleep 1
+          done
+      - name: Verify both public parents using bounded read-only RPC requests
+        run: |
+          set -euo pipefail
+          python3 - <<'PY' | tee evidence/public-probes.jsonl
+          import urllib.request, json, time, concurrent.futures
+          targets={
+             42161:("https://arb1.arbitrum.io/rpc","https://arbitrum-one-rpc.publicnode.com",100000000),
+             421614:("https://sepolia-rollup.arbitrum.io/rpc","https://arbitrum-sepolia-rpc.publicnode.com",10000000)
+          }
+          def rpc(url,method,params):
+              start=time.monotonic()
+              req=urllib.request.Request(url,data=json.dumps({"jsonrpc":"2.0","id":1,"method":method,"params":params}).encode(),headers={"Content-Type":"application/json"})
+              with urllib.request.urlopen(req,timeout=15) as response:
+                  obj=json.load(response)
+              if "error" in obj: raise ValueError(str(obj["error"])[:250])
+              return obj["result"],round((time.monotonic()-start)*1000,2)
+          def check(chain,provider,url,block):
+              record={"chain":chain,"provider":provider,"checks":{}}
+              methods=[("eth_chainId",[],lambda v:int(v,16)==chain),("eth_blockNumber",[],lambda v:int(v,16)>block),("eth_getBlockByNumber",[hex(block),False],lambda v:bool(v and int(v["number"],16)==block)),("eth_getLogs",[{"fromBlock":hex(block),"toBlock":hex(block),"address":"0x0000000000000000000000000000000000000000"}],lambda v:isinstance(v,list)),("eth_getBalance",["0x0000000000000000000000000000000000000000",hex(block)],lambda v:isinstance(v,str) and v.startswith("0x"))]
+              for method,params,valid in methods:
+                  try:
+                      result,ms=rpc(url,method,params)
+                      assert valid(result)
+                      value=result["hash"] if method=="eth_getBlockByNumber" else len(result) if method=="eth_getLogs" else result
+                      record["checks"][method]={"ok":True,"ms":ms,"value":value}
+                  except Exception as e: record["checks"][method]={"ok":False,"error":str(e)[:250]}
+              return record
+          with concurrent.futures.ThreadPoolExecutor(max_workers=6) as pool:
+              futures=[pool.submit(check,chain,name,url,block) for chain,(official,publicnode,block) in targets.items() for name,url in [("official",official),("publicnode",publicnode),("router",f"http://127.0.0.1:4000/parent/evm/{chain}")]]
+              results=[f.result() for f in futures]
+          for r in results: print(json.dumps(r),flush=True)
+          for chain in targets:
+              rows=[r for r in results if r["chain"]==chain]
+              router=next(r for r in rows if r["provider"]=="router")
+              assert all(router["checks"][m]["ok"] for m in ["eth_chainId","eth_blockNumber","eth_getBlockByNumber","eth_getLogs"]), router
+              hashes=[r["checks"]["eth_getBlockByNumber"]["value"] for r in rows if r["checks"]["eth_getBlockByNumber"]["ok"]]
+              assert len(hashes)>=2 and len(set(hashes))==1, (chain,hashes)
+          PY
+          docker stats --no-stream --format '{{json .}}' cy-public-router | tee evidence/public-router-resources.txt
+      - name: Collect public router evidence and stop
+        if: always()
+        run: |
+          mkdir -p evidence
+          docker logs --tail 200 cy-public-router > evidence/public-router.log 2>&1 || true
+          curl -fsS --max-time 5 http://127.0.0.1:4001/metrics > evidence/public-router-metrics.txt || true
+          docker rm -f cy-public-router || true
+      - name: Upload public RPC evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nitro-v9-public-rpc
           path: evidence/
           retention-days: 14
