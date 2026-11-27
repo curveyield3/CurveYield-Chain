@@ -1,5 +1,5 @@
-# v11 — Phase 0.0 bounded local development benchmark
-name: Nitro resource qualification v11
+# v12 — Phase 0.0 bounded local development benchmark
+name: Nitro resource qualification v12
 on:
   workflow_dispatch:
     inputs:
@@ -754,7 +754,7 @@ jobs:
           const rpc='https://arbitrum-sepolia-rpc.publicnode.com';
           const client=createPublicClient({chain:arbitrumSepolia,transport:http(rpc,{timeout:15000,retryCount:1})});
           const save=(name,obj)=>{const body=JSON.stringify(obj,(_,v)=>typeof v==='bigint'?v.toString():v,2);fs.writeFileSync('evidence/'+name+'.json',body+'\n');console.log(name,body)};
-          const chainId=3333333;
+          const chainId=33333333;
           // Existing public signer address for cost estimation only; roles are not assigned on chain.
           const account='0x064256591313eeb86a84a5cbcc4c6460791b96dd';
           const parentId=await client.getChainId();
@@ -783,6 +783,6 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: nitro-v11-testnet-preflight
+          name: nitro-v12-testnet-preflight
           path: evidence/
           retention-days: 14
