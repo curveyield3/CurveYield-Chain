@@ -1,10 +1,10 @@
-# CurveYield Chain documentation (v13)
+# CurveYield Chain documentation (v14)
 
 Consolidated project record, 2026-11-27.
 
 | Document | Purpose |
 |---|---|
-| [Master plan and architecture](master-plan-v13.md) | Agreed direction, decisions, architecture and sequential milestone ledger |
+| [Master plan and architecture](master-plan-v14.md) | Agreed direction, decisions, architecture and sequential milestone ledger |
 | [Infrastructure research](research-v1.md) | Nitro requirements, tuning hypotheses, free compute, persistence and cost estimates |
 | [Verified benchmark history](benchmarks-v1.md) | Complete original benchmark record, failure diagnoses, measured results and evidence links |
 | [RPC and Cloudflare architecture](rpc-architecture-v1.md) | BlockPI-first parent routing, stable public RPC and qualification criteria |
@@ -14,8 +14,8 @@ Consolidated project record, 2026-11-27.
 | [Verified testnet deployment](testnet-deployment-v2.json) | Actual core contracts, genesis, receipt and gas fee for testnet 7733 |
 | [Candidate parent RPC configuration](parent-rpc-v2.yaml) | Updated candidate; private account setup still pending |
 
-Current state: six local milestones completed; stage 0.0.7 private RPC deferred; stage 0.0.8 public edge offline verified. Stage 0.0.9 replacement core rollup 7733 deployed at block 333243714, 0.01 WETH initial base stake verified. Prior v1 observer/sequencer evidence remains historical. Replacement observer, batch publication, staking, token bridge and live origin pending; paced Tenderly qualification v21 underway. Remaining observed test ETH: 0.025672472474474.
+Current state: six local milestones completed; stage 0.0.7 private RPC deferred; stage 0.0.8 public edge offline verified. Stage 0.0.9 replacement core rollup 7733 deployed at block 333243714, 0.01 WETH initial base stake verified. Prior v1 observer/sequencer evidence remains historical. Replacement observer, batch publication, staking, token bridge and live origin pending; paced Tenderly qualification v21 passed (8/8, zero rate-limit responses). Remaining observed test ETH: 0.025672472474474.
 
 Implementation: [existing benchmark workflow](../.github/workflows/nitro-benchmark.yml). Keep historical evidence immutable; increment document versions when replacing delivered documentation and update links. Distinguish measured results from hypotheses and current decisions from deferred options.
 
-Historical versions: [master plan v12](master-plan-v12.md), [master plan v11](master-plan-v11.md), [master plan v10](master-plan-v10.md), [master plan v9](master-plan-v9.md), [master plan v8](master-plan-v8.md), [master plan v7](master-plan-v7.md), [master plan v6](master-plan-v6.md), [master plan v5](master-plan-v5.md), [master plan v4](master-plan-v4.md), [master plan v3](master-plan-v3.md), [master plan v2](master-plan-v2.md), [master plan v1](master-plan-v1.md), [RPC candidate v1](parent-rpc-v1.yaml). The [initial RPC design](rpc-architecture-v1.md) is supplemented by the qualification results and v2 config.
+Historical versions: [master plan v13](master-plan-v13.md), [master plan v12](master-plan-v12.md), [master plan v11](master-plan-v11.md), [master plan v10](master-plan-v10.md), [master plan v9](master-plan-v9.md), [master plan v8](master-plan-v8.md), [master plan v7](master-plan-v7.md), [master plan v6](master-plan-v6.md), [master plan v5](master-plan-v5.md), [master plan v4](master-plan-v4.md), [master plan v3](master-plan-v3.md), [master plan v2](master-plan-v2.md), [master plan v1](master-plan-v1.md), [RPC candidate v1](parent-rpc-v1.yaml). The [initial RPC design](rpc-architecture-v1.md) is supplemented by the qualification results and v2 config.
