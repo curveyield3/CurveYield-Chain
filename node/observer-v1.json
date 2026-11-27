@@ -1,0 +1,50 @@
+{
+  "chain": {
+    "info-json": "[{\"chain-id\":7733,\"parent-chain-id\":421614,\"parent-chain-is-arbitrum\":true,\"chain-name\":\"CurveYield Testnet\",\"chain-config\":{\"chainId\":7733,\"homesteadBlock\":0,\"daoForkBlock\":null,\"daoForkSupport\":true,\"eip150Block\":0,\"eip150Hash\":\"0x0000000000000000000000000000000000000000000000000000000000000000\",\"eip155Block\":0,\"eip158Block\":0,\"byzantiumBlock\":0,\"constantinopleBlock\":0,\"petersburgBlock\":0,\"istanbulBlock\":0,\"muirGlacierBlock\":0,\"berlinBlock\":0,\"londonBlock\":0,\"clique\":{\"period\":0,\"epoch\":0},\"arbitrum\":{\"EnableArbOS\":true,\"AllowDebugPrecompiles\":false,\"DataAvailabilityCommittee\":false,\"InitialArbOSVersion\":51,\"InitialChainOwner\":\"0x064256591313eeb86a84a5cbcc4c6460791b96dd\",\"GenesisBlockNum\":0,\"MaxCodeSize\":24576,\"MaxInitCodeSize\":49152}},\"rollup\":{\"bridge\":\"0xd789ac3bc7d817c107912b62bbcd6c40a3388f3b\",\"inbox\":\"0xb07fee94ad554f4d9aebd9de03980f1887c105a4\",\"sequencer-inbox\":\"0xf6c1171ddaa94f6649d82e26c46c7fe5f85490c4\",\"rollup\":\"0x6c0627e0cb261b6f09306050abf1d731bb0420de\",\"validator-wallet-creator\":\"0xb7fe37712e46f28c8f22ec4baa33a09fb8b52bd0\",\"stake-token\":\"0x980b62da83eff3d4576c647993b0c1d7faf17c73\",\"deployed-at\":333233171}}]",
+    "name": "CurveYield Testnet"
+  },
+  "parent-chain": {
+    "connection": {
+      "url": "https://arbitrum-sepolia-rpc.publicnode.com"
+    }
+  },
+  "http": {
+    "addr": "0.0.0.0",
+    "port": 8449,
+    "vhosts": [
+      "*"
+    ],
+    "api": [
+      "eth",
+      "net",
+      "web3"
+    ]
+  },
+  "node": {
+    "sequencer": false,
+    "delayed-sequencer": {
+      "enable": false
+    },
+    "batch-poster": {
+      "enable": false
+    },
+    "staker": {
+      "enable": false
+    },
+    "feed": {
+      "input": {
+        "url": [],
+        "secondary-url": []
+      },
+      "output": {
+        "enable": false
+      }
+    }
+  },
+  "execution": {
+    "forwarding-target": "null",
+    "sequencer": {
+      "enable": false
+    }
+  }
+}
