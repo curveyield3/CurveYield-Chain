@@ -1,13 +1,13 @@
-# v3 — Phase 0.0 bounded local development benchmark
-name: Nitro resource qualification v3
+# v4 — Phase 0.0 bounded local development benchmark
+name: Nitro resource qualification v4
 on:
   workflow_dispatch:
     inputs:
       profile:
         description: Benchmark profile
         type: choice
-        options: [constrained, baseline]
-        default: constrained
+        options: [isolated, constrained, baseline]
+        default: isolated
   push:
     paths:
       - '.github/workflows/nitro-benchmark.yml'
@@ -83,7 +83,7 @@ jobs:
           path: evidence/
           retention-days: 14
   constrained:
-    if: github.event_name == 'push' || inputs.profile == 'constrained'
+    if: github.event_name == 'workflow_dispatch' && inputs.profile == 'constrained'
     strategy:
       fail-fast: false
       matrix:
@@ -159,5 +159,114 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: nitro-constrained-v3-${{ matrix.memory }}
+          path: evidence/
+          retention-days: 14
+  isolated:
+    if: github.event_name == 'push' || inputs.profile == 'isolated'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - memory: 512m
+            cpu: '0.5'
+          - memory: 384m
+            cpu: '0.25'
+          - memory: 256m
+            cpu: '0.1'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      IMAGE: ghcr.io/offchainlabs/arbitrum-litro@sha256:a97b91a91e22f7b8d8a5a104fdcdad7d24136e7caab42d4341bf67fb300717ec
+      MEMORY: ${{ matrix.memory }}
+      CPU: ${{ matrix.cpu }}
+    steps:
+      - name: Prepare isolated local parent and L3 config
+        run: |
+          set -euo pipefail
+          mkdir -p evidence runtime-config
+          docker pull "$IMAGE"
+          # Parent uses L3 bundle's parent-chain state, but starts only L1 and L2.
+          docker run -d --name cy-parent -e TESTNODE_VARIANT=l2 -e TESTNODE_L1_BLOCK_TIME=0.25 -p 127.0.0.1:8547:8547 -p 127.0.0.1:3347:8549 "$IMAGE"
+          for i in $(seq 1 80); do
+            if curl -fsS --max-time 3 -H 'Content-Type: application/json' --data '{"jsonrpc":"2.0","method":"eth_chainId","params":[],"id":1}' http://127.0.0.1:8547 | jq -e '.result == "0x64aba"' >/dev/null; then break; fi
+            if [ "$i" -eq 80 ]; then echo "Parent did not start"; exit 1; fi
+            sleep 2
+          done
+          docker cp cy-parent:/opt/arbitrum-testnode/runtime-config/. runtime-config/
+          chmod -R a+rX runtime-config
+          test -s runtime-config/l3-nodeConfig.json
+          # Do not expose the parent or sequencer beyond the runner.
+      - name: Boot standalone Nitro L3 with hard limits
+        run: |
+          set -euo pipefail
+          start=$(date +%s%N)
+          docker run -d --name cy-l3 --network container:cy-parent --no-healthcheck --memory "$MEMORY" --memory-swap "$MEMORY" --cpus "$CPU" --env HOME=/opt/arbitrum-testnode/runtime/l3node --mount "type=bind,source=$PWD/runtime-config,target=/opt/arbitrum-testnode/runtime-config,readonly" --entrypoint /usr/local/bin/nitro "$IMAGE" \
+            --validation.wasm.allowed-wasm-module-roots /home/user/nitro-legacy/machines,/home/user/target/machines \
+            --conf.file=/opt/arbitrum-testnode/runtime-config/l3-nodeConfig.json \
+            --node.dangerous.disable-blob-reader --node.bold.check-staker-switch-interval=1s \
+            --node.staker.dangerous.without-block-validator --node.bold.state-provider-config.check-batch-finality=false \
+            --http.addr=0.0.0.0 --http.port=8549 --http.api=net,web3,eth,txpool,debug \
+            --http.vhosts='*' --ws.addr=0.0.0.0 --ws.port=8550 --auth.port=8553 \
+            --execution.stylus-target.allow-offchain-activation
+          for i in $(seq 1 100); do
+            if curl -fsS --max-time 3 -H 'Content-Type: application/json' --data '{"jsonrpc":"2.0","method":"eth_chainId","params":[],"id":1}' http://127.0.0.1:3347 | jq -e '.result == "0x51615"' >/dev/null; then
+              echo "ready_ms=$(( ($(date +%s%N)-start)/1000000 ))" | tee evidence/readiness.txt
+              break
+            fi
+            if [ "$(docker inspect --format '{{.State.Running}}' cy-l3)" != true ] || [ "$i" -eq 100 ]; then exit 1; fi
+            sleep 2
+          done
+          docker inspect --format '{{.HostConfig.Memory}} {{.HostConfig.NanoCpus}} {{.HostConfig.MemorySwap}}' cy-l3 | tee evidence/limits.txt
+      - name: Measure idle standalone L3 for two minutes
+        run: |
+          set -euo pipefail
+          for i in $(seq 1 13); do
+            {
+              date -u
+              docker stats --no-stream --format '{{json .}}' cy-l3
+              docker top cy-l3 -eo pid,pcpu,rss,comm
+              pid=$(docker inspect --format '{{.State.Pid}}' cy-l3)
+              sudo grep -E '^(Rss|Pss|Swap):' "/proc/$pid/smaps_rollup"
+              sudo cat "/proc/$pid/stat"
+              curl -fsS --max-time 10 -H 'Content-Type: application/json' --data '{"jsonrpc":"2.0","method":"eth_blockNumber","params":[],"id":1}' http://127.0.0.1:3347 | jq -e '.result'
+            } | tee -a evidence/idle.txt
+            if [ "$i" -lt 13 ]; then sleep 10; fi
+          done
+      - name: Execute a local development transfer
+        run: |
+          set -euo pipefail
+          # Upstream public development mnemonic, never a production wallet.
+          mnemonic='indoor dish desk flag debris potato excuse depart ticket judge file exit'
+          cast_local() { docker exec cy-parent /opt/arbitrum-testnode/bin/cast "$@"; }
+          rpc=http://127.0.0.1:8549
+          funded=''
+          for index in 0 3 4 5 1 2; do
+            address=$(cast_local wallet address --mnemonic "$mnemonic" --mnemonic-index "$index")
+            balance=$(cast_local balance "$address" --rpc-url "$rpc")
+            if python3 -c 'import sys; sys.exit(0 if int(sys.argv[1])>10**15 else 1)' "$balance"; then funded=$index; break; fi
+          done
+          if [ -z "$funded" ]; then echo "No pre-funded local L3 account found" | tee evidence/transaction.txt; exit 1; fi
+          recipient=0x000000000000000000000000000000000000dEaD
+          cast_local balance "$recipient" --rpc-url "$rpc" | tee evidence/balance-before.txt
+          cast_local send "$recipient" --value 1 --rpc-url "$rpc" --mnemonic "$mnemonic" --mnemonic-index "$funded" --json | tee evidence/receipt.json
+          jq -e '.status == "0x1" or .status == 1' evidence/receipt.json
+          cast_local balance "$recipient" --rpc-url "$rpc" | tee evidence/balance-after.txt
+          python3 -c 'import pathlib; p=pathlib.Path("evidence"); assert int((p/"balance-after.txt").read_text())-int((p/"balance-before.txt").read_text())==1'
+          docker stats --no-stream --format '{{json .}}' cy-l3 | tee evidence/transaction-resources.txt
+      - name: Collect isolated node diagnostics and stop
+        if: always()
+        run: |
+          mkdir -p evidence
+          docker inspect --format '{{json .State}}' cy-l3 | tee evidence/final-state.txt || true
+          docker logs --tail 400 cy-l3 > evidence/l3.log 2>&1 || true
+          docker logs --tail 200 cy-parent > evidence/parent.log 2>&1 || true
+          docker exec cy-l3 du -sh /opt/arbitrum-testnode/runtime/l3node | tee evidence/l3-disk.txt || true
+          docker ps --size --filter name=cy-l3 | tee -a evidence/l3-disk.txt
+          docker rm -f cy-l3 cy-parent || true
+      - name: Upload isolated benchmark evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nitro-isolated-v4-${{ matrix.memory }}
           path: evidence/
           retention-days: 14
