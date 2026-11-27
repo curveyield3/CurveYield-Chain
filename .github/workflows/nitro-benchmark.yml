@@ -1,5 +1,5 @@
-# v26 — Phase 0.0 bounded local development benchmark
-name: Nitro resource qualification v26
+# v27 — Phase 0.0 bounded local development benchmark
+name: Nitro resource qualification v27
 on:
   workflow_dispatch:
     inputs:
@@ -817,19 +817,19 @@ jobs:
               with urllib.request.urlopen(q,timeout=90) as r: a=json.load(r)
               assert a["id"]==i and "result" in a,a
               return a["result"]
-          calls=[("eth_chainId",[]),("eth_getBlockByNumber",["safe",False]),("eth_getBlockByNumber",["finalized",False]),("eth_call",[{"to":"0x6c0627e0cb261b6f09306050abf1d731bb0420de","data":"0x45e38b64"},"finalized"]),("eth_call",[{"to":"0x670146b999f87287697961879dfd47aa268461f3","data":"0x45e38b64"},"latest"]),("eth_chainId",[]),("eth_blockNumber",[]),("eth_chainId",[])]
+          calls=[("eth_chainId",[]),("eth_getBlockByNumber",["safe",False]),("eth_getBlockByNumber",["finalized",False]),("eth_call",[{"to":"0x6c0627e0cb261b6f09306050abf1d731bb0420de","data":"0x45e38b64"},"finalized"]),("eth_call",[{"to":"0x5ae53523bf38044375de1be2d97bbcbe1fc79790","data":"0x45e38b64"},"latest"]),("eth_chainId",[]),("eth_blockNumber",[]),("eth_chainId",[])]
           started=time.monotonic()
           with ThreadPoolExecutor(max_workers=8) as ex: results=list(ex.map(lambda x:rpc(x[0],*x[1]),enumerate(calls)))
           assert int(results[0],16)==421614 and int(results[3],16)==75 and int(results[4],16)==75
           rows=[json.loads(x) for x in open("evidence/pacer.jsonl") if x.startswith("{")]
           gaps=[b["start"]-a["start"] for a,b in zip(rows,rows[1:])]
           assert len(rows)>=8 and min(gaps)>=0.99
-          print(json.dumps({"requests":len(calls),"upstreamAttempts":len(rows),"minStartGapSeconds":min(gaps),"elapsedSeconds":time.monotonic()-started,"rateLimitedAttempts":sum(x["limited"] for x in rows),"finalizedParentBlock":int(results[2]["number"],16),"replacementBlock":333244942,"replacementFinalized":int(results[2]["number"],16)>=333244942},indent=2))
+          print(json.dumps({"requests":len(calls),"upstreamAttempts":len(rows),"minStartGapSeconds":min(gaps),"elapsedSeconds":time.monotonic()-started,"rateLimitedAttempts":sum(x["limited"] for x in rows),"finalizedParentBlock":int(results[2]["number"],16),"replacementBlock":333243714,"replacementFinalized":int(results[2]["number"],16)>=333243714},indent=2))
           PY
       - name: Boot official Nitro observer or Watchtower from empty local state
-        if: github.event_name == 'workflow_dispatch' && (inputs.profile == 'testnet-observer' || inputs.profile == 'testnet-watchtower')
+        if: github.event_name == 'push' || inputs.profile == 'testnet-observer' || inputs.profile == 'testnet-watchtower'
         env:
-          WATCHTOWER: ${{ inputs.profile == 'testnet-watchtower' }}
+          WATCHTOWER: ${{ github.event_name == 'push' || inputs.profile == 'testnet-watchtower' }}
           PARENT_RPC: http://127.0.0.1:4008
         run: |
           set -euo pipefail
@@ -851,7 +851,7 @@ jobs:
           for i in range(80):
               try:
                   chain=rpc("eth_chainId")
-                  assert int(chain,16)==7333
+                  assert int(chain,16)==7733
                   genesis=rpc("eth_getBlockByNumber",["0x0",False])
                   assert genesis and int(genesis["number"],16)==0 and genesis["hash"] and genesis["stateRoot"]
                   print(json.dumps({"chainId":int(chain,16),"genesis":genesis,"head":rpc("eth_blockNumber"),"readySeconds":time.monotonic()-start},indent=2))
@@ -863,7 +863,7 @@ jobs:
           else: raise SystemExit("Public-parent observer not ready")
           PY
       - name: Observe public-parent idle resources
-        if: github.event_name == 'workflow_dispatch' && (inputs.profile == 'testnet-observer' || inputs.profile == 'testnet-watchtower')
+        if: github.event_name == 'push' || inputs.profile == 'testnet-observer' || inputs.profile == 'testnet-watchtower'
         run: |
           set -euo pipefail
           for i in $(seq 1 7); do
@@ -873,7 +873,7 @@ jobs:
             if [ "$i" -lt 7 ]; then sleep 10; fi
           done
       - name: Verify no-wallet Watchtower mode
-        if: github.event_name == 'workflow_dispatch' && inputs.profile == 'testnet-watchtower'
+        if: github.event_name == 'push' || inputs.profile == 'testnet-watchtower'
         run: |
           set -euo pipefail
           docker logs cy-testnet-observer 2>&1 | tee evidence/watchtower.log
@@ -893,6 +893,6 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: nitro-v26-testnet-paced-rpc
+          name: nitro-v27-testnet-paced-rpc
           path: evidence/
           retention-days: 14
