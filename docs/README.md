@@ -12,6 +12,7 @@ Consolidated project record, 2026-11-27.
 | [Cloudflare testnet endpoint](cloudflare-rpc-v1.md) | Deployed edge, verification evidence, origin setup and limitations |
 | [Public testnet deployment preflight](testnet-preflight-v2.md) | SDK configuration, verified factories, funding and signing prerequisites |
 | [Active testnet deployment v2](testnet-deployment-v2.json) | Actual core contracts, genesis, receipt and gas fee for testnet 7733 |
+| [Yield Bridge design v2](yield-bridge-v2.md) | Pinned native bridge, mandatory yield-bearing WETH and strategy requirements |
 | [Candidate parent RPC configuration](parent-rpc-v2.yaml) | Updated candidate; private account setup still pending |
 
 Current state: Active testnet v2: chain ID 7733 on Arbitrum Sepolia, parent deployment block 333243714, rollup 0x5ae53523bf38044375de1be2d97bbcbe1fc79790, 0.01 WETH initial validator bond. Mainnet ID 7333 on Arbitrum One, not deployed. Original Sepolia v1 and 7333 v3 are historical. Current testnet deployment is parent-finalized as of finalized block 333244023. Paced Tenderly RPC qualification passed; full Watchtower startup, publication, active staking, live origin and persistent hosting remain pending.
