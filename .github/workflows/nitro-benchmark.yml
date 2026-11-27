@@ -895,4 +895,169 @@ jobs:
         with:
           name: nitro-v23-testnet-paced-rpc
           path: evidence/
+          retention-days: 14  testnet-observer:
+    if: github.event_name == 'push' || inputs.profile == 'testnet-rpc-paced' || inputs.profile == 'testnet-observer' || inputs.profile == 'testnet-watchtower'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - name: Start bounded local Tenderly request pacer
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          cat > "$RUNNER_TEMP/parent-pacer.py" <<'PY'
+          import json,time,urllib.request,urllib.error,email.utils,datetime
+          from http.server import HTTPServer,BaseHTTPRequestHandler
+          URL="https://arbitrum-sepolia.gateway.tenderly.co"
+          next_start=0.0
+          def call(msg):
+              global next_start
+              for attempt in range(3):
+                  time.sleep(max(0,next_start-time.monotonic()))
+                  start=time.monotonic()
+                  next_start=start+1.0
+                  status=200
+                  retry_after=0
+                  try:
+                      q=urllib.request.Request(URL,data=json.dumps(msg).encode(),headers={"Content-Type":"application/json"})
+                      with urllib.request.urlopen(q,timeout=15) as r: reply=json.load(r)
+                  except urllib.error.HTTPError as e:
+                      status=e.code
+                      try: reply=json.loads(e.read())
+                      except Exception: reply={"error":{"code":-32000,"message":"Upstream HTTP "+str(status)}}
+                      h=e.headers.get("Retry-After","")
+                      try: retry_after=max(0,float(h))
+                      except ValueError:
+                          try: retry_after=max(0,email.utils.parsedate_to_datetime(h).timestamp()-time.time())
+                          except Exception: pass
+                  except Exception as e:
+                      status=502
+                      reply={"error":{"code":-32000,"message":type(e).__name__}}
+                  if not isinstance(reply,dict): reply={"error":{"code":-32000,"message":"Unexpected upstream response"}}
+                  limited=status==429 or reply.get("error",{}).get("code")==-32005
+                  print(json.dumps({"start":start,"method":msg.get("method"),"attempt":attempt+1,"http":status,"limited":limited}),flush=True)
+                  if limited:
+                      next_start=max(next_start,time.monotonic()+max(retry_after,2**(attempt+1)))
+                      if attempt<2 and retry_after<=20: continue
+                  reply["jsonrpc"]="2.0"
+                  reply["id"]=msg.get("id")
+                  return reply
+          class Handler(BaseHTTPRequestHandler):
+              def do_POST(self):
+                  try:
+                      length=int(self.headers.get("Content-Length","0"))
+                      if not 0<length<=1048576: raise ValueError("invalid length")
+                      req=json.loads(self.rfile.read(length))
+                      if isinstance(req,list):
+                          if not req or len(req)>100: raise ValueError("invalid batch")
+                          out=[call(m) for m in req]
+                      elif isinstance(req,dict): out=call(req)
+                      else: raise ValueError("invalid JSON-RPC")
+                      data=json.dumps(out).encode()
+                      self.send_response(200)
+                      self.send_header("Content-Type","application/json")
+                      self.send_header("Content-Length",str(len(data)))
+                      self.end_headers()
+                      self.wfile.write(data)
+                  except (ValueError,TypeError):
+                      self.send_error(400)
+                  except (BrokenPipeError,ConnectionResetError): pass
+              def log_message(self,*args): pass
+          class Server(HTTPServer):
+              request_queue_size=64
+          Server(("127.0.0.1",4008),Handler).serve_forever()
+          PY
+          nohup python3 -u "$RUNNER_TEMP/parent-pacer.py" > evidence/pacer.jsonl 2>&1 < /dev/null &
+          echo "$!" > "$RUNNER_TEMP/pacer.pid"
+          sleep 1
+          kill -0 "$(cat "$RUNNER_TEMP/pacer.pid")"
+      - name: Measure concurrent calls through paced Tenderly transport
+        run: |
+          set -euo pipefail
+          python3 - <<'PY' | tee evidence/pacing-result.json
+          import json,time,urllib.request
+          from concurrent.futures import ThreadPoolExecutor
+          def rpc(i,method,params):
+              q=urllib.request.Request("http://127.0.0.1:4008",data=json.dumps({"jsonrpc":"2.0","id":i,"method":method,"params":params}).encode(),headers={"Content-Type":"application/json"})
+              with urllib.request.urlopen(q,timeout=90) as r: a=json.load(r)
+              assert a["id"]==i and "result" in a,a
+              return a["result"]
+          calls=[("eth_chainId",[]),("eth_getBlockByNumber",["safe",False]),("eth_getBlockByNumber",["finalized",False]),("eth_call",[{"to":"0x6c0627e0cb261b6f09306050abf1d731bb0420de","data":"0x45e38b64"},"finalized"]),("eth_call",[{"to":"0x670146b999f87287697961879dfd47aa268461f3","data":"0x45e38b64"},"latest"]),("eth_chainId",[]),("eth_blockNumber",[]),("eth_chainId",[])]
+          started=time.monotonic()
+          with ThreadPoolExecutor(max_workers=8) as ex: results=list(ex.map(lambda x:rpc(x[0],*x[1]),enumerate(calls)))
+          assert int(results[0],16)==421614 and int(results[3],16)==75 and int(results[4],16)==75
+          rows=[json.loads(x) for x in open("evidence/pacer.jsonl") if x.startswith("{")]
+          gaps=[b["start"]-a["start"] for a,b in zip(rows,rows[1:])]
+          assert len(rows)>=8 and min(gaps)>=0.99
+          print(json.dumps({"requests":len(calls),"upstreamAttempts":len(rows),"minStartGapSeconds":min(gaps),"elapsedSeconds":time.monotonic()-started,"rateLimitedAttempts":sum(x["limited"] for x in rows),"finalizedParentBlock":int(results[2]["number"],16),"replacementBlock":333244942,"replacementFinalized":int(results[2]["number"],16)>=333244942},indent=2))
+          PY
+      - name: Boot official Nitro observer or Watchtower from empty local state
+        if: github.event_name == 'workflow_dispatch' && (inputs.profile == 'testnet-observer' || inputs.profile == 'testnet-watchtower')
+        env:
+          WATCHTOWER: ${{ inputs.profile == 'testnet-watchtower' }}
+          PARENT_RPC: http://127.0.0.1:4008
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          docker pull offchainlabs/nitro-node:v3.12.4-960ca0a@sha256:bb490fc886460c57f8d10f0cd8df9fc2180ba790583f0c35d89302d954218017
+          docker image inspect offchainlabs/nitro-node:v3.12.4-960ca0a@sha256:bb490fc886460c57f8d10f0cd8df9fc2180ba790583f0c35d89302d954218017 --format '{{json .RepoDigests}}' | tee evidence/upstream-image.json
+          docker build -t cy-testnet-observer node
+          args=(--conf.file=/etc/curveyield/nitro.json --parent-chain.connection.url="$PARENT_RPC" --http.addr=127.0.0.1)
+          if [ "$WATCHTOWER" = "true" ]; then
+            args+=(--node.staker.enable=true --node.staker.strategy=Watchtower)
+          fi
+          docker run -d --name cy-testnet-observer --memory 2g --memory-swap 2g --cpus 1 --network host cy-testnet-observer "${args[@]}"
+          python3 - <<'PY' | tee evidence/genesis.json
+          import json,time,urllib.request,subprocess
+          def rpc(method,params=[]):
+              q=urllib.request.Request("http://127.0.0.1:8449",data=json.dumps({"jsonrpc":"2.0","id":1,"method":method,"params":params}).encode(),headers={"Content-Type":"application/json"})
+              with urllib.request.urlopen(q,timeout=5) as r: return json.load(r)["result"]
+          start=time.monotonic()
+          for i in range(80):
+              try:
+                  chain=rpc("eth_chainId")
+                  assert int(chain,16)==7333
+                  genesis=rpc("eth_getBlockByNumber",["0x0",False])
+                  assert genesis and int(genesis["number"],16)==0 and genesis["hash"] and genesis["stateRoot"]
+                  print(json.dumps({"chainId":int(chain,16),"genesis":genesis,"head":rpc("eth_blockNumber"),"readySeconds":time.monotonic()-start},indent=2))
+                  break
+              except Exception as e:
+                  if i%5==0: print("observer startup:",str(e),flush=True)
+                  if subprocess.check_output(["docker","inspect","--format","{{.State.Running}}","cy-testnet-observer"],text=True).strip()!="true": raise
+                  time.sleep(3)
+          else: raise SystemExit("Public-parent observer not ready")
+          PY
+      - name: Observe public-parent idle resources
+        if: github.event_name == 'workflow_dispatch' && (inputs.profile == 'testnet-observer' || inputs.profile == 'testnet-watchtower')
+        run: |
+          set -euo pipefail
+          for i in $(seq 1 7); do
+            date -u | tee -a evidence/resources.txt
+            docker stats --no-stream --format '{{json .}}' cy-testnet-observer | tee -a evidence/resources.txt
+            curl -fsS --max-time 10 -H 'Content-Type: application/json' --data '{"jsonrpc":"2.0","id":1,"method":"eth_blockNumber","params":[]}' http://127.0.0.1:8449 | tee -a evidence/resources.txt
+            if [ "$i" -lt 7 ]; then sleep 10; fi
+          done
+      - name: Verify no-wallet Watchtower mode
+        if: github.event_name == 'workflow_dispatch' && inputs.profile == 'testnet-watchtower'
+        run: |
+          set -euo pipefail
+          docker logs cy-testnet-observer 2>&1 | tee evidence/watchtower.log
+          grep -iE 'strategy=.?Watchtower|mode=.?Watchtower' evidence/watchtower.log
+          grep -iE 'txSender=(nil|<nil>)|actingAsWallet=(nil|<nil>)|watchtower' evidence/watchtower.log
+      - name: Preserve observer diagnostics and stop
+        if: always()
+        run: |
+          mkdir -p evidence
+          docker logs --tail 250 cy-testnet-observer > evidence/nitro.log 2>&1 || true
+          tail -60 evidence/nitro.log
+          docker inspect --format '{{json .State}}' cy-testnet-observer | tee evidence/state.json || true
+          docker ps --size --filter name=cy-testnet-observer | tee evidence/disk.txt
+          docker rm -f cy-testnet-observer || true
+          if [ -f "$RUNNER_TEMP/pacer.pid" ]; then kill "$(cat "$RUNNER_TEMP/pacer.pid")" || true; fi
+      - name: Upload public observer evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nitro-v23-testnet-paced-rpc
+          path: evidence/
           retention-days: 14
