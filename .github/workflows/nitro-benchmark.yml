@@ -1,5 +1,5 @@
-# v2 — Phase 0.0 bounded local development benchmark
-name: Nitro resource qualification v2
+# v3 — Phase 0.0 bounded local development benchmark
+name: Nitro resource qualification v3
 on:
   workflow_dispatch:
     inputs:
@@ -109,7 +109,7 @@ jobs:
         run: |
           set -euo pipefail
           date -u | tee evidence/start.txt
-          docker run -d --name curveyield-constrained --memory "$MEMORY" --memory-swap "$MEMORY" --cpus "$CPU" -e TESTNODE_L1_BLOCK_TIME=0.25 -p 127.0.0.1:8545:8545 -p 127.0.0.1:8547:8547 -p 127.0.0.1:3347:8549 "$IMAGE"
+          docker run -d --name curveyield-constrained --memory "$MEMORY" --memory-swap "$MEMORY" --cpus "$CPU" -e TESTNODE_VARIANT=l3-eth -e TESTNODE_L1_BLOCK_TIME=0.25 -p 127.0.0.1:8545:8545 -p 127.0.0.1:8547:8547 -p 127.0.0.1:3347:8549 "$IMAGE"
           python3 - <<'PY' | tee evidence/readiness.jsonl
           import json, time, urllib.request, subprocess
           endpoints={1337:8545,412346:8547,333333:3347}
@@ -158,6 +158,6 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: nitro-constrained-v2-${{ matrix.memory }}
+          name: nitro-constrained-v3-${{ matrix.memory }}
           path: evidence/
           retention-days: 14
