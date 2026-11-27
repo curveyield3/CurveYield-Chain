@@ -1,13 +1,13 @@
-# v6 — Phase 0.0 bounded local development benchmark
-name: Nitro resource qualification v6
+# v7 — Phase 0.0 bounded local development benchmark
+name: Nitro resource qualification v7
 on:
   workflow_dispatch:
     inputs:
       profile:
         description: Benchmark profile
         type: choice
-        options: [handover, replay, isolated, constrained, baseline]
-        default: handover
+        options: [rpc, handover, replay, isolated, constrained, baseline]
+        default: rpc
   push:
     paths:
       - '.github/workflows/nitro-benchmark.yml'
@@ -162,7 +162,7 @@ jobs:
           path: evidence/
           retention-days: 14
   isolated:
-    if: github.event_name == 'push' || inputs.profile == 'isolated' || inputs.profile == 'replay' || inputs.profile == 'handover'
+    if: github.event_name == 'push' || inputs.profile == 'isolated' || inputs.profile == 'replay' || inputs.profile == 'handover' || inputs.profile == 'rpc'
     strategy:
       fail-fast: false
       matrix:
@@ -190,6 +190,124 @@ jobs:
           chmod -R a+rX runtime-config
           test -s runtime-config/l3-nodeConfig.json
           # Do not expose the parent or sequencer beyond the runner.
+      - name: Start private eRPC router and controlled local upstreams
+        if: github.event_name == 'push' || inputs.profile == 'rpc'
+        run: |
+          set -euo pipefail
+          cat > rpc-fixture.py <<'PY'
+          import http.server, urllib.request, urllib.error, pathlib, threading, json
+          # Two simulated providers forward only to our local parent chain.
+          class Handler(http.server.BaseHTTPRequestHandler):
+              def do_POST(self):
+                  data=self.rfile.read(int(self.headers["Content-Length"]))
+                  primary=self.server.server_port==18547
+                  mode=pathlib.Path("/tmp/rpc-mode").read_text().strip()
+                  failed=primary and mode in ("429","503")
+                  req=json.loads(data)
+                  methods=[x.get("method") for x in req] if isinstance(req,list) else [req.get("method")]
+                  with open("/tmp/rpc-fixture.jsonl","a") as log:
+                      log.write(json.dumps({"provider":"primary" if primary else "fallback","mode":mode,"methods":methods,"failed":failed})+"\n")
+                  if failed:
+                      code=int(mode); body=b'{"error":"simulated provider unavailable"}'
+                  else:
+                      try:
+                          request=urllib.request.Request("http://127.0.0.1:8547",data=data,headers={"Content-Type":"application/json"})
+                          with urllib.request.urlopen(request,timeout=15) as res:
+                              code=res.status;body=res.read()
+                      except urllib.error.HTTPError as e:
+                          code=e.code;body=e.read()
+                  self.send_response(code);self.send_header("Content-Type","application/json");self.send_header("Content-Length",str(len(body)));self.end_headers();self.wfile.write(body)
+              def log_message(self,*args): pass
+          pathlib.Path("/tmp/rpc-mode").write_text("healthy")
+          for port in (18547,18548):
+              server=http.server.ThreadingHTTPServer(("127.0.0.1",port),Handler)
+              threading.Thread(target=server.serve_forever,daemon=True).start()
+          threading.Event().wait()
+          PY
+          docker cp rpc-fixture.py cy-parent:/tmp/rpc-fixture.py
+          docker exec -d cy-parent python3 /tmp/rpc-fixture.py
+          cat > erpc-local.yaml <<'YAML'
+          logLevel: warn
+          server:
+            httpHostV4: 127.0.0.1
+            httpPortV4: 4000
+            maxTimeout: 30s
+          metrics:
+            enabled: true
+            hostV4: 127.0.0.1
+            port: 4001
+          projects:
+            - id: parent
+              scoreMetricsWindowSize: 60s
+              upstreamDefaults:
+                evm:
+                  statePollerInterval: 5s
+                failsafe:
+                  - matchMethod: "*"
+                    timeout: {duration: 5s}
+                    retry: {maxAttempts: 1}
+              networks:
+                - architecture: evm
+                  evm: {chainId: 412346}
+                  failsafe:
+                    - matchMethod: "*"
+                      timeout: {duration: 25s}
+                      retry: {maxAttempts: 3, delay: 200ms}
+              upstreams:
+                - id: primary
+                  endpoint: http://127.0.0.1:18547
+                  evm: {chainId: 412346}
+                - id: fallback
+                  endpoint: http://127.0.0.1:18548
+                  evm: {chainId: 412346}
+                  tags: ["tier:fallback"]
+          YAML
+          docker pull ghcr.io/erpc/erpc:0.5.0
+          router=$(docker image inspect ghcr.io/erpc/erpc:0.5.0 --format '{{index .RepoDigests 0}}')
+          printf '%s\n' "$router" | tee evidence/router-image.txt
+          docker run --rm --network container:cy-parent --mount "type=bind,source=$PWD/erpc-local.yaml,target=/erpc.yaml,readonly" "$router" /erpc-server validate /erpc.yaml | tee evidence/router-validation.txt
+          docker run -d --name cy-router --network container:cy-parent --memory 256m --memory-swap 256m --cpus 0.25 --mount "type=bind,source=$PWD/erpc-local.yaml,target=/erpc.yaml,readonly" "$router"
+          for i in $(seq 1 40); do
+            if docker exec cy-parent curl -fsS --max-time 5 -H 'Content-Type: application/json' --data '{"jsonrpc":"2.0","method":"eth_chainId","params":[],"id":1}' http://127.0.0.1:4000/parent/evm/412346 | jq -e '.result == "0x64aba"'; then break; fi
+            if [ "$i" -eq 40 ] || [ "$(docker inspect --format '{{.State.Running}}' cy-router)" != true ]; then exit 1; fi
+            sleep 2
+          done
+          python3 - <<'PY'
+          import json,pathlib
+          p=pathlib.Path("runtime-config/l3-nodeConfig.json")
+          c=json.loads(p.read_text())
+          c["parent-chain"]["connection"]["url"]="http://127.0.0.1:4000/parent/evm/412346"
+          p.write_text(json.dumps(c))
+          PY
+          cp erpc-local.yaml evidence/router-config.yaml
+      - name: Qualify fallback on controlled upstream errors
+        if: github.event_name == 'push' || inputs.profile == 'rpc'
+        run: |
+          set -euo pipefail
+          url=http://127.0.0.1:4000/parent/evm/412346
+          request() {
+            docker exec cy-parent curl -fsS --max-time 30 -H 'Content-Type: application/json' --data "$1" "$2"
+          }
+          for mode in healthy 429 503; do
+            docker exec cy-parent sh -c "printf %s $mode > /tmp/rpc-mode"
+            body='{"jsonrpc":"2.0","method":"eth_getBalance","params":["0x000000000000000000000000000000000000dEaD","latest"],"id":10}'
+            expected=$(request "$body" http://127.0.0.1:8547 | jq -er '.result')
+            actual=$(request "$body" "$url" | jq -er '.result')
+            test "$actual" = "$expected"
+            echo "$mode result=$actual" | tee -a evidence/failover.txt
+            docker stats --no-stream --format '{{json .}}' cy-router | tee -a evidence/router-resources.txt
+          done
+          docker exec cy-parent cat /tmp/rpc-fixture.jsonl > evidence/provider-requests.jsonl
+          python3 - <<'PY'
+          import json,pathlib
+          events=[json.loads(x) for x in pathlib.Path("evidence/provider-requests.jsonl").read_text().splitlines()]
+          for mode in ("healthy","429","503"):
+              matches=[e for e in events if e["mode"]==mode and "eth_getBalance" in e["methods"]]
+              assert any(e["provider"]==("primary" if mode=="healthy" else "fallback") and not e["failed"] for e in matches), (mode,matches)
+              print(mode, matches)
+          PY
+          # Keep primary unavailable for Nitro's startup, transaction and replay.
+          docker exec cy-parent sh -c 'printf 503 > /tmp/rpc-mode'
       - name: Boot standalone Nitro L3 with hard limits
         run: |
           set -euo pipefail
@@ -410,11 +528,13 @@ jobs:
           docker inspect --format '{{json .State}}' cy-replay > evidence/replay-final-state.txt 2>&1 || true
           docker logs --tail 400 cy-replacement > evidence/replacement.log 2>&1 || true
           docker inspect --format '{{json .State}}' cy-replacement > evidence/replacement-final-state.txt 2>&1 || true
-          docker rm -f cy-replacement cy-replay cy-l3 cy-parent || true
+          docker logs --tail 300 cy-router > evidence/router.log 2>&1 || true
+          docker exec cy-parent cat /tmp/rpc-fixture.jsonl > evidence/provider-requests-final.jsonl 2>/dev/null || true
+          docker rm -f cy-router cy-replacement cy-replay cy-l3 cy-parent || true
       - name: Upload isolated benchmark evidence
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: nitro-v6-${{ inputs.profile || 'handover' }}-${{ matrix.memory }}
+          name: nitro-v7-${{ inputs.profile || 'rpc' }}-${{ matrix.memory }}
           path: evidence/
           retention-days: 14
