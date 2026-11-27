@@ -1,13 +1,13 @@
-# v13 — Phase 0.0 bounded local development benchmark
-name: Nitro resource qualification v13
+# v14 — Phase 0.0 bounded local development benchmark
+name: Nitro resource qualification v14
 on:
   workflow_dispatch:
     inputs:
       profile:
         description: Benchmark profile
         type: choice
-        options: [testnet-preflight, edge, public-rpc, rpc, handover, replay, isolated, constrained, baseline]
-        default: testnet-preflight
+        options: [testnet-observer, testnet-preflight, edge, public-rpc, rpc, handover, replay, isolated, constrained, baseline]
+        default: testnet-observer
   push:
     paths:
       - '.github/workflows/nitro-benchmark.yml'
@@ -731,7 +731,7 @@ jobs:
           path: evidence/
           retention-days: 14
   testnet-preflight:
-    if: github.event_name == 'push' || inputs.profile == 'testnet-preflight'
+    if: github.event_name == 'workflow_dispatch' && inputs.profile == 'testnet-preflight'
     runs-on: ubuntu-latest
     timeout-minutes: 8
     steps:
@@ -793,5 +793,63 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: nitro-v13-testnet-preflight
+          path: evidence/
+          retention-days: 14
+  testnet-observer:
+    if: github.event_name == 'push' || inputs.profile == 'testnet-observer'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - name: Boot official Nitro observer from empty local state
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          docker build -t cy-testnet-observer node
+          docker image inspect offchainlabs/nitro-node:v3.12.4-960ca0a --format '{{json .RepoDigests}}' | tee evidence/upstream-image.json
+          docker run -d --name cy-testnet-observer --memory 2g --memory-swap 2g --cpus 1 -p 127.0.0.1:8449:8449 cy-testnet-observer
+          python3 - <<'PY' | tee evidence/genesis.json
+          import json,time,urllib.request,subprocess
+          def rpc(method,params=[]):
+              q=urllib.request.Request("http://127.0.0.1:8449",data=json.dumps({"jsonrpc":"2.0","id":1,"method":method,"params":params}).encode(),headers={"Content-Type":"application/json"})
+              with urllib.request.urlopen(q,timeout=5) as r: return json.load(r)["result"]
+          start=time.monotonic()
+          for i in range(80):
+              try:
+                  chain=rpc("eth_chainId")
+                  assert int(chain,16)==7733
+                  genesis=rpc("eth_getBlockByNumber",["0x0",False])
+                  assert genesis and int(genesis["number"],16)==0 and genesis["hash"] and genesis["stateRoot"]
+                  print(json.dumps({"chainId":int(chain,16),"genesis":genesis,"head":rpc("eth_blockNumber"),"readySeconds":time.monotonic()-start},indent=2))
+                  break
+              except Exception as e:
+                  if i%5==0: print("observer startup:",str(e),flush=True)
+                  if subprocess.check_output(["docker","inspect","--format","{{.State.Running}}","cy-testnet-observer"],text=True).strip()!="true": raise
+                  time.sleep(3)
+          else: raise SystemExit("Public-parent observer not ready")
+          PY
+      - name: Observe public-parent idle resources
+        run: |
+          set -euo pipefail
+          for i in $(seq 1 7); do
+            date -u | tee -a evidence/resources.txt
+            docker stats --no-stream --format '{{json .}}' cy-testnet-observer | tee -a evidence/resources.txt
+            curl -fsS --max-time 10 -H 'Content-Type: application/json' --data '{"jsonrpc":"2.0","id":1,"method":"eth_blockNumber","params":[]}' http://127.0.0.1:8449 | tee -a evidence/resources.txt
+            if [ "$i" -lt 7 ]; then sleep 10; fi
+          done
+      - name: Preserve observer diagnostics and stop
+        if: always()
+        run: |
+          mkdir -p evidence
+          docker logs --tail 250 cy-testnet-observer > evidence/nitro.log 2>&1 || true
+          tail -60 evidence/nitro.log
+          docker inspect --format '{{json .State}}' cy-testnet-observer | tee evidence/state.json || true
+          docker ps --size --filter name=cy-testnet-observer | tee evidence/disk.txt
+          docker rm -f cy-testnet-observer || true
+      - name: Upload public observer evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nitro-v14-testnet-observer
           path: evidence/
           retention-days: 14
