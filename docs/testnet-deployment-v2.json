@@ -1,0 +1,68 @@
+{
+  "version": 2,
+  "status": "replacement-core-rollup-deployed",
+  "transactionHash": "0xab5b7a88f45c0459b9b492910308ebccc53c81c7ee6cad232193fb902c82da6a",
+  "receiptStatus": "0x1",
+  "parentChainId": 421614,
+  "chainId": 7733,
+  "blockHash": "0x44f6124cf903e477a60068998f50e4f6a8d212522d87845a5c5f7abe2e8faf43",
+  "coreContracts": {
+    "rollup": "0x5ae53523bf38044375de1be2d97bbcbe1fc79790",
+    "nativeToken": "0x0000000000000000000000000000000000000000",
+    "inbox": "0x26066d29596c33aed28cf175f735b7d4df2a5afb",
+    "outbox": "0xa27bdf297995780f8f24264cf07bccfd154d58d1",
+    "rollupEventInbox": "0xc47b0daf572e0c97bd21f08ee7aa0e79ee6ee652",
+    "challengeManager": "0xc8cfddd1d4b2aa93b12a65a21016b6342d56100e",
+    "adminProxy": "0xef44902adc1188fe1de984f6a755307455e10b8d",
+    "sequencerInbox": "0x805c8444873fcb16389c8e6306b14f36388f00ed",
+    "bridge": "0x6589d35d4687ff61c8f1eb1dccce8078bdba32a2",
+    "upgradeExecutor": "0x9831e890685ff35f71c10c1a6a4a28d3da057612",
+    "validatorWalletCreator": "0xb7fe37712e46f28c8f22ec4baa33a09fb8b52bd0",
+    "deployedAtBlockNumber": 333243714
+  },
+  "chainConfig": {
+    "chainId": 7733,
+    "homesteadBlock": 0,
+    "daoForkBlock": null,
+    "daoForkSupport": true,
+    "eip150Block": 0,
+    "eip150Hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+    "eip155Block": 0,
+    "eip158Block": 0,
+    "byzantiumBlock": 0,
+    "constantinopleBlock": 0,
+    "petersburgBlock": 0,
+    "istanbulBlock": 0,
+    "muirGlacierBlock": 0,
+    "berlinBlock": 0,
+    "londonBlock": 0,
+    "clique": {
+      "period": 0,
+      "epoch": 0
+    },
+    "arbitrum": {
+      "EnableArbOS": true,
+      "AllowDebugPrecompiles": false,
+      "DataAvailabilityCommittee": false,
+      "InitialArbOSVersion": 51,
+      "InitialChainOwner": "0x064256591313eeb86a84a5cbcc4c6460791b96dd",
+      "GenesisBlockNum": 0,
+      "MaxCodeSize": 24576,
+      "MaxInitCodeSize": 49152
+    }
+  },
+  "wasmModuleRoot": "0xc2c02df561d4afaf9a1d6785f70098ec3874765c638e3cb6dbe8d3c83333e14c",
+  "baseStakeWei": "10000000000000000",
+  "stakeToken": "0x980b62da83eff3d4576c647993b0c1d7faf17c73",
+  "gasUsed": "7642326",
+  "effectiveGasPriceWei": "20060000",
+  "transactionFeeWei": "153305059560000",
+  "deployFactoriesToL2": false,
+  "supersedes": {
+    "transactionHash": "0x9ebfe7b7d32e62e39d09bf99283d91fb93da6f41fcac68bbd03a0be4e55eb75a",
+    "rollup": "0x6c0627e0cb261b6f09306050abf1d731bb0420de",
+    "record": "testnet-deployment-v1.json",
+    "legacyNativeDepositWei": "10000000000000",
+    "legacyDepositTransaction": "0xe77d56861d92730eeb1c1141de68b17b1404cf475d5998fcebb9f137703694be"
+  }
+}
