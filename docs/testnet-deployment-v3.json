@@ -1,0 +1,68 @@
+{
+  "version": 3,
+  "status": "corrected-public-testnet-core-rollup-deployed",
+  "transactionHash": "0x62077f0a6e42e13f4b92709dd6f6f4dae98b8220ebdc28bb4f7dba6dadaafe94",
+  "receiptStatus": "0x1",
+  "parentChainId": 421614,
+  "chainId": 7333,
+  "blockHash": "0x51e7768434c67c3c6e752a12a24f06683b8196c3aff86cc6ba58a81132770df2",
+  "coreContracts": {
+    "rollup": "0x670146b999f87287697961879dfd47aa268461f3",
+    "nativeToken": "0x0000000000000000000000000000000000000000",
+    "inbox": "0xe58e0dcaa5efe6238b0ad6073f3b3d414608d38c",
+    "outbox": "0xfc04cc539005ded6c7bd8c4c5aa59e11d0cb8661",
+    "rollupEventInbox": "0xe6844bad9619373889c2a40ad378ebe48f71677f",
+    "challengeManager": "0xb27917b646bd374b2941095fa20e7fb8ed02d2c3",
+    "adminProxy": "0xfae9055b46c48528b64acdfc0fe6abfbf24104a4",
+    "sequencerInbox": "0xfe058a3b346d96a5b4e61d7ff81a11b1d95b3671",
+    "bridge": "0xdd12264cfbfb486062cda271733d53b609cc4c6b",
+    "upgradeExecutor": "0xbceaa897c87a390c463295dfdc707e0b76896f9a",
+    "validatorWalletCreator": "0xb7fe37712e46f28c8f22ec4baa33a09fb8b52bd0",
+    "deployedAtBlockNumber": 333244942
+  },
+  "chainConfig": {
+    "chainId": 7333,
+    "homesteadBlock": 0,
+    "daoForkBlock": null,
+    "daoForkSupport": true,
+    "eip150Block": 0,
+    "eip150Hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+    "eip155Block": 0,
+    "eip158Block": 0,
+    "byzantiumBlock": 0,
+    "constantinopleBlock": 0,
+    "petersburgBlock": 0,
+    "istanbulBlock": 0,
+    "muirGlacierBlock": 0,
+    "berlinBlock": 0,
+    "londonBlock": 0,
+    "clique": {
+      "period": 0,
+      "epoch": 0
+    },
+    "arbitrum": {
+      "EnableArbOS": true,
+      "AllowDebugPrecompiles": false,
+      "DataAvailabilityCommittee": false,
+      "InitialArbOSVersion": 51,
+      "InitialChainOwner": "0x064256591313eeb86a84a5cbcc4c6460791b96dd",
+      "GenesisBlockNum": 0,
+      "MaxCodeSize": 24576,
+      "MaxInitCodeSize": 49152
+    }
+  },
+  "wasmModuleRoot": "0xc2c02df561d4afaf9a1d6785f70098ec3874765c638e3cb6dbe8d3c83333e14c",
+  "baseStakeWei": "10000000000000000",
+  "stakeToken": "0x980b62da83eff3d4576c647993b0c1d7faf17c73",
+  "gasUsed": "7577375",
+  "effectiveGasPriceWei": "20026000",
+  "transactionFeeWei": "151744511750000",
+  "deployFactoriesToL2": false,
+  "supersedes": {
+    "transactionHash": "0xab5b7a88f45c0459b9b492910308ebccc53c81c7ee6cad232193fb902c82da6a",
+    "rollup": "0x5ae53523bf38044375de1be2d97bbcbe1fc79790",
+    "record": "testnet-deployment-v2.json",
+    "earlierRecord": "testnet-deployment-v1.json",
+    "reason": "7733 designated mainnet; historic Sepolia deployments retained separately"
+  }
+}
