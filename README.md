@@ -6,7 +6,7 @@ EVM-compatible optimistic L3 development using upstream Arbitrum Nitro / Orbit. 
 
 The complete project plan, architecture, research, benchmark measurements, recovery evidence and pending milestones are maintained in [docs/](docs/README.md).
 
-- [Master plan and architecture](docs/master-plan-v9.md)
+- [Master plan and architecture](docs/master-plan-v10.md)
 - [Infrastructure research and cost estimates](docs/research-v1.md)
 - [Verified benchmark history, v1–v6](docs/benchmarks-v1.md)
 - [Multi-provider RPC and Cloudflare design](docs/rpc-architecture-v1.md)
@@ -24,7 +24,7 @@ Six of nine qualification stages completed: local baseline, resource measurement
 
 Stage 0.0.7: local eRPC fallback, batch publication and native replay verified; read-only public parent probes passed within scope. Private BlockPI/other account qualification, archive state availability and quota measurement remain open. Authenticated provider setup is explicitly deferred by user.
 
-Stage 0.0.8: permanent testnet RPC edge https://testnet-rpc.curveyield.org deployed and verified in offline mode; origin not connected. Stage 0.0.9: CurveYield Testnet core rollup deployed and verified on Arbitrum Sepolia, chain ID 7733; parent block 333233171. Actual deployment fee 0.000145441052304 test ETH, remaining observed balance 0.025854558947696 test ETH. Public-parent observer bootstrap and short idle qualification verified (20.96–23.11 MiB RAM). Sequencer qualification v16 in progress: temporary poster authorized and funded; native deposit confirmed and genesis RPC checks passed; batch publication and cleanup pending. See the master plan for transaction hashes and cleanup obligations.
+Stage 0.0.8: permanent testnet RPC edge https://testnet-rpc.curveyield.org deployed and verified in offline mode; origin not connected. Stage 0.0.9: CurveYield Testnet core rollup deployed and verified on Arbitrum Sepolia, chain ID 7733; parent block 333233171. Actual deployment fee 0.000145441052304 test ETH, remaining observed balance 0.025831893369572 test ETH. Public-parent observer bootstrap and short idle qualification verified (20.96–23.11 MiB RAM). Sequencer v16 startup passed but publication timed out before parent safe head reached the deposit; temporary poster refunded and revoked. V17 waits for existing deposit safety before provisioning another operator.
 
 Local development chain ID 333333 unchanged. Public testnet chain ID 7733 deployed; mainnet planning ID 3333333, candidate shorter alternative 7333, not deployed. Production validator requirements and actual operating costs remain unresolved. No live Nitro hosting service or mainnet deployment yet.
 
