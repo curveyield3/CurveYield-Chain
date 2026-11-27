@@ -1,13 +1,13 @@
-# v15 — Phase 0.0 bounded local development benchmark
-name: Nitro resource qualification v15
+# v16 — Phase 0.0 bounded local development benchmark
+name: Nitro resource qualification v16
 on:
   workflow_dispatch:
     inputs:
       profile:
         description: Benchmark profile
         type: choice
-        options: [testnet-observer, testnet-preflight, edge, public-rpc, rpc, handover, replay, isolated, constrained, baseline]
-        default: testnet-observer
+        options: [testnet-sequencer, testnet-observer, testnet-preflight, edge, public-rpc, rpc, handover, replay, isolated, constrained, baseline]
+        default: testnet-sequencer
   push:
     paths:
       - '.github/workflows/nitro-benchmark.yml'
@@ -796,7 +796,7 @@ jobs:
           path: evidence/
           retention-days: 14
   testnet-observer:
-    if: github.event_name == 'push' || inputs.profile == 'testnet-observer'
+    if: github.event_name == 'workflow_dispatch' && inputs.profile == 'testnet-observer'
     runs-on: ubuntu-latest
     timeout-minutes: 12
     steps:
@@ -852,5 +852,151 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: nitro-v15-testnet-observer
+          path: evidence/
+          retention-days: 14
+  testnet-sequencer:
+    if: github.event_name == 'push' || inputs.profile == 'testnet-sequencer'
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    concurrency:
+      group: curveyield-testnet-7733-qualification
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+      - name: Generate isolated testnet operator
+        id: operator
+        run: |
+          set -euo pipefail
+          mkdir -p evidence "$RUNNER_TEMP/cy-operator"
+          chmod 700 "$RUNNER_TEMP/cy-operator"
+          cp node/observer-v1.json "$RUNNER_TEMP/cy-operator/observer.json"
+          cd "$RUNNER_TEMP/cy-operator"
+          npm init -y >/dev/null
+          npm install --save-exact --ignore-scripts viem@1.21.4 >/dev/null
+          node --input-type=module <<'JS'
+          import fs from 'node:fs';
+          import {generatePrivateKey,privateKeyToAccount} from 'viem/accounts';
+          const key=generatePrivateKey();
+          const account=privateKeyToAccount(key);
+          console.log('::add-mask::'+key);
+          console.log('::add-mask::'+key.slice(2));
+          fs.writeFileSync('key',key,{mode:0o600});
+          fs.writeFileSync('address',account.address);
+          fs.appendFileSync(process.env.GITHUB_OUTPUT,'address='+account.address+'\n');
+          fs.writeFileSync(process.env.GITHUB_WORKSPACE+'/evidence/operator.json',JSON.stringify({address:account.address,chainId:421614,childChainId:7733,runId:process.env.GITHUB_RUN_ID},null,2));
+          const c=JSON.parse(fs.readFileSync('observer.json','utf8'));
+          c.node.sequencer=true;
+          c.node['delayed-sequencer']={enable:true,'use-merge-finality':true};
+          c.node['batch-poster']={enable:true,'max-calldata-batch-size':90000,'max-delay':'30s','poll-interval':'5s','parent-chain-wallet':{'private-key':key.slice(2)}};
+          c.node.dangerous={'no-sequencer-coordinator':true};
+          c.execution['forwarding-target']='';
+          c.execution.sequencer={enable:true,'max-tx-data-size':85000};
+          fs.writeFileSync('operator.json',JSON.stringify(c),{mode:0o600});
+          JS
+      - name: Publish public operator address only
+        uses: actions/upload-artifact@v4
+        with:
+          name: cy-operator-${{ steps.operator.outputs.address }}
+          path: evidence/operator.json
+          retention-days: 14
+      - name: Await authorized funding and boot standalone sequencer
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/cy-operator"
+          cat > wait.mjs <<'JS'
+          import fs from 'node:fs';
+          import {createPublicClient,http,parseAbi} from 'viem';
+          import {arbitrumSepolia} from 'viem/chains';
+          const address=fs.readFileSync('address','utf8');
+          const client=createPublicClient({chain:arbitrumSepolia,transport:http('https://arbitrum-sepolia-rpc.publicnode.com')});
+          const inbox='0xf6c1171ddaa94f6649d82e26c46c7fe5f85490c4';
+          for(let i=0;i<60;i++){
+            const [balance,allowed]=await Promise.all([client.getBalance({address}),client.readContract({address:inbox,abi:parseAbi(['function isBatchPoster(address) view returns (bool)']),functionName:'isBatchPoster',args:[address]})]);
+            if(balance>=100000000000000n&&allowed){console.log('Verified limited operator funding and on-chain batch-poster role');process.exit(0);}
+            await new Promise(r=>setTimeout(r,5000));
+          }
+          throw Error('Operator funding/authorization not observed');
+          JS
+          node wait.mjs
+          # The private config is in a runner-only directory, not the repository or artifacts.
+          chmod 0444 operator.json
+          docker pull offchainlabs/nitro-node:v3.12.4-960ca0a@sha256:bb490fc886460c57f8d10f0cd8df9fc2180ba790583f0c35d89302d954218017
+          docker run -d --name cy-testnet-sequencer --memory 2g --memory-swap 2g --cpus 1 -p 127.0.0.1:8449:8449 --mount "type=bind,src=$PWD/operator.json,dst=/etc/curveyield/nitro.json,readonly" offchainlabs/nitro-node:v3.12.4-960ca0a@sha256:bb490fc886460c57f8d10f0cd8df9fc2180ba790583f0c35d89302d954218017 --conf.file=/etc/curveyield/nitro.json
+          python3 - <<'PY'
+          import json,time,urllib.request
+          def rpc(method,params=[]):
+              q=urllib.request.Request("http://127.0.0.1:8449",data=json.dumps({"jsonrpc":"2.0","id":1,"method":method,"params":params}).encode(),headers={"Content-Type":"application/json"})
+              with urllib.request.urlopen(q,timeout=5) as r: return json.load(r)["result"]
+          for i in range(80):
+              try:
+                  assert int(rpc("eth_chainId"),16)==7733
+                  assert rpc("eth_getBlockByNumber",["0x0",False])["hash"]=="0x25882015e3bd0fe2ee2a18b95cdef5102b312ce03460b7c613358e7c1e8db687"
+                  print("Public sequencer RPC ready")
+                  break
+              except Exception:
+                  time.sleep(3)
+          else: raise SystemExit("Sequencer RPC not ready")
+          PY
+      - name: Verify first native deposit and published batch
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/cy-operator"
+          node --input-type=module <<'JS' | tee "$GITHUB_WORKSPACE/evidence/publication.json"
+          import {createPublicClient,http,parseAbi,defineChain} from 'viem';
+          import {arbitrumSepolia} from 'viem/chains';
+          const parent=createPublicClient({chain:arbitrumSepolia,transport:http('https://arbitrum-sepolia-rpc.publicnode.com')});
+          const child=createPublicClient({chain:defineChain({id:7733,name:'CurveYield Testnet',nativeCurrency:{name:'Ether',symbol:'ETH',decimals:18},rpcUrls:{default:{http:['http://127.0.0.1:8449']}}}),transport:http('http://127.0.0.1:8449')});
+          const owner='0x064256591313eeb86a84a5cbcc4c6460791b96dd';
+          const inbox='0xf6c1171ddaa94f6649d82e26c46c7fe5f85490c4';
+          for(let i=0;i<96;i++){
+            const [head,balance,batches]=await Promise.all([child.getBlockNumber(),child.getBalance({address:owner}),parent.readContract({address:inbox,abi:parseAbi(['function batchCount() view returns (uint256)']),functionName:'batchCount'})]);
+            if(head>0n&&balance>=10000000000000n&&batches>1n){
+              const b=await child.getBlock({blockNumber:head});
+              console.log(JSON.stringify({chainId:7733,head:head.toString(),hash:b.hash,stateRoot:b.stateRoot,ownerBalanceWei:balance.toString(),batchCount:batches.toString()},null,2));process.exit(0);
+            }
+            await new Promise(r=>setTimeout(r,5000));
+          }
+          throw Error('Expected funded owner state and parent batch were not observed');
+          JS
+      - name: Stop sequencer and return unused testnet operator funds
+        if: always()
+        run: |
+          set +e
+          mkdir -p evidence
+          docker stats --no-stream --format '{{json .}}' cy-testnet-sequencer > evidence/resources.txt 2>/dev/null
+          docker stop -t 15 cy-testnet-sequencer >/dev/null 2>&1
+          # Do not archive raw node configuration, private key, or unfiltered process logs.
+          docker logs --tail 120 cy-testnet-sequencer 2>&1 | python3 -c 'import sys,re; print(re.sub(r"(?i)(?:0x)?[0-9a-f]{64}", "[redacted-32-byte-field]",sys.stdin.read()))' > evidence/nitro-redacted.log
+          docker rm -f cy-testnet-sequencer >/dev/null 2>&1
+          cd "$RUNNER_TEMP/cy-operator" || exit 0
+          if [ -f key ]; then
+            node --input-type=module <<'JS' > "$GITHUB_WORKSPACE/evidence/refund.json"
+          import fs from 'node:fs';
+          import {createPublicClient,createWalletClient,http} from 'viem';
+          import {privateKeyToAccount} from 'viem/accounts';
+          import {arbitrumSepolia} from 'viem/chains';
+          const account=privateKeyToAccount(fs.readFileSync('key','utf8'));
+          const client=createPublicClient({chain:arbitrumSepolia,transport:http('https://arbitrum-sepolia-rpc.publicnode.com')});
+          const wallet=createWalletClient({account,chain:arbitrumSepolia,transport:http('https://arbitrum-sepolia-rpc.publicnode.com')});
+          const to='0x064256591313eeb86a84a5cbcc4c6460791b96dd';
+          try{
+            const balance=await client.getBalance({address:account.address});
+            const gasPrice=await client.getGasPrice()*2n;
+            const gas=await client.estimateGas({account,to,value:1n})*2n;
+            const reserve=gas*gasPrice;
+            if(balance>reserve){
+              const hash=await wallet.sendTransaction({to,value:balance-reserve,gas,gasPrice});
+              const receipt=await client.waitForTransactionReceipt({hash,timeout:30000});
+              console.log(JSON.stringify({hash,status:receipt.status,returnedWei:(balance-reserve).toString()},null,2));
+            }else console.log(JSON.stringify({balanceWei:balance.toString(),refunded:false}));
+          }catch(e){console.log(JSON.stringify({refunded:false,error:String(e.shortMessage??e.name)}));}
+          JS
+          fi
+          rm -f key operator.json
+      - name: Preserve public qualification evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nitro-v16-testnet-sequencer
           path: evidence/
           retention-days: 14
