@@ -1,0 +1,79 @@
+# CurveYield Chain — Master plan and architecture (v7)
+
+Status: 2026-11-27. This document records agreed direction, candidate designs, completed milestones and unresolved decisions; it does not authorize production deployment or new spending.
+
+## Objective and agreed decisions
+
+Launch an EVM-compatible optimistic L3 with near-zero pre-customer operating costs. Use unmodified upstream Arbitrum Nitro / Orbit, rollup data availability on the parent chain, Arbitrum One (42161) for mainnet settlement and Arbitrum Sepolia (421614) for public testnet settlement. Nova was considered and rejected in favor of One. ETH is the initial local development gas token; final public fee-token and chain parameters are not frozen. The user prefers BlockPI as primary parent RPC, using their existing freemium accounts across other providers as needed; no new paid RPC subscriptions in Phase 0.0. Oracle Always Free is unavailable to the user; Google Compute Engine is deferred.
+
+Use disposable GitHub Actions instances for bounded development and qualification; the user prefers alternating instances for initial node experiments. GitHub-hosted jobs are limited in runtime and Actions is not a free general-purpose persistent hosting service. No self-perpetuating production runner loop is part of the implemented plan. A public always-on node needs an eligible compute service or owned hardware; exact hosting selection is pending. Keep a stable Cloudflare-facing RPC address separate from replaceable execution compute.
+
+Keep the system lean: use Nitro's native state recovery before external database snapshots, native coordination before custom coordination, existing RPC accounts and Cloudflare infrastructure before additional services, and a single benchmark workflow rather than redundant workflows. No R2 snapshots, Redis, custom Nitro code or public Nitro service deployed yet. Local test credentials are public upstream test credentials only, never use them for a public chain.
+
+## Architecture
+
+- User/wallet → deployed Cloudflare testnet RPC adapter (origin pending) → active L3 Nitro node.
+- Nitro → private parent RPC routing layer (only if required) → BlockPI primary / other eligible providers → Arbitrum One or Sepolia.
+- L3 sequencer executes transactions; batch poster publishes canonical rollup data to parent; independent validator/observer reads parent data. Production dispute participation and staking need explicit configuration and qualification.
+- Preserve immutable chain configuration, genesis information, rollup contract addresses, deployment block and secure signing credentials independently of disposable compute. Published batches can be replayed; unpublished transactions cannot be assumed recoverable.
+- Controlled replacement: publish outstanding batches, confirm parent publication, stop original signer, recover replacement, verify prior state, resume sequencing and publication. A concurrent warm observer can read parent data but may not independently become active signer without a safe leadership mechanism.
+- For overlapping workflow tests, measure synchronization, interruption, pending transaction handling and signer exclusivity. Native Nitro HA/Redis coordination is a candidate only if concurrent leader election is needed. Local same-run replacement is proven; cross-run and public-parent handover are not.
+- Public RPC and parent RPC routing are separate functions. Private parent endpoints and credentials must never be exposed to the public RPC client.
+
+## Chain identity
+
+Local upstream Litro IDs: L1 1337, L2 412346, L3 333333 (0x51615). User liked 333333; keep it for isolated development. It is already listed as [Nativ3 Testnet](https://github.com/ethereum-lists/chains/blob/master/_data/chains/eip155-333333.json). Select and verify unused public mainnet and testnet IDs before deployments; do not silently assign either. Public chain configuration, genesis, bridge, owner, sequencer, validator, stake/challenge settings and gas economics are still pending.
+
+## Sequential milestone ledger
+
+| Stage | Scope | Status / acceptance |
+|---|---|---|
+| 0.0.1 | Official Litro local L3 boot | Verified v1; distinct chains respond |
+| 0.0.2 | Baseline resource measurements | Verified v1; CPU, RAM, disk, process samples |
+| 0.0.3 | Hard memory/CPU caps | Verified v3; 768 MiB / 0.5 vCPU whole stack passes, 512 MiB OOM boundary |
+| 0.0.4 | Isolated L3 | Verified v4; 256 MiB / 0.1 vCPU passes idle and local transfer |
+| 0.0.5 | Native empty-database replay | Verified v5; receipt and block/state roots match |
+| 0.0.6 | Controlled local sequencer replacement | Verified v6; new published batch independently replayed |
+| 0.0.7 | Multi-provider parent RPC | Local integration and public read probes verified v8–v9; private BlockPI/account archive, quota and long-window usage explicitly deferred by user |
+| 0.0.8 | Permanent Cloudflare RPC adapter | Testnet edge deployed and offline behavior verified v10; real authenticated origin and live forwarding qualification pending |
+| 0.0.9 | Public Arbitrum Sepolia L3 | Core contracts deployed and verified on parent for testnet 7733; node bootstrap, batch publication, validator, native token bridge and live RPC qualification remain |
+| Follow-up qualification | Mainnet costs and longer-duration operations | Pending; measure actual deployment, bonds, DA, idle costs, long-term growth, cross-instance recovery, public-parent latency, hosting eligibility |
+
+The previous nine-step research plan included idle-cost qualification after testnet; retain it as an explicit follow-up, not a completed result. Cloudflare testnet edge deployed; no paid services or mainnet transactions performed; reported incremental expenditure is $0, not a verified billing statement.
+
+## Evidence and implementation
+
+- [Research notes and cost model](research-v1.md)
+- [Verified benchmark record](benchmarks-v1.md)
+- [RPC and Cloudflare design](rpc-architecture-v1.md)
+- [Updated candidate eRPC configuration](parent-rpc-v2.yaml)
+- [RPC qualification results](rpc-qualification-v1.md)
+- [Cloudflare endpoint deployment and qualification](cloudflare-rpc-v1.md)
+- [Public testnet deployment preflight](testnet-preflight-v1.md)
+- [Existing benchmark workflow](../.github/workflows/nitro-benchmark.yml)
+
+Use the existing workflow for future bounded experiments, preserve prior commits and evidence, and update these documents as new results are accepted. Prefer repository documentation over temporary artifact-only history.
+
+## Phase 0.0.7 update
+
+Local failover, Nitro startup, batch publication and native replay through a failed-primary router passed. Both public parents returned matching historical blocks through PublicNode and eRPC. Official RPCs returned 403 in the runner context and historical state was unavailable. Authenticated providers and account budgets remain unqualified; do not mark full stage complete until these are resolved. See [RPC qualification](rpc-qualification-v1.md).
+
+## Phase 0.0.8 update
+
+User deferred authenticated parent provider setup and directed advancement to the edge milestone. Permanent testnet edge https://testnet-rpc.curveyield.org deployed; offline behavior verified in workflow v10. No Nitro origin or public chain connected. Mainnet hostname deferred until public parameters are established. See [deployment record](cloudflare-rpc-v1.md).
+
+## Phase 0.0.9 update
+
+Read-only preflight v11 verified parent 421614 and live SDK-selected v3.2 rollup and token bridge factories. Candidate testnet ID 3333333 and mainnet ID 33333333 were absent from the checked chain registry; not finalized or reserved. Signer 1 has 0 Arbitrum Sepolia ETH and SDK unsigned preparation failed for insufficient funds; signing hub returned CHAIN_NOT_CONFIGURED for Arbitrum Sepolia. No public rollup created. The default candidate stake is 1 test WETH, separate from deployment gas. See [preflight evidence](testnet-preflight-v1.md). Next: confirm IDs and roles, enable parent in authorized deployment tooling, obtain test funds, then prepare and simulate exact deployment.
+
+## Public chain ID decision — 2026-11-27
+
+The user requested the fewest possible repeating 3s for mainnet. Direct registry file checks against ethereum-lists/chains returned: 3 Ropsten; 33 GoodData Mainnet; 333 EthStorage Mainnet (incubating); 3333 EthStorage Testnet; 33333 Aves Mainnet; 333333 Nativ3 Testnet. Both 3333333 and 33333333 returned HTTP 404. Thus the selected planning IDs are mainnet **3333333** (seven 3s) and testnet **33333333** (eight 3s). These supersede the reversed preliminary candidates in the v11 preflight; neither is reserved or deployed, and registry absence does not prove global uniqueness. Recheck before deployment. Local Litro ID 333333 is unchanged. The existing v11 workflow and preflight evidence describe the former candidate only; regenerate the exact testnet configuration and estimate with 33333333 when resuming deployment preparation. No workflow or on-chain action is needed for this planning change.
+
+## Revised testnet identity and funding — 2026-11-27
+
+User selected 7733 for testnet (previously proposed as testnet in the 7333/7733 pair) and instructed work within available test ETH. Registry file for 7733 returned HTTP 404; not a reservation. 7333 is also absent from the checked registry and is the candidate short mainnet alternative, not explicitly finalized by this instruction. The earlier repeating-three mainnet planning ID remains unchanged until the mainnet choice is confirmed. Testnet 7733 supersedes 33333333; local Litro ID unchanged. Existing signer has 0.01 test ETH and no test WETH. Blockchain signing hub now lists Arbitrum Sepolia 421614 with two healthy RPC providers. Compare canonical factory creation with/without optional deterministic child factories; preserve challenge and validation configuration. Do not equate deployment feasibility with fully funded chain operations. Previous preflight documents are historical.
+
+## Verified core deployment — 2026-11-27
+
+Canonical RollupCreator v3.2 created CurveYield Testnet 7733 on Arbitrum Sepolia in [transaction 0x9ebfe7b7…](https://sepolia.arbiscan.io/tx/0x9ebfe7b7d32e62e39d09bf99283d91fb93da6f41fcac68bbd03a0be4e55eb75a), parent block 333233171. Receipt status 1, signing operation confirmed by block depth (65 at inspection; not L1 finality), RollupCreated event and 11 on-chain configuration reads verified. Owner/executor, batch poster and validator initially use existing signer 1; runtime node must use securely provisioned operational keys or approved external signing, not export the hub private key. SDK v13 preflight measured 0.12844976741768 test ETH for optional deterministic child-factory retryables; core-only estimated 0.000176053824 ETH. Actual fee 0.000145441052304 ETH, remaining observed balance 0.009854558947696 ETH, no WETH. Deferred deterministic child factories and ERC-20 token bridge; native core bridge exists. Default base stake 1 test WETH retained, not yet funded; investigate a testnet-appropriate stake within budget before validator activation. Exact on-chain chain configuration and addresses are in [deployment record](testnet-deployment-v1.json), [chain info](../node/chain-info-v1.json), [observer config](../node/observer-v1.json). [SDK preflight evidence](https://github.com/curveyield3/CurveYield-Chain/actions/runs/46062405650/artifacts/15229158731). No mainnet contracts deployed. Next: boot an observer from the public parent using the actual genesis, verify chain ID and genesis block, qualify node hosting, provision batch poster/validator, publish a batch, independently recover and connect the Cloudflare origin. No additional test ETH assumed. Historical status statements in prior sections are superseded by this entry.
