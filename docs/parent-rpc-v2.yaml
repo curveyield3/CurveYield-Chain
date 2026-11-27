@@ -1,0 +1,68 @@
+# CurveYield L3 parent RPC — v2 candidate for eRPC 0.5.0.
+# Image: ghcr.io/erpc/erpc@sha256:1d0687aa7b8eb13253a5802e0d56e23a39a0add25b4defd22eeb4985ef654c5c
+# Render with secret-backed environment variables before startup. Do not dump rendered config.
+# Private provider URLs and account budgets still require qualification.
+logLevel: warn
+server:
+  httpHostV4: 127.0.0.1
+  httpPortV4: 4000
+  maxTimeout: 25s
+metrics:
+  enabled: true
+  hostV4: 127.0.0.1
+  port: 4001
+projects:
+  - id: parent
+    scoreMetricsWindowSize: 60s
+    upstreamDefaults:
+      evm:
+        statePollerInterval: 30s
+      failsafe:
+        - matchMethod: "*"
+          timeout: {duration: 8s}
+          retry: {maxAttempts: 1}
+    networkDefaults:
+      selectionPolicy:
+        evalFunc: |
+          (upstreams, ctx) => {
+            const healthy = upstreams.removeCordoned()
+            const pool = healthy.length ? healthy : upstreams
+            return pool.byTag('!tier:fallback').sortByScore(PREFER_FASTEST)
+              .concat(pool.byTag('tier:fallback').sortByScore(PREFER_FASTEST))
+          }
+      failsafe:
+        - matchMethod: "*"
+          timeout: {duration: 20s}
+          retry: {maxAttempts: 3, delay: 200ms}
+    networks:
+      - architecture: evm
+        evm: {chainId: 42161}
+      - architecture: evm
+        evm: {chainId: 421614}
+    upstreams:
+      - id: blockpi-one
+        endpoint: '${BLOCKPI_ARBITRUM_ONE_RPC}'
+        evm: {chainId: 42161}
+      - id: blockpi-sepolia
+        endpoint: '${BLOCKPI_ARBITRUM_SEPOLIA_RPC}'
+        evm: {chainId: 421614}
+      - id: official-one
+        endpoint: https://arb1.arbitrum.io/rpc
+        evm: {chainId: 42161}
+        tags: ["tier:fallback"]
+      - id: publicnode-one
+        endpoint: https://arbitrum-one-rpc.publicnode.com
+        evm: {chainId: 42161}
+        tags: ["tier:fallback"]
+      - id: official-sepolia
+        endpoint: https://sepolia-rollup.arbitrum.io/rpc
+        evm: {chainId: 421614}
+        tags: ["tier:fallback"]
+      - id: publicnode-sepolia
+        endpoint: https://arbitrum-sepolia-rpc.publicnode.com
+        evm: {chainId: 421614}
+        tags: ["tier:fallback"]
+      # Add other already-owned eligible provider endpoints with matching chain IDs.
+      # Account-specific credit budgets must be confirmed before use; not configured here.
+# Nitro: --parent-chain.connection.url=http://127.0.0.1:4000/parent/evm/42161
+# or /parent/evm/421614 for testnet. See rpc-qualification-v1.md for evidence and limits.
