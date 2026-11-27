@@ -1,7 +1,13 @@
-# v1 — Phase 0.0 bounded local development benchmark
-name: Nitro baseline v1
+# v2 — Phase 0.0 bounded local development benchmark
+name: Nitro resource qualification v2
 on:
   workflow_dispatch:
+    inputs:
+      profile:
+        description: Benchmark profile
+        type: choice
+        options: [constrained, baseline]
+        default: constrained
   push:
     paths:
       - '.github/workflows/nitro-benchmark.yml'
@@ -9,6 +15,7 @@ permissions:
   contents: read
 jobs:
   baseline:
+    if: github.event_name == 'workflow_dispatch' && inputs.profile == 'baseline'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -73,5 +80,84 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: nitro-baseline-v1
+          path: evidence/
+          retention-days: 14
+  constrained:
+    if: github.event_name == 'push' || inputs.profile == 'constrained'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - memory: 1024m
+            cpu: '1.0'
+          - memory: 768m
+            cpu: '0.5'
+          - memory: 512m
+            cpu: '0.5'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      IMAGE: ghcr.io/offchainlabs/arbitrum-litro@sha256:a97b91a91e22f7b8d8a5a104fdcdad7d24136e7caab42d4341bf67fb300717ec
+      MEMORY: ${{ matrix.memory }}
+      CPU: ${{ matrix.cpu }}
+    steps:
+      - name: Pull identical baseline image
+        run: |
+          mkdir -p evidence
+          docker pull "$IMAGE"
+      - name: Cold-start constrained local bundle
+        run: |
+          set -euo pipefail
+          date -u | tee evidence/start.txt
+          docker run -d --name curveyield-constrained --memory "$MEMORY" --memory-swap "$MEMORY" --cpus "$CPU" -e TESTNODE_L1_BLOCK_TIME=0.25 -p 127.0.0.1:8545:8545 -p 127.0.0.1:8547:8547 -p 127.0.0.1:3347:8549 "$IMAGE"
+          python3 - <<'PY' | tee evidence/readiness.jsonl
+          import json, time, urllib.request, subprocess
+          endpoints={1337:8545,412346:8547,333333:3347}
+          start=time.monotonic()
+          def rpc(port,method):
+              req=urllib.request.Request(f"http://127.0.0.1:{port}",data=json.dumps({"jsonrpc":"2.0","id":1,"method":method,"params":[]}).encode(),headers={"Content-Type":"application/json"})
+              with urllib.request.urlopen(req,timeout=3) as response:
+                  return int(json.load(response)["result"],16)
+          while time.monotonic()-start<240:
+              state=subprocess.check_output(["docker","inspect","--format","{{.State.Running}}","curveyield-constrained"],text=True).strip()
+              if state!="true":
+                  raise SystemExit("Container exited during startup")
+              try:
+                  result={str(chain):{"chainId":rpc(port,"eth_chainId"),"block":rpc(port,"eth_blockNumber")} for chain,port in endpoints.items()}
+                  assert all(int(chain)==v["chainId"] for chain,v in result.items())
+                  print(json.dumps({"ready_seconds":round(time.monotonic()-start,2),"chains":result}),flush=True)
+                  break
+              except Exception as e:
+                  print(json.dumps({"elapsed":round(time.monotonic()-start,2),"pending":str(e)}),flush=True)
+                  time.sleep(3)
+          else:
+              raise SystemExit("RPC readiness deadline exceeded")
+          PY
+      - name: Sample constrained runtime and verify RPC again
+        run: |
+          set -euo pipefail
+          for i in $(seq 1 7); do
+            {
+              date -u
+              docker stats --no-stream --format '{{json .}}' curveyield-constrained
+              docker top curveyield-constrained -eo pid,pcpu,rss,args
+              docker inspect --format '{{json .State}}' curveyield-constrained
+              curl -fsS --max-time 10 -H 'Content-Type: application/json' --data '{"jsonrpc":"2.0","method":"eth_chainId","params":[],"id":1}' http://127.0.0.1:3347 | jq -e '.result == "0x51615"'
+            } | tee -a evidence/samples.txt
+            if [ "$i" -lt 7 ]; then sleep 10; fi
+          done
+      - name: Collect evidence and stop
+        if: always()
+        run: |
+          mkdir -p evidence
+          docker inspect --format '{{json .State}} {{json .HostConfig.Memory}} {{json .HostConfig.NanoCpus}}' curveyield-constrained | tee evidence/final-state.txt || true
+          docker logs --tail 300 curveyield-constrained > evidence/node.log 2>&1 || true
+          docker ps --size --filter name=curveyield-constrained | tee evidence/disk.txt
+          docker rm -f curveyield-constrained || true
+      - name: Upload resource evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nitro-constrained-v2-${{ matrix.memory }}
           path: evidence/
           retention-days: 14
