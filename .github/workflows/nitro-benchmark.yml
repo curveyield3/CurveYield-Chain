@@ -1,0 +1,77 @@
+# v1 — Phase 0.0 bounded local development benchmark
+name: Nitro baseline v1
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/nitro-benchmark.yml'
+permissions:
+  contents: read
+jobs:
+  baseline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Record runner resources
+        run: |
+          mkdir -p evidence
+          { date -u; nproc; free -m; df -h; docker version; } | tee evidence/runner.txt
+      - name: Boot upstream local L3
+        id: litro
+        uses: OffchainLabs/arbitrum-litro@69d62d094d7450a4a3597d5ee71ccbfc511c7b88 # v0.6.9
+        with:
+          version: v0.6.9
+          l3-enabled: true
+          timeboost-enabled: false
+          startup-timeout-seconds: 240
+          container-name: curveyield-baseline
+      - name: Check local chain IDs and sample resources
+        env:
+          L1: ${{ steps.litro.outputs.l1-rpc-url }}
+          L2: ${{ steps.litro.outputs.l2-rpc-url }}
+          L3: ${{ steps.litro.outputs.l3-rpc-url }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY' | tee evidence/rpc.json
+          import json, os, urllib.request
+          def rpc(url, method):
+              assert url.startswith("http://127.0.0.1:") or url.startswith("http://localhost:"), url
+              req = urllib.request.Request(url, data=json.dumps({"jsonrpc":"2.0","id":1,"method":method,"params":[]}).encode(), headers={"Content-Type":"application/json"})
+              with urllib.request.urlopen(req, timeout=10) as response:
+                  result=json.load(response)
+              return int(result["result"], 16)
+          data={name:{"chainId":rpc(os.environ[name],"eth_chainId"),"blockNumber":rpc(os.environ[name],"eth_blockNumber")} for name in ("L1","L2","L3")}
+          assert len({d["chainId"] for d in data.values()})==3, data
+          print(json.dumps(data, indent=2))
+          PY
+          docker image inspect "$(docker inspect --format '{{.Config.Image}}' curveyield-baseline)" --format '{{json .RepoDigests}} {{json .Config.Labels}}' | tee evidence/image.txt
+          for i in $(seq 1 7); do
+            {
+              date -u
+              docker stats --no-stream --format '{{json .}}' curveyield-baseline
+              docker top curveyield-baseline -eo pid,ppid,pcpu,rss,args
+              for pid in $(docker top curveyield-baseline -eo pid | tail -n +2); do
+                if sudo test -r "/proc/$pid/smaps_rollup"; then
+                  echo "PID=$pid"
+                  sudo grep -E '^(Rss|Pss|Swap):' "/proc/$pid/smaps_rollup" || true
+                  sudo cat "/proc/$pid/stat" || true
+                fi
+              done
+            } | tee -a evidence/samples.txt
+            if [ "$i" -lt 7 ]; then sleep 10; fi
+          done
+          docker exec curveyield-baseline sh -c 'df -h; du -x -h -d 2 / 2>/dev/null | sort -h | tail -60' | tee evidence/disk.txt || true
+          docker ps --size --filter name=curveyield-baseline | tee -a evidence/disk.txt
+      - name: Collect logs and stop
+        if: always()
+        run: |
+          mkdir -p evidence
+          docker logs --tail 1000 curveyield-baseline > evidence/node.log 2>&1 || true
+          docker rm -f curveyield-baseline || true
+      - name: Upload benchmark evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nitro-baseline-v1
+          path: evidence/
+          retention-days: 14
