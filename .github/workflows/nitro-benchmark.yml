@@ -1,5 +1,5 @@
-# v19 — Phase 0.0 bounded local development benchmark
-name: Nitro resource qualification v19
+# v20 — Phase 0.0 bounded local development benchmark
+name: Nitro resource qualification v20
 on:
   workflow_dispatch:
     inputs:
@@ -7,7 +7,7 @@ on:
         description: Benchmark profile
         type: choice
         options: [testnet-watchtower, testnet-sequencer, testnet-observer, testnet-preflight, edge, public-rpc, rpc, handover, replay, isolated, constrained, baseline]
-        default: testnet-watchtower
+        default: testnet-preflight
   push:
     paths:
       - '.github/workflows/nitro-benchmark.yml'
@@ -762,19 +762,13 @@ jobs:
           const creator=utils.getRollupCreatorAddress(client,'v3.2');
           const bridgeCreator=utils.getTokenBridgeCreatorAddress?.(client);
           const chainConfig=prepareChainConfig({chainId,arbitrum:{InitialChainOwner:account,DataAvailabilityCommittee:false}});
-          const config=createRollupPrepareDeploymentParamsConfig(client,{chainId:BigInt(chainId),owner:account,chainConfig,baseStake:1000000000000000n});
-          if(config.baseStake!==1000000000000000n) throw Error('Unexpected candidate stake');
+          const config=createRollupPrepareDeploymentParamsConfig(client,{chainId:BigInt(chainId),owner:account,chainConfig,baseStake:10000000000000000n});
+          if(config.baseStake!==10000000000000000n) throw Error('Unexpected candidate stake');
           const [balance,gasPrice,head,code]=await Promise.all([client.getBalance({address:account}),client.getGasPrice(),client.getBlockNumber(),client.getBytecode({address:creator})]);
           if(!code||code==='0x') throw Error('RollupCreator code missing');
           const bridgeCode=bridgeCreator?await client.getBytecode({address:bridgeCreator}):null;
           save('parent', {parentId,head,account,balanceWei:balance,balanceEth:formatEther(balance),gasPriceWei:gasPrice,creator,creatorCodeBytes:(code.length-2)/2,bridgeCreator,bridgeCodeBytes:bridgeCode?(bridgeCode.length-2)/2:null});
-          save('candidate-config',{candidateOnly:true,notForDeployment:true,chainId,config,chainConfig,roleAddressesForEstimateOnly:{owner:account,batchPoster:account,validator:account}});
-          try {
-            const fee=await createRollupGetRetryablesFees(client,{account,nativeToken:zeroAddress},'v3.2');
-            save('factory-retryable-value',{valueWei:fee,valueEth:formatEther(fee),source:'live SDK quote'});
-          } catch(e) {
-            save('factory-retryable-value',{quoted:false,error:String(e.shortMessage??e.message).slice(0,1200)});
-          }
+          save('candidate-config',{candidateOnly:true,replacementForRollup:'0x6c0627e0cb261b6f09306050abf1d731bb0420de',chainId,config,chainConfig,roleAddressesForEstimateOnly:{owner:account,batchPoster:account,validator:account}});
           for(const factories of [false]) {
             const name=factories?'with-factories':'core-only';
             try {
@@ -782,9 +776,11 @@ jobs:
               const gas=tx.gas, fee=tx.maxFeePerGas??tx.gasPrice??gasPrice;
               const total=gas*fee+tx.value;
               save(name,{candidateOnly:true,deployFactoriesToL2:factories,to:tx.to,chainId:tx.chainId,gas,maxFeePerGas:fee,valueWei:tx.value,estimatedUpperBoundWei:total,estimatedUpperBoundEth:formatEther(total),funded:balance>=total,remainingWei:balance-total});
-              // Deliberately no executable transaction artifact: quote only, existing chain ID is not authorized for replacement.
+              save('unsigned-replacement',{...tx,requestedBaseStakeWei:config.baseStake,reserveAfterDeploymentAndBondWei:balance-total-config.baseStake});
+              if(balance<total+config.baseStake) throw Error('Balance cannot reserve requested bond');
             } catch(e) {
               save(name,{candidateOnly:true,prepared:false,error:String(e.shortMessage??e.message).slice(0,1200),fundingBalanceWei:balance});
+              throw e;
             }
           }
           JS
@@ -793,11 +789,11 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: nitro-v19-bond-estimate
+          name: nitro-v20-replacement-preflight
           path: evidence/
           retention-days: 14
   testnet-observer:
-    if: github.event_name == 'push' || inputs.profile == 'testnet-observer' || inputs.profile == 'testnet-watchtower'
+    if: github.event_name == 'workflow_dispatch' && (inputs.profile == 'testnet-observer' || inputs.profile == 'testnet-watchtower')
     runs-on: ubuntu-latest
     timeout-minutes: 12
     steps:
