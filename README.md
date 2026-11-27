@@ -6,7 +6,7 @@ EVM-compatible optimistic L3 development using upstream Arbitrum Nitro / Orbit. 
 
 The complete project plan, architecture, research, benchmark measurements, recovery evidence and pending milestones are maintained in [docs/](docs/README.md).
 
-- [Master plan and architecture](docs/master-plan-v15.md)
+- [Master plan and architecture](docs/master-plan-v16.md)
 - [Infrastructure research and cost estimates](docs/research-v1.md)
 - [Verified benchmark history, v1–v6](docs/benchmarks-v1.md)
 - [Multi-provider RPC and Cloudflare design](docs/rpc-architecture-v1.md)
@@ -24,8 +24,8 @@ Six of nine qualification stages completed: local baseline, resource measurement
 
 Stage 0.0.7: local eRPC fallback, batch publication and native replay verified; read-only public parent probes passed within scope. Private BlockPI/other account qualification, archive state availability and quota measurement remain open. Authenticated provider setup is explicitly deferred by user.
 
-Stage 0.0.8: permanent testnet RPC edge deployed and verified offline; origin not connected. Stage 0.0.9: two historical Arbitrum Sepolia core rollups were deployed with ID 7733, including v2 at parent block 333243714 with a 0.01 WETH initial validator bond. Those deployments used the wrong ID for the corrected project identity. Preserve their evidence; final testnet ID pending selection. Paced Tenderly qualification v21 passed (8/8, zero 429s, one-second spacing). Last observed parent balance 0.025672472474474 ETH.
+Stage 0.0.8: permanent testnet RPC edge deployed and verified offline; origin not connected. Stage 0.0.9: two historical Arbitrum Sepolia core rollups were deployed with ID 7733, including v2 at parent block 333243714 with a 0.01 WETH initial validator bond. Those deployments used the wrong ID for the corrected project identity. Preserve their evidence; corrected testnet ID 7333 confirmed; deployment preparation underway. Paced Tenderly qualification v21 passed (8/8, zero 429s, one-second spacing). Last observed parent balance 0.053672472474474001 ETH.
 
-Local development chain ID 333333 unchanged. **Mainnet chain ID 7733** (planned parent Arbitrum One; not deployed). Intended testnet ID pending selection; 7333 is a candidate. The current node config describes the historical Sepolia rollup, not the corrected testnet. No live origin or mainnet deployment.
+Local development chain ID 333333 unchanged. **Mainnet chain ID 7733** (planned parent Arbitrum One; not deployed). **Testnet chain ID 7333** confirmed; deployment preparation underway. The current node config describes the historical Sepolia rollup, not the corrected testnet. No live origin or mainnet deployment.
 
 [Benchmark workflow](.github/workflows/nitro-benchmark.yml)
