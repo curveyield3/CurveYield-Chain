@@ -1,0 +1,94 @@
+{
+  "version": 3,
+  "status": "design-baseline-not-deployment-ready",
+  "upstream": {
+    "repository": "https://github.com/OffchainLabs/token-bridge-contracts.git",
+    "commit": "353bdb157f5b0e0300397406b140866782dfb183",
+    "license": "Apache-2.0",
+    "checkoutPath": "bridge/upstream",
+    "sourceModified": false
+  },
+  "testnet": {
+    "parentChainId": 421614,
+    "childChainId": 7733,
+    "rollup": "0x5ae53523bf38044375de1be2d97bbcbe1fc79790",
+    "inbox": "0x26066d29596c33aed28cf175f735b7d4df2a5afb",
+    "upgradeExecutor": "0x9831e890685ff35f71c10c1a6a4a28d3da057612",
+    "nativeGasToken": "ETH",
+    "existingCreatorCandidate": "0x56C486D3786fA26cc61473C499A36Eb9CC1FbD8E",
+    "existingCreatorYbbSupport": "unverified: ybbL1Templates() reverted",
+    "verifiedYbbCreator": null,
+    "gasTokenMode": "existing ETH baseline; custom-token test deployment not selected"
+  },
+  "mainnet": {
+    "parentChainId": 42161,
+    "childChainId": 7333,
+    "rollup": null,
+    "inbox": null,
+    "upgradeExecutor": null,
+    "nativeGasToken": null,
+    "gasTokenMode": "custom ERC20; identity pending",
+    "feeTokenPricer": null
+  },
+  "bridge": {
+    "mode": "yield-bearing",
+    "creatorMethod": "createYbbTokenBridge(address,address,uint256,uint256)",
+    "ethNativeStandardGateway": "L1YbbERC20Gateway",
+    "ethNativeCustomGateway": "L1YbbCustomGateway",
+    "nativeEthAndCanonicalWeth": "Existing ETH-gas testnet uses v2 WETH routing candidate. Planned custom-token mainnet uses native fee token bridge; WETH uses normal yield-bearing ERC20 gateway.",
+    "defaultTargetAllocationWad": "0",
+    "beneficiary": null,
+    "keeper": null,
+    "performanceFeePercentOfSurplus": 100,
+    "subVaultPerAsset": 1,
+    "assetCandidates": [
+      "USDC",
+      "USDT",
+      "WBTC",
+      "WETH"
+    ],
+    "strategies": [],
+    "productionAssetsNotActivated": true,
+    "tokenNaming": {
+      "namePrefix": "CurveYield ",
+      "symbolPrefix": "cy",
+      "status": "candidate; confirm before first token mint"
+    },
+    "liquidityReserve": "100% idle initially; configure after strategy qualification",
+    "lossPolicy": "pro-rata share redemption below par; no promise of principal protection",
+    "withdrawal": "canonical child burn; finalize parent message to receive master-vault shares; redeem separately with minAssets",
+    "weth": {
+      "required": true,
+      "parentAsset": "canonical parent WETH (address to verify on each parent)",
+      "childRepresentation": "separate non-rebasing ERC20 claim on WETH MasterVault shares",
+      "preferredGateway": "ETH baseline: L1YbbERC20Gateway / L2ERC20Gateway with route registration. Custom-token mainnet: L1OrbitYbbERC20Gateway / L2ERC20Gateway.",
+      "alternativeGateway": "existing L1YbbCustomGateway / L2CustomGateway only if standard route proves incompatible",
+      "childSymbol": "cyWETH (proposed)",
+      "nativeWrapUnwrap": false,
+      "configureBeforeFirstBridgeDeposit": true,
+      "verifyBothRouterMappings": true,
+      "legacyWethGateway": "ETH baseline only: ordinary WETH route must not be used for yield-bearing deposits. ERC20-gas creator omits special WETH gateway.",
+      "strategy": null,
+      "allocationWad": "0",
+      "yieldRecipient": "CurveYield treasury, address not configured",
+      "status": "required; routing design source-reviewed, not compiled or tested"
+    },
+    "customGasStandardGateway": "L1OrbitYbbERC20Gateway",
+    "customGasCustomGateway": "L1OrbitYbbCustomGateway"
+  },
+  "gasToken": {
+    "requiredForPlannedMainnet": true,
+    "parentTokenAddress": null,
+    "name": null,
+    "symbol": null,
+    "supply": null,
+    "decimalsRecommendation": 18,
+    "mode": "canonical parent lock / child native credit",
+    "pricing": "parent ETH exchange-rate pricer required; manual candidate for testing, production method not selected",
+    "parentGasCurrency": "ETH",
+    "stakingCurrency": "independent of gas token",
+    "nativeGasTokenYield": "not provided by ordinary YBB ERC20 gateways",
+    "existingTestnet": "retain ETH deployment; custom gas token requires distinct deployment planning",
+    "deploymentAuthorized": false
+  }
+}

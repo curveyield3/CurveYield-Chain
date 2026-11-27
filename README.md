@@ -6,7 +6,7 @@ EVM-compatible optimistic L3 development using upstream Arbitrum Nitro / Orbit. 
 
 The complete project plan, architecture, research, benchmark measurements, recovery evidence and pending milestones are maintained in [docs/](docs/README.md).
 
-- [Master plan and architecture](docs/master-plan-v19.md)
+- [Master plan and architecture](docs/master-plan-v20.md)
 - [Infrastructure research and cost estimates](docs/research-v1.md)
 - [Verified benchmark history, v1–v6](docs/benchmarks-v1.md)
 - [Multi-provider RPC and Cloudflare design](docs/rpc-architecture-v1.md)
@@ -16,8 +16,8 @@ The complete project plan, architecture, research, benchmark measurements, recov
 - [Active testnet deployment v2](docs/testnet-deployment-v2.json)
 - [Active testnet chain info v2](node/chain-info-v2.json)
 - [Active observer configuration v2](node/observer-v2.json)
-- [Yield Bridge design v2](docs/yield-bridge-v2.md)
-- [Yield Bridge configuration v2](bridge/config-v2.json)
+- [Yield Bridge design v3](docs/yield-bridge-v3.md)
+- [Yield Bridge configuration v3](bridge/config-v3.json)
 - [Candidate RPC configuration](docs/parent-rpc-v2.yaml)
 
 ## Current milestone
@@ -36,4 +36,4 @@ Local development chain ID 333333 unchanged. **Testnet chain ID 7733** (Arbitrum
 
 Use the pinned Apache-2.0 native Arbitrum Yield Bridge integration at `bridge/upstream`. Initialize the source with `git submodule update --init --recursive bridge/upstream`. Configuration and design are versioned; no token bridge deployment or strategy allocation is yet claimed.
 
-Yield-bearing parent WETH is required; the native child ETH gas token remains distinct.
+Yield-bearing parent WETH is required. Planned mainnet uses a custom native ERC20 gas token (identity pending); existing testnet remains ETH-based.
