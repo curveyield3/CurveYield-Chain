@@ -1,13 +1,13 @@
-# v17 — Phase 0.0 bounded local development benchmark
-name: Nitro resource qualification v17
+# v18 — Phase 0.0 bounded local development benchmark
+name: Nitro resource qualification v18
 on:
   workflow_dispatch:
     inputs:
       profile:
         description: Benchmark profile
         type: choice
-        options: [testnet-sequencer, testnet-observer, testnet-preflight, edge, public-rpc, rpc, handover, replay, isolated, constrained, baseline]
-        default: testnet-sequencer
+        options: [testnet-watchtower, testnet-sequencer, testnet-observer, testnet-preflight, edge, public-rpc, rpc, handover, replay, isolated, constrained, baseline]
+        default: testnet-watchtower
   push:
     paths:
       - '.github/workflows/nitro-benchmark.yml'
@@ -796,19 +796,25 @@ jobs:
           path: evidence/
           retention-days: 14
   testnet-observer:
-    if: github.event_name == 'workflow_dispatch' && inputs.profile == 'testnet-observer'
+    if: github.event_name == 'push' || inputs.profile == 'testnet-observer' || inputs.profile == 'testnet-watchtower'
     runs-on: ubuntu-latest
     timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4
-      - name: Boot official Nitro observer from empty local state
+      - name: Boot official Nitro observer or Watchtower from empty local state
+        env:
+          WATCHTOWER: ${{ github.event_name == 'push' || inputs.profile == 'testnet-watchtower' }}
         run: |
           set -euo pipefail
           mkdir -p evidence
           docker pull offchainlabs/nitro-node:v3.12.4-960ca0a@sha256:bb490fc886460c57f8d10f0cd8df9fc2180ba790583f0c35d89302d954218017
           docker image inspect offchainlabs/nitro-node:v3.12.4-960ca0a@sha256:bb490fc886460c57f8d10f0cd8df9fc2180ba790583f0c35d89302d954218017 --format '{{json .RepoDigests}}' | tee evidence/upstream-image.json
           docker build -t cy-testnet-observer node
-          docker run -d --name cy-testnet-observer --memory 2g --memory-swap 2g --cpus 1 -p 127.0.0.1:8449:8449 cy-testnet-observer
+          args=(--conf.file=/etc/curveyield/nitro.json)
+          if [ "$WATCHTOWER" = "true" ]; then
+            args+=(--node.staker.enable=true --node.staker.strategy=Watchtower)
+          fi
+          docker run -d --name cy-testnet-observer --memory 2g --memory-swap 2g --cpus 1 -p 127.0.0.1:8449:8449 cy-testnet-observer "${args[@]}"
           python3 - <<'PY' | tee evidence/genesis.json
           import json,time,urllib.request,subprocess
           def rpc(method,params=[]):
@@ -838,6 +844,13 @@ jobs:
             curl -fsS --max-time 10 -H 'Content-Type: application/json' --data '{"jsonrpc":"2.0","id":1,"method":"eth_blockNumber","params":[]}' http://127.0.0.1:8449 | tee -a evidence/resources.txt
             if [ "$i" -lt 7 ]; then sleep 10; fi
           done
+      - name: Verify no-wallet Watchtower mode
+        if: github.event_name == 'push' || inputs.profile == 'testnet-watchtower'
+        run: |
+          set -euo pipefail
+          docker logs cy-testnet-observer 2>&1 | tee evidence/watchtower.log
+          grep -iE 'strategy=.?Watchtower|mode=.?Watchtower' evidence/watchtower.log
+          grep -iE 'txSender=(nil|<nil>)|actingAsWallet=(nil|<nil>)|watchtower' evidence/watchtower.log
       - name: Preserve observer diagnostics and stop
         if: always()
         run: |
@@ -851,11 +864,11 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: nitro-v15-testnet-observer
+          name: nitro-v18-testnet-observer-watchtower
           path: evidence/
           retention-days: 14
   testnet-sequencer:
-    if: github.event_name == 'push' || inputs.profile == 'testnet-sequencer'
+    if: github.event_name == 'workflow_dispatch' && inputs.profile == 'testnet-sequencer'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     concurrency:
