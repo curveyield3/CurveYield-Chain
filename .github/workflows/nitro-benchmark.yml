@@ -1,13 +1,13 @@
-# v9 — Phase 0.0 bounded local development benchmark
-name: Nitro resource qualification v9
+# v10 — Phase 0.0 bounded local development benchmark
+name: Nitro resource qualification v10
 on:
   workflow_dispatch:
     inputs:
       profile:
         description: Benchmark profile
         type: choice
-        options: [public-rpc, rpc, handover, replay, isolated, constrained, baseline]
-        default: public-rpc
+        options: [edge, public-rpc, rpc, handover, replay, isolated, constrained, baseline]
+        default: edge
   push:
     paths:
       - '.github/workflows/nitro-benchmark.yml'
@@ -548,7 +548,7 @@ jobs:
           path: evidence/
           retention-days: 14
   public-rpc:
-    if: github.event_name == 'push' || inputs.profile == 'public-rpc'
+    if: github.event_name == 'workflow_dispatch' && inputs.profile == 'public-rpc'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     env:
@@ -672,5 +672,61 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: nitro-v9-public-rpc
+          path: evidence/
+          retention-days: 14
+  edge:
+    if: github.event_name == 'push' || inputs.profile == 'edge'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Verify deployed testnet RPC offline behavior
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          python3 - <<'PY' | tee evidence/edge-verification.json
+          import json, time, urllib.request, urllib.error
+          base="https://testnet-rpc.curveyield.org"
+          def request(path,body=None,method=None):
+              data=None if body is None else json.dumps(body).encode()
+              req=urllib.request.Request(base+path,data=data,method=method,headers={"Content-Type":"application/json","Origin":"https://example.com","User-Agent":"CurveYield-Chain-qualification/1"})
+              try: res=urllib.request.urlopen(req,timeout=10)
+              except urllib.error.HTTPError as e: res=e
+              with res:
+                  return res.status,dict(res.headers),res.read().decode()
+          for i in range(12):
+              try:
+                  code,h,b=request("/health")
+                  state=json.loads(b)
+                  if state.get("service")=="curveyield-l3-rpc": break
+              except Exception as e: print("Waiting for edge:",str(e),flush=True)
+              time.sleep(5)
+          else: raise SystemExit("Worker health endpoint not reachable")
+          assert code==503 and state["status"]=="unavailable" and state["chainId"] is None, (code,state)
+          results={"health":{"status":code,"body":state}}
+          def rpc(method,id=1):
+              return {"jsonrpc":"2.0","method":method,"params":[],"id":id}
+          code,h,b=request("/",rpc("eth_chainId"))
+          r=json.loads(b)
+          assert code==503 and r["id"]==1 and r["error"]["code"]==-32002 and "result" not in r
+          assert any(k.lower()=="cache-control" and "no-store" in v for k,v in h.items())
+          results["offline_rpc"]={"status":code,"body":r}
+          code,h,b=request("/",rpc("debug_traceTransaction"))
+          r=json.loads(b)
+          assert r["error"]["code"]==-32601 and r["id"]==1
+          results["nonpublic_method"]={"status":code,"body":r}
+          code,h,b=request("/",[rpc("eth_blockNumber",7),rpc("net_version",8)])
+          r=json.loads(b)
+          assert code==503 and [x["id"] for x in r]==[7,8] and all(x["error"]["code"]==-32002 for x in r)
+          results["offline_batch"]={"status":code,"body":r}
+          code,h,b=request("/",method="OPTIONS")
+          assert code==204 and any(k.lower()=="access-control-allow-origin" and v=="*" for k,v in h.items())
+          results["cors"]={"status":code}
+          print(json.dumps(results,indent=2))
+          PY
+      - name: Preserve edge evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nitro-v10-edge
           path: evidence/
           retention-days: 14
