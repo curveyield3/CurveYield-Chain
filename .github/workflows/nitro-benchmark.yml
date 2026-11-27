@@ -1,5 +1,5 @@
-# v14 — Phase 0.0 bounded local development benchmark
-name: Nitro resource qualification v14
+# v15 — Phase 0.0 bounded local development benchmark
+name: Nitro resource qualification v15
 on:
   workflow_dispatch:
     inputs:
@@ -805,8 +805,9 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p evidence
+          docker pull offchainlabs/nitro-node:v3.12.4-960ca0a@sha256:bb490fc886460c57f8d10f0cd8df9fc2180ba790583f0c35d89302d954218017
+          docker image inspect offchainlabs/nitro-node:v3.12.4-960ca0a@sha256:bb490fc886460c57f8d10f0cd8df9fc2180ba790583f0c35d89302d954218017 --format '{{json .RepoDigests}}' | tee evidence/upstream-image.json
           docker build -t cy-testnet-observer node
-          docker image inspect offchainlabs/nitro-node:v3.12.4-960ca0a --format '{{json .RepoDigests}}' | tee evidence/upstream-image.json
           docker run -d --name cy-testnet-observer --memory 2g --memory-swap 2g --cpus 1 -p 127.0.0.1:8449:8449 cy-testnet-observer
           python3 - <<'PY' | tee evidence/genesis.json
           import json,time,urllib.request,subprocess
@@ -850,6 +851,6 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: nitro-v14-testnet-observer
+          name: nitro-v15-testnet-observer
           path: evidence/
           retention-days: 14
