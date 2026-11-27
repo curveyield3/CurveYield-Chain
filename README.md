@@ -6,7 +6,7 @@ EVM-compatible optimistic L3 development using upstream Arbitrum Nitro / Orbit. 
 
 The complete project plan, architecture, research, benchmark measurements, recovery evidence and pending milestones are maintained in [docs/](docs/README.md).
 
-- [Master plan and architecture](docs/master-plan-v4.md)
+- [Master plan and architecture](docs/master-plan-v5.md)
 - [Infrastructure research and cost estimates](docs/research-v1.md)
 - [Verified benchmark history, v1–v6](docs/benchmarks-v1.md)
 - [Multi-provider RPC and Cloudflare design](docs/rpc-architecture-v1.md)
@@ -21,8 +21,8 @@ Six of nine qualification stages completed: local baseline, resource measurement
 
 Stage 0.0.7: local eRPC fallback, batch publication and native replay verified; read-only public parent probes passed within scope. Private BlockPI/other account qualification, archive state availability and quota measurement remain open. Authenticated provider setup is explicitly deferred by user.
 
-Stage 0.0.8: permanent testnet RPC edge https://testnet-rpc.curveyield.org deployed and verified in offline mode; origin not connected. Stage 0.0.9: read-only official SDK preflight completed; public rollup not deployed. Existing signer has zero Arbitrum Sepolia ETH and the blockchain signing hub does not support Arbitrum Sepolia yet. Candidate IDs 3333333 (testnet), 33333333 (mainnet) remain proposed. Next: resolve funding, supported signer and chain parameters, then prepare the exact deployment.
+Stage 0.0.8: permanent testnet RPC edge https://testnet-rpc.curveyield.org deployed and verified in offline mode; origin not connected. Stage 0.0.9: read-only official SDK preflight completed; public rollup not deployed. Existing signer has zero Arbitrum Sepolia ETH and the blockchain signing hub does not support Arbitrum Sepolia yet. Selected planning IDs: 3333333 (mainnet), 33333333 (testnet), superseding the reversed v11 preflight candidates. Recheck registry availability before deployment. Next: resolve funding, supported signer and chain parameters, then prepare the exact deployment.
 
-Local chain ID: 333333 (upstream development ID; already registered elsewhere, not selected for public deployment). Public chain IDs, production validator requirements and actual operating costs remain unresolved. No public blockchain or Nitro hosting service deployed.
+Local chain ID: 333333 (upstream development ID; already registered elsewhere, not selected for public deployment). Public chain IDs selected for planning but not reserved; production validator requirements and actual operating costs remain unresolved. No public blockchain or Nitro hosting service deployed.
 
 [Benchmark workflow](.github/workflows/nitro-benchmark.yml)
