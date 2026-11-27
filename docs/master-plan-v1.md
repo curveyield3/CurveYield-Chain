@@ -1,0 +1,52 @@
+# CurveYield Chain — Master plan and architecture (v1)
+
+Status: 2026-11-27. This document records agreed direction, candidate designs, completed milestones and unresolved decisions; it does not authorize production deployment or new spending.
+
+## Objective and agreed decisions
+
+Launch an EVM-compatible optimistic L3 with near-zero pre-customer operating costs. Use unmodified upstream Arbitrum Nitro / Orbit, rollup data availability on the parent chain, Arbitrum One (42161) for mainnet settlement and Arbitrum Sepolia (421614) for public testnet settlement. Nova was considered and rejected in favor of One. ETH is the initial local development gas token; final public fee-token and chain parameters are not frozen. The user prefers BlockPI as primary parent RPC, using their existing freemium accounts across other providers as needed; no new paid RPC subscriptions in Phase 0.0. Oracle Always Free is unavailable to the user; Google Compute Engine is deferred.
+
+Use disposable GitHub Actions instances for bounded development and qualification; the user prefers alternating instances for initial node experiments. GitHub-hosted jobs are limited in runtime and Actions is not a free general-purpose persistent hosting service. No self-perpetuating production runner loop is part of the implemented plan. A public always-on node needs an eligible compute service or owned hardware; exact hosting selection is pending. Keep a stable Cloudflare-facing RPC address separate from replaceable execution compute.
+
+Keep the system lean: use Nitro's native state recovery before external database snapshots, native coordination before custom coordination, existing RPC accounts and Cloudflare infrastructure before additional services, and a single benchmark workflow rather than redundant workflows. No R2 snapshots, Redis, custom Nitro code or new production service deployed yet. Local test credentials are public upstream test credentials only, never use them for a public chain.
+
+## Architecture
+
+- User/wallet → proposed Cloudflare public RPC adapter → active L3 Nitro node.
+- Nitro → private parent RPC routing layer (only if required) → BlockPI primary / other eligible providers → Arbitrum One or Sepolia.
+- L3 sequencer executes transactions; batch poster publishes canonical rollup data to parent; independent validator/observer reads parent data. Production dispute participation and staking need explicit configuration and qualification.
+- Preserve immutable chain configuration, genesis information, rollup contract addresses, deployment block and secure signing credentials independently of disposable compute. Published batches can be replayed; unpublished transactions cannot be assumed recoverable.
+- Controlled replacement: publish outstanding batches, confirm parent publication, stop original signer, recover replacement, verify prior state, resume sequencing and publication. A concurrent warm observer can read parent data but may not independently become active signer without a safe leadership mechanism.
+- For overlapping workflow tests, measure synchronization, interruption, pending transaction handling and signer exclusivity. Native Nitro HA/Redis coordination is a candidate only if concurrent leader election is needed. Local same-run replacement is proven; cross-run and public-parent handover are not.
+- Public RPC and parent RPC routing are separate functions. Private parent endpoints and credentials must never be exposed to the public RPC client.
+
+## Chain identity
+
+Local upstream Litro IDs: L1 1337, L2 412346, L3 333333 (0x51615). User liked 333333; keep it for isolated development. It is already listed as [Nativ3 Testnet](https://github.com/ethereum-lists/chains/blob/master/_data/chains/eip155-333333.json). Select and verify unused public mainnet and testnet IDs before deployments; do not silently assign either. Public chain configuration, genesis, bridge, owner, sequencer, validator, stake/challenge settings and gas economics are still pending.
+
+## Sequential milestone ledger
+
+| Stage | Scope | Status / acceptance |
+|---|---|---|
+| 0.0.1 | Official Litro local L3 boot | Verified v1; distinct chains respond |
+| 0.0.2 | Baseline resource measurements | Verified v1; CPU, RAM, disk, process samples |
+| 0.0.3 | Hard memory/CPU caps | Verified v3; 768 MiB / 0.5 vCPU whole stack passes, 512 MiB OOM boundary |
+| 0.0.4 | Isolated L3 | Verified v4; 256 MiB / 0.1 vCPU passes idle and local transfer |
+| 0.0.5 | Native empty-database replay | Verified v5; receipt and block/state roots match |
+| 0.0.6 | Controlled local sequencer replacement | Verified v6; new published batch independently replayed |
+| 0.0.7 | Multi-provider parent RPC | Next; qualify failover, quotas, historical reads, chain identity, signing submission behavior and overhead |
+| 0.0.8 | Permanent Cloudflare RPC adapter | Pending; stable DNS, authenticated origin, health, correct errors and cache semantics |
+| 0.0.9 | Public Arbitrum Sepolia L3 | Pending; verify unique chain IDs, deployment/config, RPC, bridge, transaction and batch publication, validator setup and recovery |
+| Follow-up qualification | Mainnet costs and longer-duration operations | Pending; measure actual deployment, bonds, DA, idle costs, long-term growth, cross-instance recovery, public-parent latency, hosting eligibility |
+
+The previous nine-step research plan included idle-cost qualification after testnet; retain it as an explicit follow-up, not a completed result. No external deployment, paid services or mainnet transactions have been performed during these local experiments; reported incremental expenditure is $0, not a verified billing statement.
+
+## Evidence and implementation
+
+- [Research notes and cost model](research-v1.md)
+- [Verified benchmark record](benchmarks-v1.md)
+- [RPC and Cloudflare design](rpc-architecture-v1.md)
+- [Candidate eRPC configuration](parent-rpc-v1.yaml)
+- [Existing benchmark workflow](../.github/workflows/nitro-benchmark.yml)
+
+Use the existing workflow for future bounded experiments, preserve prior commits and evidence, and update these documents as new results are accepted. Prefer repository documentation over temporary artifact-only history.
