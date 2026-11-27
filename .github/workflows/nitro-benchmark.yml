@@ -1,5 +1,5 @@
-# v16 — Phase 0.0 bounded local development benchmark
-name: Nitro resource qualification v16
+# v17 — Phase 0.0 bounded local development benchmark
+name: Nitro resource qualification v17
 on:
   workflow_dispatch:
     inputs:
@@ -857,12 +857,35 @@ jobs:
   testnet-sequencer:
     if: github.event_name == 'push' || inputs.profile == 'testnet-sequencer'
     runs-on: ubuntu-latest
-    timeout-minutes: 18
+    timeout-minutes: 25
     concurrency:
       group: curveyield-testnet-7733-qualification
       cancel-in-progress: false
     steps:
       - uses: actions/checkout@v4
+      - name: Wait for existing native deposit to reach parent safe head
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          python3 - <<'PY' | tee evidence/parent-safe.json
+          import json,time,urllib.request
+          def rpc(method,params):
+              q=urllib.request.Request("https://arbitrum-sepolia-rpc.publicnode.com",data=json.dumps({"jsonrpc":"2.0","id":1,"method":method,"params":params}).encode(),headers={"Content-Type":"application/json"})
+              with urllib.request.urlopen(q,timeout=10) as r: return json.load(r)["result"]
+          assert int(rpc("eth_chainId",[]),16)==421614
+          receipt=rpc("eth_getTransactionReceipt",["0xe77d56861d92730eeb1c1141de68b17b1404cf475d5998fcebb9f137703694be"])
+          assert receipt["status"]=="0x1" and int(receipt["blockNumber"],16)==333238664
+          for i in range(120):
+              try:
+                  safe=rpc("eth_getBlockByNumber",["safe",False])
+                  if int(safe["number"],16)>=333238664:
+                      print(json.dumps({"depositBlock":333238664,"safeBlock":int(safe["number"],16),"safeHash":safe["hash"]}))
+                      break
+              except Exception as e:
+                  if i%6==0: print("Parent RPC retry:",type(e).__name__,flush=True)
+              time.sleep(5)
+          else: raise SystemExit("Existing deposit not yet safe; no operator created or funded")
+          PY
       - name: Generate isolated testnet operator
         id: operator
         run: |
@@ -948,7 +971,7 @@ jobs:
           const child=createPublicClient({chain:defineChain({id:7733,name:'CurveYield Testnet',nativeCurrency:{name:'Ether',symbol:'ETH',decimals:18},rpcUrls:{default:{http:['http://127.0.0.1:8449']}}}),transport:http('http://127.0.0.1:8449')});
           const owner='0x064256591313eeb86a84a5cbcc4c6460791b96dd';
           const inbox='0xf6c1171ddaa94f6649d82e26c46c7fe5f85490c4';
-          for(let i=0;i<96;i++){
+          for(let i=0;i<72;i++){
             const [head,balance,batches]=await Promise.all([child.getBlockNumber(),child.getBalance({address:owner}),parent.readContract({address:inbox,abi:parseAbi(['function batchCount() view returns (uint256)']),functionName:'batchCount'})]);
             if(head>0n&&balance>=10000000000000n&&batches>1n){
               const b=await child.getBlock({blockNumber:head});
@@ -997,6 +1020,6 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: nitro-v16-testnet-sequencer
+          name: nitro-v17-testnet-sequencer
           path: evidence/
           retention-days: 14
