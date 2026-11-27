@@ -1,0 +1,55 @@
+# CurveYield L3 parent RPC — v1, candidate eRPC configuration.
+# Inject the complete private endpoint URLs via environment variables.
+# Do not commit real endpoint credentials. Bind only to the local host.
+# Use a pinned eRPC release that supports the documented selection policy API.
+logLevel: warn
+server:
+  httpHostV4: 127.0.0.1
+  httpPortV4: 4000
+  maxTimeout: 50s
+metrics:
+  enabled: true
+  hostV4: 127.0.0.1
+  port: 4001
+projects:
+  - id: parent
+    scoreMetricsWindowSize: 60s
+    upstreamDefaults:
+      evm:
+        statePollerInterval: 30s
+    upstreams:
+      - id: blockpi-one
+        endpoint: '${BLOCKPI_ARBITRUM_ONE_RPC}'
+        evm:
+          chainId: 42161
+      - id: official-one
+        endpoint: https://arb1.arbitrum.io/rpc
+        evm:
+          chainId: 42161
+        tags: ['tier:fallback']
+      - id: blockpi-sepolia
+        endpoint: '${BLOCKPI_ARBITRUM_SEPOLIA_RPC}'
+        evm:
+          chainId: 421614
+      - id: official-sepolia
+        endpoint: https://sepolia-rollup.arbitrum.io/rpc
+        evm:
+          chainId: 421614
+        tags: ['tier:fallback']
+      # Add each existing freemium account as an explicit upstream with the
+      # matching chainId, a secret-backed endpoint, and tier:fallback tag.
+      # Add provider-specific budgets only after checking actual RU/CU limits.
+    networks:
+      - architecture: evm
+        evm:
+          chainId: 42161
+      - architecture: evm
+        evm:
+          chainId: 421614
+# Current documented eRPC default selection policy prefers non-fallback tags.
+# Runtime qualification must confirm failover, actual budget enforcement,
+# retry behavior for signed submissions, and polling overhead before deployment.
+# Nitro (host process, not separate Docker network):
+# --parent-chain.connection.url=http://127.0.0.1:4000/parent/evm/42161
+# --parent-chain.connection.url=http://127.0.0.1:4000/parent/evm/421614
+# Use the appropriate matching --parent-chain.id as well.
