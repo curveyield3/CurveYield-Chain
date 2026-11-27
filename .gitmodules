@@ -1,0 +1,3 @@
+[submodule "bridge/upstream"]
+	path = bridge/upstream
+	url = https://github.com/OffchainLabs/token-bridge-contracts.git

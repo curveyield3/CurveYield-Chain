@@ -16,6 +16,8 @@ The complete project plan, architecture, research, benchmark measurements, recov
 - [Active testnet deployment v2](docs/testnet-deployment-v2.json)
 - [Active testnet chain info v2](node/chain-info-v2.json)
 - [Active observer configuration v2](node/observer-v2.json)
+- [Yield Bridge design v1](docs/yield-bridge-v1.md)
+- [Yield Bridge configuration v1](bridge/config-v1.json)
 - [Candidate RPC configuration](docs/parent-rpc-v2.yaml)
 
 ## Current milestone
@@ -29,3 +31,7 @@ Stage 0.0.8: permanent testnet RPC edge verified offline; origin not connected. 
 Local development chain ID 333333 unchanged. **Testnet chain ID 7733** (Arbitrum Sepolia; v2 deployed). **Mainnet chain ID 7333** (planned Arbitrum One; not deployed).
 
 [Benchmark workflow](.github/workflows/nitro-benchmark.yml)
+
+## Yield Bridge
+
+Use the pinned Apache-2.0 native Arbitrum Yield Bridge integration at `bridge/upstream`. Initialize the source with `git submodule update --init --recursive bridge/upstream`. Configuration and design are versioned; no token bridge deployment or strategy allocation is yet claimed.
