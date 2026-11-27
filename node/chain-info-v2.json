@@ -1,0 +1,48 @@
+[
+  {
+    "chain-id": 7733,
+    "parent-chain-id": 421614,
+    "parent-chain-is-arbitrum": true,
+    "chain-name": "CurveYield Testnet",
+    "chain-config": {
+      "chainId": 7733,
+      "homesteadBlock": 0,
+      "daoForkBlock": null,
+      "daoForkSupport": true,
+      "eip150Block": 0,
+      "eip150Hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+      "eip155Block": 0,
+      "eip158Block": 0,
+      "byzantiumBlock": 0,
+      "constantinopleBlock": 0,
+      "petersburgBlock": 0,
+      "istanbulBlock": 0,
+      "muirGlacierBlock": 0,
+      "berlinBlock": 0,
+      "londonBlock": 0,
+      "clique": {
+        "period": 0,
+        "epoch": 0
+      },
+      "arbitrum": {
+        "EnableArbOS": true,
+        "AllowDebugPrecompiles": false,
+        "DataAvailabilityCommittee": false,
+        "InitialArbOSVersion": 51,
+        "InitialChainOwner": "0x064256591313eeb86a84a5cbcc4c6460791b96dd",
+        "GenesisBlockNum": 0,
+        "MaxCodeSize": 24576,
+        "MaxInitCodeSize": 49152
+      }
+    },
+    "rollup": {
+      "bridge": "0x6589d35d4687ff61c8f1eb1dccce8078bdba32a2",
+      "inbox": "0x26066d29596c33aed28cf175f735b7d4df2a5afb",
+      "sequencer-inbox": "0x805c8444873fcb16389c8e6306b14f36388f00ed",
+      "rollup": "0x5ae53523bf38044375de1be2d97bbcbe1fc79790",
+      "validator-wallet-creator": "0xb7fe37712e46f28c8f22ec4baa33a09fb8b52bd0",
+      "stake-token": "0x980b62da83eff3d4576c647993b0c1d7faf17c73",
+      "deployed-at": 333243714
+    }
+  }
+]
