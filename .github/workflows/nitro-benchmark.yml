@@ -1,13 +1,13 @@
-# v10 — Phase 0.0 bounded local development benchmark
-name: Nitro resource qualification v10
+# v11 — Phase 0.0 bounded local development benchmark
+name: Nitro resource qualification v11
 on:
   workflow_dispatch:
     inputs:
       profile:
         description: Benchmark profile
         type: choice
-        options: [edge, public-rpc, rpc, handover, replay, isolated, constrained, baseline]
-        default: edge
+        options: [testnet-preflight, edge, public-rpc, rpc, handover, replay, isolated, constrained, baseline]
+        default: testnet-preflight
   push:
     paths:
       - '.github/workflows/nitro-benchmark.yml'
@@ -675,7 +675,7 @@ jobs:
           path: evidence/
           retention-days: 14
   edge:
-    if: github.event_name == 'push' || inputs.profile == 'edge'
+    if: github.event_name == 'workflow_dispatch' && inputs.profile == 'edge'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -728,5 +728,61 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: nitro-v10-edge
+          path: evidence/
+          retention-days: 14
+  testnet-preflight:
+    if: github.event_name == 'push' || inputs.profile == 'testnet-preflight'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Install pinned official Chain SDK
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          npm init -y >/dev/null
+          npm install --save-exact --ignore-scripts @arbitrum/chain-sdk@0.28.0 viem@1.21.4
+          npm ls @arbitrum/chain-sdk viem | tee evidence/sdk-versions.txt
+          cp package-lock.json evidence/
+      - name: Read-only candidate rollup deployment preflight
+        run: |
+          set -euo pipefail
+          cat > preflight.mjs <<'JS'
+          import { createPublicClient, http, zeroAddress, formatEther } from 'viem';
+          import { arbitrumSepolia } from 'viem/chains';
+          import { prepareChainConfig, createRollupPrepareDeploymentParamsConfig, createRollupPrepareTransactionRequest, utils } from '@arbitrum/chain-sdk';
+          import fs from 'node:fs';
+          const rpc='https://arbitrum-sepolia-rpc.publicnode.com';
+          const client=createPublicClient({chain:arbitrumSepolia,transport:http(rpc,{timeout:15000,retryCount:1})});
+          const save=(name,obj)=>{const body=JSON.stringify(obj,(_,v)=>typeof v==='bigint'?v.toString():v,2);fs.writeFileSync('evidence/'+name+'.json',body+'\n');console.log(name,body)};
+          const chainId=3333333;
+          // Existing public signer address for cost estimation only; roles are not assigned on chain.
+          const account='0x064256591313eeb86a84a5cbcc4c6460791b96dd';
+          const parentId=await client.getChainId();
+          if(parentId!==421614) throw Error('Wrong parent chain');
+          const creator=utils.getRollupCreatorAddress(client,'v3.2');
+          const bridgeCreator=utils.getTokenBridgeCreatorAddress?.(client);
+          const chainConfig=prepareChainConfig({chainId,arbitrum:{InitialChainOwner:account,DataAvailabilityCommittee:false}});
+          const config=createRollupPrepareDeploymentParamsConfig(client,{chainId:BigInt(chainId),owner:account,chainConfig});
+          const [balance,gasPrice,head,code]=await Promise.all([client.getBalance({address:account}),client.getGasPrice(),client.getBlockNumber(),client.getBytecode({address:creator})]);
+          if(!code||code==='0x') throw Error('RollupCreator code missing');
+          const bridgeCode=bridgeCreator?await client.getBytecode({address:bridgeCreator}):null;
+          save('parent', {parentId,head,account,balanceWei:balance,balanceEth:formatEther(balance),gasPriceWei:gasPrice,creator,creatorCodeBytes:(code.length-2)/2,bridgeCreator,bridgeCodeBytes:bridgeCode?(bridgeCode.length-2)/2:null});
+          save('candidate-config',{candidateOnly:true,chainId,config,chainConfig,roleAddressesForEstimateOnly:{owner:account,batchPoster:account,validator:account}});
+          try {
+            const tx=await createRollupPrepareTransactionRequest({params:{config,batchPosters:[account],validators:[account],nativeToken:zeroAddress,deployFactoriesToL2:true},account,publicClient:client,rollupCreatorVersion:'v3.2'});
+            const gas=tx.gas, fee=tx.maxFeePerGas??tx.gasPrice??gasPrice;
+            const total=gas*fee+tx.value;
+            save('unsigned-estimate',{candidateOnly:true,to:tx.to,chainId:tx.chainId,gas,maxFeePerGas:fee,valueWei:tx.value,estimatedUpperBoundWei:total,estimatedUpperBoundEth:formatEther(total),funded:balance>=total});
+            fs.writeFileSync('evidence/unsigned-candidate.json',JSON.stringify(tx,(_,v)=>typeof v==='bigint'?v.toString():v,2));
+          } catch(e) {
+            save('unsigned-estimate',{candidateOnly:true,prepared:false,error:String(e.shortMessage??e.message).slice(0,1200),fundingBalanceWei:balance});
+          }
+          JS
+          node preflight.mjs
+      - name: Preserve read-only deployment preparation evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nitro-v11-testnet-preflight
           path: evidence/
           retention-days: 14
