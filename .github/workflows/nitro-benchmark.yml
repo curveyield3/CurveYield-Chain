@@ -1,5 +1,5 @@
-# v21 — Phase 0.0 bounded local development benchmark
-name: Nitro resource qualification v21
+# v22 — Phase 0.0 bounded local development benchmark
+name: Nitro resource qualification v22
 on:
   workflow_dispatch:
     inputs:
@@ -7,7 +7,7 @@ on:
         description: Benchmark profile
         type: choice
         options: [testnet-rpc-paced, testnet-watchtower, testnet-observer, testnet-preflight, edge, public-rpc, rpc, handover, replay, isolated, constrained, baseline]
-        default: testnet-rpc-paced
+        default: testnet-preflight
   push:
     paths:
       - '.github/workflows/nitro-benchmark.yml'
@@ -731,7 +731,7 @@ jobs:
           path: evidence/
           retention-days: 14
   testnet-preflight:
-    if: github.event_name == 'workflow_dispatch' && inputs.profile == 'testnet-preflight'
+    if: github.event_name == 'push' || inputs.profile == 'testnet-preflight'
     runs-on: ubuntu-latest
     timeout-minutes: 8
     steps:
@@ -754,7 +754,7 @@ jobs:
           const rpc='https://arbitrum-sepolia-rpc.publicnode.com';
           const client=createPublicClient({chain:arbitrumSepolia,transport:http(rpc,{timeout:15000,retryCount:1})});
           const save=(name,obj)=>{const body=JSON.stringify(obj,(_,v)=>typeof v==='bigint'?v.toString():v,2);fs.writeFileSync('evidence/'+name+'.json',body+'\n');console.log(name,body)};
-          const chainId=7733;
+          const chainId=7333;
           // Existing public signer address for cost estimation only; roles are not assigned on chain.
           const account='0x064256591313eeb86a84a5cbcc4c6460791b96dd';
           const parentId=await client.getChainId();
@@ -768,7 +768,7 @@ jobs:
           if(!code||code==='0x') throw Error('RollupCreator code missing');
           const bridgeCode=bridgeCreator?await client.getBytecode({address:bridgeCreator}):null;
           save('parent', {parentId,head,account,balanceWei:balance,balanceEth:formatEther(balance),gasPriceWei:gasPrice,creator,creatorCodeBytes:(code.length-2)/2,bridgeCreator,bridgeCodeBytes:bridgeCode?(bridgeCode.length-2)/2:null});
-          save('candidate-config',{candidateOnly:true,replacementForRollup:'0x6c0627e0cb261b6f09306050abf1d731bb0420de',chainId,config,chainConfig,roleAddressesForEstimateOnly:{owner:account,batchPoster:account,validator:account}});
+          save('candidate-config',{candidateOnly:true,replacementForRollup:'0x5ae53523bf38044375de1be2d97bbcbe1fc79790',chainId,config,chainConfig,roleAddressesForEstimateOnly:{owner:account,batchPoster:account,validator:account}});
           for(const factories of [false]) {
             const name=factories?'with-factories':'core-only';
             try {
@@ -776,7 +776,7 @@ jobs:
               const gas=tx.gas, fee=tx.maxFeePerGas??tx.gasPrice??gasPrice;
               const total=gas*fee+tx.value;
               save(name,{candidateOnly:true,deployFactoriesToL2:factories,to:tx.to,chainId:tx.chainId,gas,maxFeePerGas:fee,valueWei:tx.value,estimatedUpperBoundWei:total,estimatedUpperBoundEth:formatEther(total),funded:balance>=total,remainingWei:balance-total});
-              save('unsigned-replacement',{...tx,requestedBaseStakeWei:config.baseStake,reserveAfterDeploymentAndBondWei:balance-total-config.baseStake});
+              save('unsigned-replacement',{...tx,requestedChildChainId:chainId,requestedBaseStakeWei:config.baseStake,reserveAfterDeploymentAndBondWei:balance-total-config.baseStake});
               if(balance<total+config.baseStake) throw Error('Balance cannot reserve requested bond');
             } catch(e) {
               save(name,{candidateOnly:true,prepared:false,error:String(e.shortMessage??e.message).slice(0,1200),fundingBalanceWei:balance});
@@ -789,11 +789,11 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: nitro-v20-replacement-preflight
+          name: nitro-v22-testnet-7333-preflight
           path: evidence/
           retention-days: 14
   testnet-observer:
-    if: github.event_name == 'push' || inputs.profile == 'testnet-rpc-paced' || inputs.profile == 'testnet-observer' || inputs.profile == 'testnet-watchtower'
+    if: github.event_name == 'workflow_dispatch' && inputs.profile == 'testnet-rpc-paced'
     runs-on: ubuntu-latest
     timeout-minutes: 12
     steps:
