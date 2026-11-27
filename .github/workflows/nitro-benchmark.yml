@@ -1,13 +1,13 @@
-# v20 — Phase 0.0 bounded local development benchmark
-name: Nitro resource qualification v20
+# v21 — Phase 0.0 bounded local development benchmark
+name: Nitro resource qualification v21
 on:
   workflow_dispatch:
     inputs:
       profile:
         description: Benchmark profile
         type: choice
-        options: [testnet-watchtower, testnet-sequencer, testnet-observer, testnet-preflight, edge, public-rpc, rpc, handover, replay, isolated, constrained, baseline]
-        default: testnet-preflight
+        options: [testnet-rpc-paced, testnet-watchtower, testnet-observer, testnet-preflight, edge, public-rpc, rpc, handover, replay, isolated, constrained, baseline]
+        default: testnet-rpc-paced
   push:
     paths:
       - '.github/workflows/nitro-benchmark.yml'
@@ -731,7 +731,7 @@ jobs:
           path: evidence/
           retention-days: 14
   testnet-preflight:
-    if: github.event_name == 'push' || inputs.profile == 'testnet-preflight'
+    if: github.event_name == 'workflow_dispatch' && inputs.profile == 'testnet-preflight'
     runs-on: ubuntu-latest
     timeout-minutes: 8
     steps:
@@ -793,61 +793,117 @@ jobs:
           path: evidence/
           retention-days: 14
   testnet-observer:
-    if: github.event_name == 'workflow_dispatch' && (inputs.profile == 'testnet-observer' || inputs.profile == 'testnet-watchtower')
+    if: github.event_name == 'push' || inputs.profile == 'testnet-rpc-paced' || inputs.profile == 'testnet-observer' || inputs.profile == 'testnet-watchtower'
     runs-on: ubuntu-latest
     timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4
-      - name: Qualify public parent RPC for finalized contract reads
-        id: parent
+      - name: Start bounded local Tenderly request pacer
         run: |
           set -euo pipefail
           mkdir -p evidence
-          python3 - <<'PY'
-          import json,os,urllib.request,urllib.error
+          cat > "$RUNNER_TEMP/parent-pacer.py" <<'PY'
+          import json,time,urllib.request,urllib.error,email.utils,datetime
+          from http.server import HTTPServer,BaseHTTPRequestHandler
+          URL="https://arbitrum-sepolia.gateway.tenderly.co"
+          next_start=0.0
+          def call(msg):
+              global next_start
+              for attempt in range(3):
+                  time.sleep(max(0,next_start-time.monotonic()))
+                  start=time.monotonic()
+                  next_start=start+1.0
+                  status=200
+                  retry_after=0
+                  try:
+                      q=urllib.request.Request(URL,data=json.dumps(msg).encode(),headers={"Content-Type":"application/json"})
+                      with urllib.request.urlopen(q,timeout=15) as r: reply=json.load(r)
+                  except urllib.error.HTTPError as e:
+                      status=e.code
+                      try: reply=json.loads(e.read())
+                      except Exception: reply={"error":{"code":-32000,"message":"Upstream HTTP "+str(status)}}
+                      h=e.headers.get("Retry-After","")
+                      try: retry_after=max(0,float(h))
+                      except ValueError:
+                          try: retry_after=max(0,email.utils.parsedate_to_datetime(h).timestamp()-time.time())
+                          except Exception: pass
+                  except Exception as e:
+                      status=502
+                      reply={"error":{"code":-32000,"message":type(e).__name__}}
+                  if not isinstance(reply,dict): reply={"error":{"code":-32000,"message":"Unexpected upstream response"}}
+                  limited=status==429 or reply.get("error",{}).get("code")==-32005
+                  print(json.dumps({"start":start,"method":msg.get("method"),"attempt":attempt+1,"http":status,"limited":limited}),flush=True)
+                  if limited:
+                      next_start=max(next_start,time.monotonic()+max(retry_after,2**(attempt+1)))
+                      if attempt<2 and retry_after<=20: continue
+                  reply["jsonrpc"]="2.0"
+                  reply["id"]=msg.get("id")
+                  return reply
+          class Handler(BaseHTTPRequestHandler):
+              def do_POST(self):
+                  try:
+                      length=int(self.headers.get("Content-Length","0"))
+                      if not 0<length<=1048576: raise ValueError("invalid length")
+                      req=json.loads(self.rfile.read(length))
+                      if isinstance(req,list):
+                          if not req or len(req)>100: raise ValueError("invalid batch")
+                          out=[call(m) for m in req]
+                      elif isinstance(req,dict): out=call(req)
+                      else: raise ValueError("invalid JSON-RPC")
+                      data=json.dumps(out).encode()
+                      self.send_response(200)
+                      self.send_header("Content-Type","application/json")
+                      self.send_header("Content-Length",str(len(data)))
+                      self.end_headers()
+                      self.wfile.write(data)
+                  except (ValueError,TypeError):
+                      self.send_error(400)
+                  except (BrokenPipeError,ConnectionResetError): pass
+              def log_message(self,*args): pass
+          class Server(HTTPServer):
+              request_queue_size=64
+          Server(("127.0.0.1",4008),Handler).serve_forever()
+          PY
+          nohup python3 -u "$RUNNER_TEMP/parent-pacer.py" > evidence/pacer.jsonl 2>&1 < /dev/null &
+          echo "$!" > "$RUNNER_TEMP/pacer.pid"
+          sleep 1
+          kill -0 "$(cat "$RUNNER_TEMP/pacer.pid")"
+      - name: Measure concurrent calls through paced Tenderly transport
+        run: |
+          set -euo pipefail
+          python3 - <<'PY' | tee evidence/pacing-result.json
+          import json,time,urllib.request
           from concurrent.futures import ThreadPoolExecutor
-          endpoints=["https://arbitrum-sepolia-rpc.publicnode.com","https://arbitrum-sepolia.drpc.org","https://arbitrum-sepolia.gateway.tenderly.co","https://sepolia-rollup.arbitrum.io/rpc"]
-          def rpc(url,method,params):
-              q=urllib.request.Request(url,data=json.dumps({"jsonrpc":"2.0","id":1,"method":method,"params":params}).encode(),headers={"Content-Type":"application/json"})
-              with urllib.request.urlopen(q,timeout=10) as r:
-                  a=json.load(r)
-              if "error" in a: raise ValueError(str(a["error"])[:400])
+          def rpc(i,method,params):
+              q=urllib.request.Request("http://127.0.0.1:4008",data=json.dumps({"jsonrpc":"2.0","id":i,"method":method,"params":params}).encode(),headers={"Content-Type":"application/json"})
+              with urllib.request.urlopen(q,timeout=90) as r: a=json.load(r)
+              assert a["id"]==i and "result" in a,a
               return a["result"]
-          def probe(url):
-              row={"url":url,"ok":False}
-              try:
-                  assert int(rpc(url,"eth_chainId",[]),16)==421614
-                  for tag in ["safe","finalized"]:
-                      head=rpc(url,"eth_getBlockByNumber",[tag,False])
-                      assert int(head["number"],16)>=333233171
-                      data=rpc(url,"eth_call",[{"to":"0x6c0627e0cb261b6f09306050abf1d731bb0420de","data":"0x45e38b64"},tag])
-                      assert int(data,16)==75
-                      row[tag]={"block":int(head["number"],16),"minimumAssertionPeriod":int(data,16)}
-                  row["ok"]=True
-              except Exception as e: row["error"]=str(e)[:500]
-              return row
-          with ThreadPoolExecutor(max_workers=4) as ex: rows=list(ex.map(probe,endpoints))
-          print(json.dumps(rows,indent=2))
-          with open("evidence/parent-probes.json","w") as f: json.dump(rows,f,indent=2)
-          selected=next((x["url"] for x in rows if x["ok"]),None)
-          if not selected: raise SystemExit("No tested public RPC supports required historical calls")
-          with open(os.environ["GITHUB_OUTPUT"],"a") as f: f.write("url="+selected+"\n")
+          calls=[("eth_chainId",[]),("eth_getBlockByNumber",["safe",False]),("eth_getBlockByNumber",["finalized",False]),("eth_call",[{"to":"0x6c0627e0cb261b6f09306050abf1d731bb0420de","data":"0x45e38b64"},"finalized"]),("eth_call",[{"to":"0x5ae53523bf38044375de1be2d97bbcbe1fc79790","data":"0x45e38b64"},"latest"]),("eth_chainId",[]),("eth_blockNumber",[]),("eth_chainId",[])]
+          started=time.monotonic()
+          with ThreadPoolExecutor(max_workers=8) as ex: results=list(ex.map(lambda x:rpc(x[0],*x[1]),enumerate(calls)))
+          assert int(results[0],16)==421614 and int(results[3],16)==75 and int(results[4],16)==75
+          rows=[json.loads(x) for x in open("evidence/pacer.jsonl") if x.startswith("{")]
+          gaps=[b["start"]-a["start"] for a,b in zip(rows,rows[1:])]
+          assert len(rows)>=8 and min(gaps)>=0.99
+          print(json.dumps({"requests":len(calls),"upstreamAttempts":len(rows),"minStartGapSeconds":min(gaps),"elapsedSeconds":time.monotonic()-started,"rateLimitedAttempts":sum(x["limited"] for x in rows),"finalizedParentBlock":int(results[2]["number"],16),"replacementBlock":333243714,"replacementFinalized":int(results[2]["number"],16)>=333243714},indent=2))
           PY
       - name: Boot official Nitro observer or Watchtower from empty local state
+        if: github.event_name == 'workflow_dispatch' && (inputs.profile == 'testnet-observer' || inputs.profile == 'testnet-watchtower')
         env:
-          WATCHTOWER: ${{ github.event_name == 'push' || inputs.profile == 'testnet-watchtower' }}
-          PARENT_RPC: ${{ steps.parent.outputs.url }}
+          WATCHTOWER: ${{ inputs.profile == 'testnet-watchtower' }}
+          PARENT_RPC: http://127.0.0.1:4008
         run: |
           set -euo pipefail
           mkdir -p evidence
           docker pull offchainlabs/nitro-node:v3.12.4-960ca0a@sha256:bb490fc886460c57f8d10f0cd8df9fc2180ba790583f0c35d89302d954218017
           docker image inspect offchainlabs/nitro-node:v3.12.4-960ca0a@sha256:bb490fc886460c57f8d10f0cd8df9fc2180ba790583f0c35d89302d954218017 --format '{{json .RepoDigests}}' | tee evidence/upstream-image.json
           docker build -t cy-testnet-observer node
-          args=(--conf.file=/etc/curveyield/nitro.json --parent-chain.connection.url="$PARENT_RPC")
+          args=(--conf.file=/etc/curveyield/nitro.json --parent-chain.connection.url="$PARENT_RPC" --http.addr=127.0.0.1)
           if [ "$WATCHTOWER" = "true" ]; then
             args+=(--node.staker.enable=true --node.staker.strategy=Watchtower)
           fi
-          docker run -d --name cy-testnet-observer --memory 2g --memory-swap 2g --cpus 1 -p 127.0.0.1:8449:8449 cy-testnet-observer "${args[@]}"
+          docker run -d --name cy-testnet-observer --memory 2g --memory-swap 2g --cpus 1 --network host cy-testnet-observer "${args[@]}"
           python3 - <<'PY' | tee evidence/genesis.json
           import json,time,urllib.request,subprocess
           def rpc(method,params=[]):
@@ -869,6 +925,7 @@ jobs:
           else: raise SystemExit("Public-parent observer not ready")
           PY
       - name: Observe public-parent idle resources
+        if: github.event_name == 'workflow_dispatch' && (inputs.profile == 'testnet-observer' || inputs.profile == 'testnet-watchtower')
         run: |
           set -euo pipefail
           for i in $(seq 1 7); do
@@ -878,7 +935,7 @@ jobs:
             if [ "$i" -lt 7 ]; then sleep 10; fi
           done
       - name: Verify no-wallet Watchtower mode
-        if: github.event_name == 'push' || inputs.profile == 'testnet-watchtower'
+        if: github.event_name == 'workflow_dispatch' && inputs.profile == 'testnet-watchtower'
         run: |
           set -euo pipefail
           docker logs cy-testnet-observer 2>&1 | tee evidence/watchtower.log
@@ -893,179 +950,11 @@ jobs:
           docker inspect --format '{{json .State}}' cy-testnet-observer | tee evidence/state.json || true
           docker ps --size --filter name=cy-testnet-observer | tee evidence/disk.txt
           docker rm -f cy-testnet-observer || true
+          if [ -f "$RUNNER_TEMP/pacer.pid" ]; then kill "$(cat "$RUNNER_TEMP/pacer.pid")" || true; fi
       - name: Upload public observer evidence
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: nitro-v19-testnet-observer-watchtower
-          path: evidence/
-          retention-days: 14
-  testnet-sequencer:
-    if: github.event_name == 'workflow_dispatch' && inputs.profile == 'testnet-sequencer'
-    runs-on: ubuntu-latest
-    timeout-minutes: 25
-    concurrency:
-      group: curveyield-testnet-7733-qualification
-      cancel-in-progress: false
-    steps:
-      - uses: actions/checkout@v4
-      - name: Wait for existing native deposit to reach parent safe head
-        run: |
-          set -euo pipefail
-          mkdir -p evidence
-          python3 - <<'PY' | tee evidence/parent-safe.json
-          import json,time,urllib.request
-          def rpc(method,params):
-              q=urllib.request.Request("https://arbitrum-sepolia-rpc.publicnode.com",data=json.dumps({"jsonrpc":"2.0","id":1,"method":method,"params":params}).encode(),headers={"Content-Type":"application/json"})
-              with urllib.request.urlopen(q,timeout=10) as r: return json.load(r)["result"]
-          assert int(rpc("eth_chainId",[]),16)==421614
-          receipt=rpc("eth_getTransactionReceipt",["0xe77d56861d92730eeb1c1141de68b17b1404cf475d5998fcebb9f137703694be"])
-          assert receipt["status"]=="0x1" and int(receipt["blockNumber"],16)==333238664
-          for i in range(120):
-              try:
-                  safe=rpc("eth_getBlockByNumber",["safe",False])
-                  if int(safe["number"],16)>=333238664:
-                      print(json.dumps({"depositBlock":333238664,"safeBlock":int(safe["number"],16),"safeHash":safe["hash"]}))
-                      break
-              except Exception as e:
-                  if i%6==0: print("Parent RPC retry:",type(e).__name__,flush=True)
-              time.sleep(5)
-          else: raise SystemExit("Existing deposit not yet safe; no operator created or funded")
-          PY
-      - name: Generate isolated testnet operator
-        id: operator
-        run: |
-          set -euo pipefail
-          mkdir -p evidence "$RUNNER_TEMP/cy-operator"
-          chmod 700 "$RUNNER_TEMP/cy-operator"
-          cp node/observer-v1.json "$RUNNER_TEMP/cy-operator/observer.json"
-          cd "$RUNNER_TEMP/cy-operator"
-          npm init -y >/dev/null
-          npm install --save-exact --ignore-scripts viem@1.21.4 >/dev/null
-          node --input-type=module <<'JS'
-          import fs from 'node:fs';
-          import {generatePrivateKey,privateKeyToAccount} from 'viem/accounts';
-          const key=generatePrivateKey();
-          const account=privateKeyToAccount(key);
-          console.log('::add-mask::'+key);
-          console.log('::add-mask::'+key.slice(2));
-          fs.writeFileSync('key',key,{mode:0o600});
-          fs.writeFileSync('address',account.address);
-          fs.appendFileSync(process.env.GITHUB_OUTPUT,'address='+account.address+'\n');
-          fs.writeFileSync(process.env.GITHUB_WORKSPACE+'/evidence/operator.json',JSON.stringify({address:account.address,chainId:421614,childChainId:7733,runId:process.env.GITHUB_RUN_ID},null,2));
-          const c=JSON.parse(fs.readFileSync('observer.json','utf8'));
-          c.node.sequencer=true;
-          c.node['delayed-sequencer']={enable:true,'use-merge-finality':true};
-          c.node['batch-poster']={enable:true,'max-calldata-batch-size':90000,'max-delay':'30s','poll-interval':'5s','parent-chain-wallet':{'private-key':key.slice(2)}};
-          c.node.dangerous={'no-sequencer-coordinator':true};
-          c.execution['forwarding-target']='';
-          c.execution.sequencer={enable:true,'max-tx-data-size':85000};
-          fs.writeFileSync('operator.json',JSON.stringify(c),{mode:0o600});
-          JS
-      - name: Publish public operator address only
-        uses: actions/upload-artifact@v4
-        with:
-          name: cy-operator-${{ steps.operator.outputs.address }}
-          path: evidence/operator.json
-          retention-days: 14
-      - name: Await authorized funding and boot standalone sequencer
-        run: |
-          set -euo pipefail
-          cd "$RUNNER_TEMP/cy-operator"
-          cat > wait.mjs <<'JS'
-          import fs from 'node:fs';
-          import {createPublicClient,http,parseAbi} from 'viem';
-          import {arbitrumSepolia} from 'viem/chains';
-          const address=fs.readFileSync('address','utf8');
-          const client=createPublicClient({chain:arbitrumSepolia,transport:http('https://arbitrum-sepolia-rpc.publicnode.com')});
-          const inbox='0xf6c1171ddaa94f6649d82e26c46c7fe5f85490c4';
-          for(let i=0;i<60;i++){
-            const [balance,allowed]=await Promise.all([client.getBalance({address}),client.readContract({address:inbox,abi:parseAbi(['function isBatchPoster(address) view returns (bool)']),functionName:'isBatchPoster',args:[address]})]);
-            if(balance>=100000000000000n&&allowed){console.log('Verified limited operator funding and on-chain batch-poster role');process.exit(0);}
-            await new Promise(r=>setTimeout(r,5000));
-          }
-          throw Error('Operator funding/authorization not observed');
-          JS
-          node wait.mjs
-          # The private config is in a runner-only directory, not the repository or artifacts.
-          chmod 0444 operator.json
-          docker pull offchainlabs/nitro-node:v3.12.4-960ca0a@sha256:bb490fc886460c57f8d10f0cd8df9fc2180ba790583f0c35d89302d954218017
-          docker run -d --name cy-testnet-sequencer --memory 2g --memory-swap 2g --cpus 1 -p 127.0.0.1:8449:8449 --mount "type=bind,src=$PWD/operator.json,dst=/etc/curveyield/nitro.json,readonly" offchainlabs/nitro-node:v3.12.4-960ca0a@sha256:bb490fc886460c57f8d10f0cd8df9fc2180ba790583f0c35d89302d954218017 --conf.file=/etc/curveyield/nitro.json
-          python3 - <<'PY'
-          import json,time,urllib.request
-          def rpc(method,params=[]):
-              q=urllib.request.Request("http://127.0.0.1:8449",data=json.dumps({"jsonrpc":"2.0","id":1,"method":method,"params":params}).encode(),headers={"Content-Type":"application/json"})
-              with urllib.request.urlopen(q,timeout=5) as r: return json.load(r)["result"]
-          for i in range(80):
-              try:
-                  assert int(rpc("eth_chainId"),16)==7733
-                  assert rpc("eth_getBlockByNumber",["0x0",False])["hash"]=="0x25882015e3bd0fe2ee2a18b95cdef5102b312ce03460b7c613358e7c1e8db687"
-                  print("Public sequencer RPC ready")
-                  break
-              except Exception:
-                  time.sleep(3)
-          else: raise SystemExit("Sequencer RPC not ready")
-          PY
-      - name: Verify first native deposit and published batch
-        run: |
-          set -euo pipefail
-          cd "$RUNNER_TEMP/cy-operator"
-          node --input-type=module <<'JS' | tee "$GITHUB_WORKSPACE/evidence/publication.json"
-          import {createPublicClient,http,parseAbi,defineChain} from 'viem';
-          import {arbitrumSepolia} from 'viem/chains';
-          const parent=createPublicClient({chain:arbitrumSepolia,transport:http('https://arbitrum-sepolia-rpc.publicnode.com')});
-          const child=createPublicClient({chain:defineChain({id:7733,name:'CurveYield Testnet',nativeCurrency:{name:'Ether',symbol:'ETH',decimals:18},rpcUrls:{default:{http:['http://127.0.0.1:8449']}}}),transport:http('http://127.0.0.1:8449')});
-          const owner='0x064256591313eeb86a84a5cbcc4c6460791b96dd';
-          const inbox='0xf6c1171ddaa94f6649d82e26c46c7fe5f85490c4';
-          for(let i=0;i<72;i++){
-            const [head,balance,batches]=await Promise.all([child.getBlockNumber(),child.getBalance({address:owner}),parent.readContract({address:inbox,abi:parseAbi(['function batchCount() view returns (uint256)']),functionName:'batchCount'})]);
-            if(head>0n&&balance>=10000000000000n&&batches>1n){
-              const b=await child.getBlock({blockNumber:head});
-              console.log(JSON.stringify({chainId:7733,head:head.toString(),hash:b.hash,stateRoot:b.stateRoot,ownerBalanceWei:balance.toString(),batchCount:batches.toString()},null,2));process.exit(0);
-            }
-            await new Promise(r=>setTimeout(r,5000));
-          }
-          throw Error('Expected funded owner state and parent batch were not observed');
-          JS
-      - name: Stop sequencer and return unused testnet operator funds
-        if: always()
-        run: |
-          set +e
-          mkdir -p evidence
-          docker stats --no-stream --format '{{json .}}' cy-testnet-sequencer > evidence/resources.txt 2>/dev/null
-          docker stop -t 15 cy-testnet-sequencer >/dev/null 2>&1
-          # Do not archive raw node configuration, private key, or unfiltered process logs.
-          docker logs --tail 120 cy-testnet-sequencer 2>&1 | python3 -c 'import sys,re; print(re.sub(r"(?i)(?:0x)?[0-9a-f]{64}", "[redacted-32-byte-field]",sys.stdin.read()))' > evidence/nitro-redacted.log
-          docker rm -f cy-testnet-sequencer >/dev/null 2>&1
-          cd "$RUNNER_TEMP/cy-operator" || exit 0
-          if [ -f key ]; then
-            node --input-type=module <<'JS' > "$GITHUB_WORKSPACE/evidence/refund.json"
-          import fs from 'node:fs';
-          import {createPublicClient,createWalletClient,http} from 'viem';
-          import {privateKeyToAccount} from 'viem/accounts';
-          import {arbitrumSepolia} from 'viem/chains';
-          const account=privateKeyToAccount(fs.readFileSync('key','utf8'));
-          const client=createPublicClient({chain:arbitrumSepolia,transport:http('https://arbitrum-sepolia-rpc.publicnode.com')});
-          const wallet=createWalletClient({account,chain:arbitrumSepolia,transport:http('https://arbitrum-sepolia-rpc.publicnode.com')});
-          const to='0x064256591313eeb86a84a5cbcc4c6460791b96dd';
-          try{
-            const balance=await client.getBalance({address:account.address});
-            const gasPrice=await client.getGasPrice()*2n;
-            const gas=await client.estimateGas({account,to,value:1n})*2n;
-            const reserve=gas*gasPrice;
-            if(balance>reserve){
-              const hash=await wallet.sendTransaction({to,value:balance-reserve,gas,gasPrice});
-              const receipt=await client.waitForTransactionReceipt({hash,timeout:30000});
-              console.log(JSON.stringify({hash,status:receipt.status,returnedWei:(balance-reserve).toString()},null,2));
-            }else console.log(JSON.stringify({balanceWei:balance.toString(),refunded:false}));
-          }catch(e){console.log(JSON.stringify({refunded:false,error:String(e.shortMessage??e.name)}));}
-          JS
-          fi
-          rm -f key operator.json
-      - name: Preserve public qualification evidence
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: nitro-v17-testnet-sequencer
+          name: nitro-v21-testnet-paced-rpc
           path: evidence/
           retention-days: 14
