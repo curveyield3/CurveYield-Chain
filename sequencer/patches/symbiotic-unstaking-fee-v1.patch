@@ -1,0 +1,107 @@
+diff --git a/src/contracts/vault/Vault.sol b/src/contracts/vault/Vault.sol
+--- a/src/contracts/vault/Vault.sol
++++ b/src/contracts/vault/Vault.sol
+@@ -183,31 +183,37 @@
+ 
+         amount = _claim(epoch);
+ 
+-        IERC20(collateral).safeTransfer(recipient, amount);
+-
+-        emit Claim(msg.sender, recipient, epoch, amount);
+-    }
+-
+-    /**
+-     * @inheritdoc IVault
+-     */
+-    function claimBatch(address recipient, uint256[] calldata epochs) external nonReentrant returns (uint256 amount) {
+-        if (recipient == address(0)) {
+-            revert InvalidRecipient();
+-        }
+-
+-        uint256 length = epochs.length;
+-        if (length == 0) {
+-            revert InvalidLengthEpochs();
+-        }
+-
+-        for (uint256 i; i < length; ++i) {
+-            amount += _claim(epochs[i]);
+-        }
+-
+-        IERC20(collateral).safeTransfer(recipient, amount);
+-
+-        emit ClaimBatch(msg.sender, recipient, epochs, amount);
++        amount = _payClaim(recipient, amount);
++
++        emit Claim(msg.sender, recipient, epoch, amount);
++    }
++
++    /**
++     * @inheritdoc IVault
++     */
++    function claimBatch(address recipient, uint256[] calldata epochs) external nonReentrant returns (uint256 amount) {
++        if (recipient == address(0)) {
++            revert InvalidRecipient();
++        }
++
++        uint256 length = epochs.length;
++        if (length == 0) {
++            revert InvalidLengthEpochs();
++        }
++
++        for (uint256 i; i < length; ++i) {
++            amount += _claim(epochs[i]);
++        }
++
++        amount = _payClaim(recipient, amount);
++
++        emit ClaimBatch(msg.sender, recipient, epochs, amount);
++    }
++
++    /// @dev Shared actual payout boundary; default behavior remains unchanged.
++    function _payClaim(address recipient, uint256 amount) internal virtual returns (uint256) {
++        IERC20(collateral).safeTransfer(recipient, amount);
++        return amount;
+     }
+ 
+     /**
+diff --git a/src/contracts/vault/CYDStakingVault.sol b/src/contracts/vault/CYDStakingVault.sol
+new file mode 100644
+--- /dev/null
++++ b/src/contracts/vault/CYDStakingVault.sol
+@@ -0,0 +1,36 @@
++// SPDX-License-Identifier: GPL-2.0-or-later
++pragma solidity 0.8.25;
++
++import {Vault} from "./Vault.sol";
++import {SafeERC20, IERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
++
++/// @notice Native Symbiotic vault with an irrevocable 0.5% CYD claim fee.
++contract CYDStakingVault is Vault {
++    using SafeERC20 for IERC20;
++    address public immutable CYD;
++    address public immutable MEGAFREEZER;
++
++    event UnstakingFeePaid(address indexed claimer, address indexed recipient, uint256 gross, uint256 fee);
++
++    constructor(address delegatorFactory, address slasherFactory, address vaultFactory,
++        address cyd, address megaFreezer)
++        Vault(delegatorFactory, slasherFactory, vaultFactory)
++    {
++        if (cyd == address(0) || megaFreezer == address(0)) revert InvalidCollateral();
++        CYD = cyd;
++        MEGAFREEZER = megaFreezer;
++    }
++
++    function _initialize(uint64 version_, address owner_, bytes memory data) internal override {
++        super._initialize(version_, owner_, data);
++        if (collateral != CYD) revert InvalidCollateral();
++    }
++
++    function _payClaim(address recipient, uint256 gross) internal override returns (uint256 net) {
++        uint256 fee = gross / 200;
++        net = gross - fee;
++        if (fee != 0) IERC20(CYD).safeTransfer(MEGAFREEZER, fee);
++        IERC20(CYD).safeTransfer(recipient, net);
++        emit UnstakingFeePaid(msg.sender, recipient, gross, fee);
++    }
++}
