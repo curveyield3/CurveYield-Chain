@@ -1,12 +1,12 @@
-# CurveYield Chain documentation (v25)
+# CurveYield Chain documentation (v26)
 
-Consolidated project record, 2026-11-28. Mainnet permissionless sequencing removed by user directive; [launch design v38](yield-bridge-v38.md) controls over historical election requirements and defers the economic features listed there until after deployment.
+Consolidated project record, 2026-11-28. Mainnet permissionless sequencing removed by user directive; [launch design v39](yield-bridge-v39.md) controls over historical election requirements and defers the economic features listed there until after deployment.
 
 | Document | Purpose |
 |---|---|
 | [Master plan and architecture](master-plan-v22.md) | Agreed direction, decisions, architecture and sequential milestone ledger |
 | [Phase 1 contract assembly v8](phase1-contract-assembly-v8.md) | Historical verified component evidence; election work no longer required |
-| [Mainnet deployment roadmap v44](mainnet-deployment-roadmap-v44.md) | Standard authorized-sequencer launch roadmap |
+| [Mainnet deployment roadmap v45](mainnet-deployment-roadmap-v45.md) | Standard authorized-sequencer launch roadmap |
 | [Infrastructure research](research-v1.md) | Nitro requirements, tuning hypotheses, free compute, persistence and cost estimates |
 | [Verified benchmark history](benchmarks-v1.md) | Complete original benchmark record, failure diagnoses, measured results and evidence links |
 | [RPC and Cloudflare architecture](rpc-architecture-v1.md) | BlockPI-first parent routing, stable public RPC and qualification criteria |
@@ -14,8 +14,8 @@ Consolidated project record, 2026-11-28. Mainnet permissionless sequencing remov
 | [Cloudflare testnet endpoint](cloudflare-rpc-v1.md) | Deployed edge, verification evidence, origin setup and limitations |
 | [Public testnet deployment preflight](testnet-preflight-v2.md) | SDK configuration, verified factories, funding and signing prerequisites |
 | [Active testnet deployment v2](testnet-deployment-v2.json) | Actual core contracts, genesis, receipt and gas fee for testnet 7733 |
-| [Launch design v38](yield-bridge-v38.md) | Pinned native bridge, mandatory yield-bearing WETH, custom gas token and strategy requirements |
-| [Production infrastructure v1](production-infrastructure-v1.md) | Private validator runtime overlay and actual hosting dependencies |
+| [Launch design v39](yield-bridge-v39.md) | Pinned native bridge, mandatory yield-bearing WETH, custom gas token and strategy requirements |
+| [Production infrastructure v2](production-infrastructure-v2.md) | Private validator runtime and bounded alternating-workflow startup plan; permanent hosting deferred |
 | [Candidate parent RPC configuration](parent-rpc-v2.yaml) | Updated candidate; private account setup still pending |
 
 Current state: Active testnet v2: chain ID 7733 on Arbitrum Sepolia, parent deployment block 333243714, rollup 0x5ae53523bf38044375de1be2d97bbcbe1fc79790, 0.01 WETH initial validator bond. Mainnet ID 7333 on Arbitrum One, not deployed. Original Sepolia v1 and 7333 v3 are historical. Current testnet deployment is parent-finalized as of finalized block 333244023. Paced Tenderly RPC qualification and short no-wallet Watchtower startup passed. Signer 2 is authorized and funded on Arbitrum Sepolia; the first native deposit succeeded at parent block 333271280 and awaits parent safety. Blockchain Operations Hub v35 and the dedicated signer route are deployed. Authenticated signing, batch publication and independent replay subsequently passed in [run 46087750119](https://github.com/curveyield3/CurveYield-Chain/actions/runs/46087750119). Active staking, live origin and persistent hosting remain pending. See the [current sequencing record](../README.md#public-testnet-sequencing-qualification) and [sequencer overlay v2](../node/sequencer-v2.json). Historical master plan evidence remains unchanged.
