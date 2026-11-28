@@ -6,7 +6,7 @@ Consolidated project record, 2026-11-27.
 |---|---|
 | [Master plan and architecture](master-plan-v22.md) | Agreed direction, decisions, architecture and sequential milestone ledger |
 | [Phase 1 contract assembly v3](phase1-contract-assembly-v3.md) | Verified compilation evidence, ABI and configuration review; Phase 1 not closed |
-| [Mainnet deployment roadmap v4](mainnet-deployment-roadmap-v4.md) | Seven implementation, qualification, infrastructure and deployment phases from v27 design to mainnet |
+| [Mainnet deployment roadmap v5](mainnet-deployment-roadmap-v5.md) | Seven implementation, qualification, infrastructure and deployment phases from v28 design to mainnet |
 | [Infrastructure research](research-v1.md) | Nitro requirements, tuning hypotheses, free compute, persistence and cost estimates |
 | [Verified benchmark history](benchmarks-v1.md) | Complete original benchmark record, failure diagnoses, measured results and evidence links |
 | [RPC and Cloudflare architecture](rpc-architecture-v1.md) | BlockPI-first parent routing, stable public RPC and qualification criteria |
@@ -14,7 +14,7 @@ Consolidated project record, 2026-11-27.
 | [Cloudflare testnet endpoint](cloudflare-rpc-v1.md) | Deployed edge, verification evidence, origin setup and limitations |
 | [Public testnet deployment preflight](testnet-preflight-v2.md) | SDK configuration, verified factories, funding and signing prerequisites |
 | [Active testnet deployment v2](testnet-deployment-v2.json) | Actual core contracts, genesis, receipt and gas fee for testnet 7733 |
-| [Yield Bridge design v27](yield-bridge-v27.md) | Pinned native bridge, mandatory yield-bearing WETH, custom gas token and strategy requirements |
+| [Yield Bridge design v28](yield-bridge-v28.md) | Pinned native bridge, mandatory yield-bearing WETH, custom gas token and strategy requirements |
 | [Candidate parent RPC configuration](parent-rpc-v2.yaml) | Updated candidate; private account setup still pending |
 
 Current state: Active testnet v2: chain ID 7733 on Arbitrum Sepolia, parent deployment block 333243714, rollup 0x5ae53523bf38044375de1be2d97bbcbe1fc79790, 0.01 WETH initial validator bond. Mainnet ID 7333 on Arbitrum One, not deployed. Original Sepolia v1 and 7333 v3 are historical. Current testnet deployment is parent-finalized as of finalized block 333244023. Paced Tenderly RPC qualification and short no-wallet Watchtower startup passed. Signer 2 is authorized and funded on Arbitrum Sepolia; the first native deposit succeeded at parent block 333271280 and awaits parent safety. Blockchain Operations Hub v35 and the dedicated signer route are deployed. Client certificate provisioning, authenticated signing qualification, publication, active staking, live origin and persistent hosting remain pending. See the [current sequencing record](../README.md#public-testnet-sequencing-qualification) and [sequencer overlay v2](../node/sequencer-v2.json). Historical master plan evidence remains unchanged.
