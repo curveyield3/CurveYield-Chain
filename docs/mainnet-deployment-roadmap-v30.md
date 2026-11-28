@@ -1,0 +1,118 @@
+# CurveYield Chain — Mainnet deployment roadmap v30
+
+Status: 2026-11-28. Sequential implementation plan from the v36 authorized-sequencer launch design to mainnet deployment. This plan does not itself authorize new spending, testing, or production transactions.
+
+## Current position
+
+- Completed: architecture and launch economics; upstream source selection; basic public testnet deployment; authenticated signing and batch publication; independent published-state recovery.
+- Outstanding: mainnet-specific contracts, yield-bearing bridge, persistent hosting and public RPC, full-stack qualification, mainnet deployment.
+
+The existing ETH-based testnet (7733, Arbitrum Sepolia) establishes baseline Nitro operation. [Qualification workflow v28](https://github.com/curveyield3/CurveYield-Chain/actions/runs/46087750119) succeeded, including authenticated signing, batch publication and independent replay. This is not evidence of CYD-based mainnet operation, active validator participation or persistent hosting. Do not repeat completed baseline work unnecessarily.
+
+Controlling launch requirements: [design v36](yield-bridge-v36.md) and [configuration v48](../bridge/config-v48.json). Historical research and qualification evidence remain in the [master plan](master-plan-v22.md) and associated records.
+
+## Phase 1 — Assemble the smart contract suite
+
+Reuse selected upstream contracts wherever possible.
+
+| Component | Remaining work |
+|---|---|
+| CYD | Assemble standard capped, mintable ERC-20 |
+| wCYD | Reuse canonical WETH9 with metadata changes |
+| wCYDx | Updated caps, equal withdrawal split, shared recipient and holder whitelist implemented; compilation and six provisional Arbitrum One fork tests passed. [Local wrapped-native vault and immutable custody integration passed](https://github.com/curveyield3/CurveYield-Chain/actions/runs/46159501826); production reporting freezer and actual CYD deployment pending |
+| Gas fee pricer | Unchanged adjustable pricer: [3 parent-fork checks passed](https://github.com/curveyield3/CurveYield-Chain/actions/runs/46138297631). [Real local native reimbursement passed](https://github.com/curveyield3/CurveYield-Chain/actions/runs/46159169727) at constant unit rate. Production adjustable pricer installation, owner and launch rate remain pending |
+| Collateral | 0.5% actual payout fee implemented; BoLD passed three provisional parent-fork tests; final validator deployment configuration and native-chain integration remain |
+| Yield bridge | Pinned factory and gateway compiled; [13 parent-side gateway tests passed](https://github.com/curveyield3/CurveYield-Chain/actions/runs/46154879429). [Ten local Nitro runtime tests passed](https://github.com/curveyield3/CurveYield-Chain/actions/runs/46161585039), including canonical WETH route, underlying redemption and native fee-token deposit/withdrawal; both exported deployment functions executed successfully and passed strict TypeScript checks; CLI file output and explorer publication not exercised; production CYD/WETH deployment/configuration remains pending |
+| Fee distribution | Upstream RewardDistributor (5,747 runtime bytes) and existing NativeFeeFreezerSettlement (424 runtime bytes) compiled in [run 46157484916](https://github.com/curveyield3/CurveYield-Chain/actions/runs/46157484916); local administrative fixture failed before end-to-end allocation. Preserve 35/35/10/20 and separate parent reimbursement. [Canonical freezer receipt passed locally](https://github.com/curveyield3/CurveYield-Chain/actions/runs/46160902848); allocation fixture remains unresolved. No production settlement confirmed |
+| Permanent freezer | Local and home contracts compiled; four provisional parent-fork tests passed. Local native and share custody/valuation and finalized canonical parent receipt passed; Arbitrum One LayerZero EndpointV2 verified on-chain (EID 30110). CurveYield 7333 is not listed in the supported-chain directory; child endpoint, pathway and cross-chain delivery remain pending |
+
+Compile through GitHub, obtain deployment artifacts, and verify ABI compatibility across the suite. Reuse existing compilation infrastructure where compatible; preserve upstream source pins and licenses.
+
+**Deliverable:** compiled contract package v1 assembled from eight digest-verified build archives (395 files; 380 bridge JSON files). Checksum recorded in configuration v48. Not production-ready: fee distribution runtime unqualified; retained pricer is 708-byte test-profile build rather than the reported 863-byte production profile. Workflow now preserves the production artifact before tests; this change remains unexercised.
+
+## Phase 2 — Standard authorized Nitro sequencing
+
+Public/permissionless sequencing removed by user directive. Use the pinned upstream Nitro baseline without experimental election patches. Configure a designated operator and owner-authorized batch poster using existing Nitro roles. Keep parent batch publication, delayed inbox and BoLD; no election, sequencer bonding, beacon or slashing work. Existing testnet baseline qualification is accepted and need not be repeated. Mainnet-equivalent runtime qualification remains in Phase 4/5.
+
+## Phase 3 — Integrate the yield-bearing bridge
+
+| Functionality | Required outcome |
+|---|---|
+| CYD bridging | Parent CYD becomes native child CYD |
+| WETH bridging | Yield-bearing WETH representation |
+| ERC-20 bridging | Compatible yield-bearing gateways |
+| Yield collection | Surplus directed to CurveYield treasury; designated realized protocol vault revenue used to purchase and freeze CYD |
+| LayerZero bridge fees | Designated net protocol fee revenue used to purchase and freeze CYD, separately from actual bridging costs |
+| Productive liquidity network | Cross-chain wCYDx arbitrage-oriented pools; eligible protocol-owned realized fees and returns feed CYD value accrual; pool selection and allocation pending |
+| Withdrawals | Correct canonical settlement and asset redemption |
+| Strategy management | Initially 100% idle collateral |
+
+Additional investment strategies can be activated later and need not delay initial chain deployment.
+
+**Deliverable:** integrated token bridge and gas-token architecture.
+
+## Phase 4 — Deploy the full-stack test environment
+
+Preserve the existing ETH-based testnet. Establish a separate qualification environment representing the actual CYD mainnet architecture: custom gas token, authorized sequencing and batch posting, fee distribution, yield bridge and active validator functionality.
+
+Reuse the [existing Nitro benchmark workflow](../.github/workflows/nitro-benchmark.yml) wherever practical.
+
+**Deliverable:** functional mainnet-equivalent test environment.
+
+## Phase 5 — Complete security and operational qualification
+
+| Qualification area | Required evidence |
+|---|---|
+| Authorized sequencing | Standard authorized operator produces and publishes blocks; independent observer replays canonical state |
+| Collateral | Correct retained BoLD collateral accounting; single 0.5% freezer fee at actual payout across retained CYD staking exits |
+| Rewards | Accurate 35/35/10/20 distribution and irrevocable parent-chain freezer settlement |
+| Gas token | Correct pricing and parent-cost reimbursement |
+| Permanent freezer | Irrevocable CYD/share custody, correct share conversion, authenticated nonduplicated remote snapshots, finalized parent receipts, accurate supply and valuation reads |
+| Bridge | Correct deposits, withdrawals and supply accounting |
+| Validator | Active staking and dispute participation |
+| Recovery | Independent reconstruction of published chain state |
+| Resource usage | Measured CPU, RAM, storage and bandwidth |
+| Operating costs | Measured idle and transaction-related parent costs |
+
+Run authorized simulations and security qualification, diagnose and repair failures, rerun, and verify evidence before advancing. The upstream adjustable fee pricer is an unaudited implementation requiring qualification.
+
+**Deliverable:** verified production candidate with reproducible evidence.
+
+## Phase 6 — Establish production infrastructure
+
+May progress alongside contract development and integration.
+
+- Persistent sequencer hosting.
+- Independent validator and observer hosting.
+- Production parent RPC configuration.
+- Secure production signing credentials.
+- Permanent mainnet Cloudflare RPC endpoint.
+- Monitoring and native recovery procedures.
+
+Persistent hosting remains unresolved. Measure the resource requirements of the standard authorized-sequencer mainnet stack; earlier lightweight observer measurements do not establish production requirements.
+
+**Deliverable:** operational production infrastructure.
+
+## Phase 7 — Mainnet deployment
+
+After preceding dependencies are satisfied and production deployment is authorized:
+
+1. Finalize deployment addresses, ownership, initial CYD issuance, fee settings and validator bond amounts.
+2. Calculate deployment funding requirements and simulate the complete deployment.
+3. Deploy CYD, home MegaFreezer and required parent-chain contracts on Arbitrum One (42161).
+4. Create CurveYield mainnet, chain ID **7333**.
+5. Configure the designated Nitro sequencing operator and owner-authorized batch poster.
+6. Start the authorized sequencer, batch poster and validator.
+7. Deploy wCYD, wCYDx and yield-bearing bridge components.
+8. Verify deployed contracts, ownership, balances, configuration and canonical state.
+9. Connect the permanent public RPC and verify end-to-end operation.
+
+**Deliverable:** verified mainnet deployment and functioning public RPC.
+
+## Critical path and execution order
+
+Phase 1 and Phase 3 assembly → Phase 4 (including standard Phase 2 sequencing configuration) → Phase 5. Phase 6 can progress alongside engineering; both qualification and infrastructure must be ready before Phase 7. Preserve existing work and verify each phase's deliverable against its authoritative evidence. Use existing mechanisms before adding new ones. Monitor authorized GitHub workflow runs through completion and repair failures before proceeding.
+
+Continue yield-bearing bridge and non-election-dependent fee settlement, then integrated qualification. Mainnet-specific deployment parameters remain unset in the v48 configuration. Canonical parent WETH is verified. USDC and USDT0 parent addresses, metadata and implementation ERC-20 ABIs verified; WBTC metadata and resolved StandardArbERC20 implementation ABI verified. All remain unactivated; real asset integration remains pending. This roadmap does not claim implementation, qualification, or deployment completion.
+
+**Current Phase 1 status:** selected base components compiled; historical evidence in [assembly record v8](phase1-contract-assembly-v8.md). Preserve successful token, freezer, BoLD and pricer work. Election/Symbiotic/Quicknet qualification and experimental patched native builds are historical only and no longer launch dependencies. The selected upstream fee distributor removes election dependencies; runtime settlement is not yet qualified; production adjustable pricer installation and rate, production CYD/WETH bridge configuration, revenue buy-and-freeze and full child-chain qualification remain outstanding. Existing testnet unchanged. No mainnet deployment.
