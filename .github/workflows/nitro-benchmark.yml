@@ -1191,7 +1191,10 @@ jobs:
                 git apply ../patches/ybb-deployment-v1.patch
                 git apply --unidiff-zero --check ../patches/ybb-litro-fixture-v2.patch
                 git apply --unidiff-zero ../patches/ybb-litro-fixture-v2.patch
-                yarn install --frozen-lockfile
+                # SDK 4.0.5 fixes BoLD assertion event ranges on an Arbitrum parent.
+                yarn add --dev --exact @arbitrum/sdk@4.0.5
+                node -e 'if (require("@arbitrum/sdk/package.json").version !== "4.0.5") process.exit(1)'
+                git diff -- package.json yarn.lock > ../../evidence/ybb-sdk-upgrade.patch
                 yarn build
                 yarn hardhat test --no-compile test-e2e/ybbBridge.ts
               ) 2>&1 | tee evidence/compile.log
