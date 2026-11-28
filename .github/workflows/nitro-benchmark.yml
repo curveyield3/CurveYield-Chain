@@ -18,6 +18,7 @@ on:
       - 'contracts/test/PermanentFreezerQualificationV1.t.sol'
       - 'sequencer/tests/CYDFeePricerQualificationV1.t.sol'
       - 'bridge/patches/ybb-deployment-v1.patch'
+      - 'bridge/patches/native-fee-runtime-v1.patch'
       - 'bridge/patches/ybb-litro-fixture-v3.patch'
 permissions:
   contents: read
@@ -1068,7 +1069,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        component: ${{ startsWith(github.event.head_commit.message, 'Phase 1 contract build yield-bridge-runtime') && fromJSON('["yield-bridge-runtime"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build yield-bridge') && fromJSON('["yield-bridge"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build pricer') && fromJSON('["pricer"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build bold') && fromJSON('["bold"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build freezer') && fromJSON('["freezer"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build wCYDx') && fromJSON('["tokens"]') || fromJSON('["tokens","freezer","pricer","bold","yield-bridge"]') }}
+        component: ${{ startsWith(github.event.head_commit.message, 'Phase 1 contract build fees') && fromJSON('["fee-runtime"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build yield-bridge-runtime') && fromJSON('["yield-bridge-runtime"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build yield-bridge') && fromJSON('["yield-bridge"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build pricer') && fromJSON('["pricer"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build bold') && fromJSON('["bold"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build freezer') && fromJSON('["freezer"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build wCYDx') && fromJSON('["tokens"]') || fromJSON('["tokens","freezer","pricer","bold","yield-bridge"]') }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -1080,7 +1081,7 @@ jobs:
         with:
           node-version: '20'
       - name: Start upstream authorized custom-gas-token local L3
-        if: matrix.component == 'yield-bridge-runtime'
+        if: (matrix.component == 'yield-bridge-runtime' || matrix.component == 'fee-runtime')
         id: ybb-local
         uses: OffchainLabs/arbitrum-litro@69d62d094d7450a4a3597d5ee71ccbfc511c7b88
         with:
@@ -1176,6 +1177,43 @@ jobs:
                 FOUNDRY_PROFILE=test forge test --hardfork cancun --optimize --optimizer-runs 20 --code-size-limit 200000 --match-path test/foundry/Rollup.t.sol --match-test '^testCYD' --fork-url https://arb1.arbitrum.io/rpc --fork-block-number "$FORK_BLOCK" -vvvv
               ) 2>&1 | tee evidence/compile.log
               ;;
+            fee-runtime)
+              # Reuse official fee distributor; no changes to Nitro or its fee accounting.
+              git submodule update --init contracts/lib/openzeppelin-contracts contracts/lib/layerzero-v2 bridge/upstream
+              (
+                cd contracts
+                forge build src/PermanentFreezer.sol --use 0.8.25 --evm-version cancun --out out-modern --build-info --sizes
+              ) 2>&1 | tee evidence/freezer-build.log
+              upstream="$RUNNER_TEMP/fund-distribution"
+              git init "$upstream"
+              git -C "$upstream" remote add origin https://github.com/OffchainLabs/fund-distribution-contracts.git
+              git -C "$upstream" fetch --depth 1 origin 9d5714b6dffb52cc3c9981aa7e74c2a91f213348
+              git -C "$upstream" checkout --detach FETCH_HEAD
+              git -C "$upstream" rev-parse HEAD >> evidence/toolchain.txt
+              mkdir -p "$upstream/node_modules/@openzeppelin"
+              git clone --depth 1 --branch v4.7.3 https://github.com/OpenZeppelin/openzeppelin-contracts.git "$upstream/node_modules/@openzeppelin/contracts"
+              git -C "$upstream/node_modules/@openzeppelin/contracts" rev-parse HEAD >> evidence/toolchain.txt
+              # Match the upstream source compiler; override the newer default EVM target.
+              FOUNDRY_CBOR_METADATA=true forge build --root "$upstream" src/RewardDistributor.sol --use 0.8.16 --evm-version london --sizes
+              cp "$upstream/out/RewardDistributor.sol/RewardDistributor.json" evidence/
+              export FEE_DISTRIBUTOR_ARTIFACT="$PWD/evidence/RewardDistributor.json"
+              export FREEZER_CUSTODY_ARTIFACT="$PWD/contracts/out-modern/PermanentFreezer.sol/FreezerCustody.json"
+              export FEE_SETTLEMENT_ARTIFACT="$PWD/contracts/out-modern/PermanentFreezer.sol/NativeFeeFreezerSettlement.json"
+              test "$ARBITRUM_TESTNODE_L2_RPC_URL" = "http://127.0.0.1:8547"
+              test "$ARBITRUM_TESTNODE_L3_RPC_URL" = "http://127.0.0.1:3347"
+              test "$ARBITRUM_TESTNODE_VARIANT" = l3-custom-18
+              export ROLLUP_ADDRESS=$(jq -er '[.. | objects | .ethBridge? | select(type=="object") | .rollup? | select(type=="string")] | unique | if length==1 then .[0] else error("expected one child rollup") end' "$ARBITRUM_TESTNODE_L2L3_NETWORK_PATH")
+              (
+                cd bridge/upstream
+                git apply --unidiff-zero ../patches/ybb-deployment-v2.patch
+                git apply --unidiff-zero ../patches/ybb-litro-fixture-v3.patch
+                git apply --check ../patches/native-fee-runtime-v1.patch
+                git apply ../patches/native-fee-runtime-v1.patch
+                yarn add --dev --exact @arbitrum/sdk@4.0.5
+                yarn build
+                yarn hardhat test --no-compile test-e2e/ybbBridge.ts --grep 'allocates native execution fees'
+              ) 2>&1 | tee evidence/compile.log
+              ;;
             yield-bridge-runtime)
               git submodule update --init bridge/upstream
               git submodule status bridge/upstream >> evidence/toolchain.txt
@@ -1221,7 +1259,7 @@ jobs:
               ;;
           esac
       - name: Collect local runtime diagnostics and stop
-        if: always() && matrix.component == 'yield-bridge-runtime'
+        if: always() && (matrix.component == 'yield-bridge-runtime' || matrix.component == 'fee-runtime')
         run: |
           mkdir -p evidence
           docker logs --tail 500 curveyield-ybb-runtime > evidence/ybb-nitro.log 2>&1 || true
