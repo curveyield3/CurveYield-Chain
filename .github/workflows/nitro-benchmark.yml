@@ -21,6 +21,7 @@ on:
       - 'bridge/patches/ybb-deployment-v2.patch'
       - 'bridge/patches/ybb-deployment-v3.patch'
       - 'bridge/patches/native-fee-runtime-v1.patch'
+      - 'bridge/patches/native-fee-payout-v1.patch'
       - 'bridge/patches/ybb-litro-fixture-v3.patch'
       - 'bridge/patches/ybb-litro-fixture-v4.patch'
       - 'bridge/patches/ybb-litro-fixture-v6.patch'
@@ -1074,7 +1075,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        component: ${{ startsWith(github.event.head_commit.message, 'Phase 1 contract build custom-gas-resources') && fromJSON('["custom-gas-resources"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build wrapped-runtime') && fromJSON('["wrapped-runtime"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build fees') && fromJSON('["fee-runtime"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build yield-bridge-runtime') && fromJSON('["yield-bridge-runtime"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build yield-bridge') && fromJSON('["yield-bridge"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build pricer') && fromJSON('["pricer"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build bold') && fromJSON('["bold"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build freezer') && fromJSON('["freezer"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build wCYDx') && fromJSON('["tokens"]') || fromJSON('["tokens","freezer","pricer","bold","yield-bridge"]') }}
+        component: ${{ startsWith(github.event.head_commit.message, 'Phase 1 contract build custom-gas-resources') && fromJSON('["custom-gas-resources"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build wrapped-runtime') && fromJSON('["wrapped-runtime"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build fee-payout') && fromJSON('["fee-payout"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build fees') && fromJSON('["fee-runtime"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build yield-bridge-runtime') && fromJSON('["yield-bridge-runtime"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build yield-bridge') && fromJSON('["yield-bridge"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build pricer') && fromJSON('["pricer"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build bold') && fromJSON('["bold"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build freezer') && fromJSON('["freezer"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build wCYDx') && fromJSON('["tokens"]') || fromJSON('["tokens","freezer","pricer","bold","yield-bridge"]') }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -1086,7 +1087,7 @@ jobs:
         with:
           node-version: '20'
       - name: Start upstream authorized custom-gas-token local L3
-        if: (matrix.component == 'yield-bridge-runtime' || matrix.component == 'fee-runtime' || matrix.component == 'wrapped-runtime' || matrix.component == 'custom-gas-resources')
+        if: (matrix.component == 'yield-bridge-runtime' || matrix.component == 'fee-runtime' || matrix.component == 'fee-payout' || matrix.component == 'wrapped-runtime' || matrix.component == 'custom-gas-resources')
         id: ybb-local
         uses: OffchainLabs/arbitrum-litro@69d62d094d7450a4a3597d5ee71ccbfc511c7b88
         with:
@@ -1215,7 +1216,7 @@ jobs:
                 FOUNDRY_PROFILE=test forge test --hardfork cancun --optimize --optimizer-runs 20 --code-size-limit 200000 --match-path test/foundry/Rollup.t.sol --match-test '^testCYD' --fork-url https://arb1.arbitrum.io/rpc --fork-block-number "$FORK_BLOCK" -vvvv
               ) 2>&1 | tee evidence/compile.log
               ;;
-            fee-runtime)
+            fee-runtime|fee-payout)
               # Reuse official fee distributor; no changes to Nitro or its fee accounting.
               git submodule update --init contracts/lib/openzeppelin-contracts contracts/lib/layerzero-v2 bridge/upstream
               (
@@ -1246,11 +1247,18 @@ jobs:
                 cd bridge/upstream
                 git apply --unidiff-zero ../patches/ybb-deployment-v2.patch
                 git apply --unidiff-zero ../patches/ybb-litro-fixture-v3.patch
-                git apply --check ../patches/native-fee-runtime-v1.patch
-                git apply ../patches/native-fee-runtime-v1.patch
+                if [ "$COMPONENT" = fee-payout ]; then
+                  fee_fixture=../patches/native-fee-payout-v1.patch
+                  fee_grep='distributes explicitly funded native receipts'
+                else
+                  fee_fixture=../patches/native-fee-runtime-v1.patch
+                  fee_grep='allocates native execution fees'
+                fi
+                git apply --check "$fee_fixture"
+                git apply "$fee_fixture"
                 yarn add --dev --exact @arbitrum/sdk@4.0.5
                 yarn build
-                yarn hardhat test --no-compile test-e2e/ybbBridge.ts --grep 'allocates native execution fees'
+                yarn hardhat test --no-compile test-e2e/ybbBridge.ts --grep "$fee_grep"
               ) 2>&1 | tee evidence/compile.log
               ;;
             yield-bridge-runtime|wrapped-runtime)
@@ -1318,7 +1326,7 @@ jobs:
               ;;
           esac
       - name: Collect local runtime diagnostics and stop
-        if: always() && (matrix.component == 'yield-bridge-runtime' || matrix.component == 'fee-runtime' || matrix.component == 'wrapped-runtime' || matrix.component == 'custom-gas-resources')
+        if: always() && (matrix.component == 'yield-bridge-runtime' || matrix.component == 'fee-runtime' || matrix.component == 'fee-payout' || matrix.component == 'wrapped-runtime' || matrix.component == 'custom-gas-resources')
         run: |
           mkdir -p evidence
           docker logs --tail 500 curveyield-ybb-runtime > evidence/ybb-nitro.log 2>&1 || true
