@@ -1,7 +1,7 @@
 """Finite two-generation live testnet handoff. No mainnet keys or transactions."""
 import json, os, pathlib, subprocess, sys, time, urllib.request
 from eth_account import Account
-from eth_utils import keccak
+from eth_utils import keccak, to_checksum_address
 E = pathlib.Path("evidence")
 E.mkdir(exist_ok=True)
 T = pathlib.Path(os.environ["RUNNER_TEMP"])
@@ -73,6 +73,8 @@ def wallet():
     return Account.from_key(KEY.read_text().strip())
 def sign_and_send(url, account, tx):
     chaincheck(url,tx["chainId"])
+    tx=dict(tx)
+    if tx.get("to") is not None: tx["to"]=to_checksum_address(tx["to"])
     signed=account.sign_transaction(tx)
     raw="0x"+signed.raw_transaction.hex().removeprefix("0x")
     txhash="0x"+signed.hash.hex().removeprefix("0x")
@@ -82,7 +84,11 @@ def sign_and_send(url, account, tx):
         if not rpc(url,"eth_getTransactionByHash",[txhash]): raise
     return txhash
 def wallet_init():
-    acct=Account.create()
+    supplied=os.environ.get("NITRO_TESTNET_DRIVER_KEY","").strip()
+    if not supplied: raise SystemExit("Configure an owner-retained, dedicated testnet-only driver wallet in NITRO_TESTNET_DRIVER_KEY before funding. Do not use production credentials.")
+    acct=Account.from_key(supplied)
+    # Verify transaction serialization locally before announcing an address for funding.
+    acct.sign_transaction({"chainId":421614,"nonce":0,"to":to_checksum_address(INBOX),"value":DEPOSIT,"data":"0x"+selector("depositEth()"),"gas":100000,"gasPrice":1})
     fd=os.open(KEY,os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o600)
     with os.fdopen(fd,"w") as f: f.write(acct.key.hex())
     put("wallet-address",{"campaign":CAMPAIGN,"address":acct.address,"parentChainId":421614,"requestedFundingWei":str(FUND),"depositWei":str(DEPOSIT)})
