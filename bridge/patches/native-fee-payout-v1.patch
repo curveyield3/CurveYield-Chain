@@ -1,0 +1,42 @@
+diff --git a/test-e2e/ybbBridge.ts b/test-e2e/ybbBridge.ts
+--- a/test-e2e/ybbBridge.ts
++++ b/test-e2e/ybbBridge.ts
+@@ -607,3 +607,38 @@
+     expect((await nativeToken!.balanceOf(userL1Wallet.address)).sub(parentBefore)).to.eq(amount)
+   })
++
++  it('distributes explicitly funded native receipts and finalizes freezer allocation', async function () {
++    this.timeout(120000)
++    expect(nativeToken).not.to.be.undefined
++    const deployArtifact = async (file: string, wallet: Wallet, args: any[]) => {
++      const artifact = require(file)
++      return (await new ethers.ContractFactory(artifact.abi, artifact.bytecode.object, wallet).deploy(...args)).deployed()
++    }
++    const custody = await deployArtifact(process.env.FREEZER_CUSTODY_ARTIFACT!, deployerL1Wallet, [nativeToken!.address, ethers.constants.AddressZero, false])
++    const settlement = await deployArtifact(process.env.FEE_SETTLEMENT_ARTIFACT!, deployerL2Wallet, [custody.address])
++    const recipients = [Wallet.createRandom().address, settlement.address, Wallet.createRandom().address, Wallet.createRandom().address]
++    const weights = [3500, 3500, 1000, 2000]
++    const distributor = await deployArtifact(process.env.FEE_DISTRIBUTOR_ARTIFACT!, deployerL2Wallet, [deployerL2Wallet.address, deployerL2Wallet.address, ethers.constants.AddressZero, recipients, weights])
++    expect(await distributor.token()).to.eq(ethers.constants.AddressZero)
++    const amount = ethers.utils.parseEther('1').add(9999)
++    await (await userL2Wallet.sendTransaction({to: distributor.address, value: amount})).wait()
++    expect(await childProvider.getBalance(distributor.address)).to.eq(amount)
++    const before = await Promise.all(recipients.map(r => childProvider.getBalance(r)))
++    await (await distributor.connect(userL2Wallet).distributeRewards(recipients, weights, {gasLimit: 6500000})).wait()
++    const payouts = weights.map(w => amount.div(10000).mul(w))
++    for (let i = 0; i < recipients.length; i++) {
++      expect((await childProvider.getBalance(recipients[i])).sub(before[i])).to.eq(payouts[i])
++    }
++    expect(await childProvider.getBalance(distributor.address)).to.eq(amount.mod(10000))
++    const parentBefore = await nativeToken!.balanceOf(custody.address)
++    const sent = new ChildTransactionReceipt(await (await settlement.connect(userL2Wallet).settle()).wait())
++    expect(await childProvider.getBalance(settlement.address)).to.eq(0)
++    expect(await nativeToken!.balanceOf(custody.address)).to.eq(parentBefore)
++    const [message] = await sent.getChildToParentMessages(userL1Wallet)
++    await message.waitUntilReadyToExecute(childProvider, 1000)
++    await (await message.execute(childProvider)).wait()
++    expect((await nativeToken!.balanceOf(custody.address)).sub(parentBefore)).to.eq(payouts[1])
++    expect((await custody.localBalances())[0]).to.eq(parentBefore.add(payouts[1]))
++    console.log('explicitly funded native payout', JSON.stringify({funded: amount.toString(), allocation: payouts.map(p => p.toString()), retainedRemainder: amount.mod(10000).toString(), finalizedParentFrozen: payouts[1].toString()}))
++  })
+ })
