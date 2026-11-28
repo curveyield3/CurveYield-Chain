@@ -1323,31 +1323,9 @@ jobs:
                 cast block "$block" --rpc-url "$rpc" --json > ../../evidence/ybb-parent-fork-block.json
                 if [ "$COMPONENT" = yield-surplus ]; then
                   # Existing upstream positive accounting cases; no production strategy activation.
-                  forge test --match-path test-foundry/libraries/vault/mutation/MasterVaultFees.t.sol --match-test '^(test_totalProfit_correctMath|test_distributePerformanceFee_(zeroProfit_noEvent|transfersIdleProfit|allProfitInSubVault|allProfitIdle_noSubVaultWithdraw|noSubVaultWithdrawCall|noTransferCallWhenIdleZero|withdrawsFromSubVault|partialWhenSubVaultIlliquid))
-              ) 2>&1 | tee evidence/compile.log
-              ;;
-          esac
-      - name: Collect local runtime diagnostics and stop
-        if: always() && (matrix.component == 'yield-bridge-runtime' || matrix.component == 'fee-runtime' || matrix.component == 'fee-payout' || matrix.component == 'wrapped-runtime' || matrix.component == 'custom-gas-resources')
-        run: |
-          mkdir -p evidence
-          docker logs --tail 500 curveyield-ybb-runtime > evidence/ybb-nitro.log 2>&1 || true
-          docker rm -f curveyield-ybb-runtime || true
-      - name: Upload compilation evidence and artifacts
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: phase1-${{ matrix.component }}-${{ github.run_id }}
-          path: |
-            evidence/
-            contracts/out-modern/
-            contracts/out-legacy/
-            contracts/nitro-contracts/out/
-            bridge/upstream/build/contracts/
-          retention-days: 30
- --fork-url "$rpc" --fork-block-number "$block" -vv
+                  forge test --match-path test-foundry/libraries/vault/mutation/MasterVaultFees.t.sol --match-test '^(test_totalProfit_correctMath|test_distributePerformanceFee_(zeroProfit_noEvent|transfersIdleProfit|allProfitInSubVault|allProfitIdle_noSubVaultWithdraw|noSubVaultWithdrawCall|noTransferCallWhenIdleZero|withdrawsFromSubVault|partialWhenSubVaultIlliquid))$' --fork-url "$rpc" --fork-block-number "$block" -vv
                 else
-                forge test --match-path test-foundry/L1OrbitYbbERC20Gateway.t.sol --fork-url "$rpc" --fork-block-number "$block" -vv
+                  forge test --match-path test-foundry/L1OrbitYbbERC20Gateway.t.sol --fork-url "$rpc" --fork-block-number "$block" -vv
                 fi
               ) 2>&1 | tee evidence/compile.log
               ;;
