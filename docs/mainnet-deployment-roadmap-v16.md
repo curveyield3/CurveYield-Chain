@@ -1,6 +1,6 @@
 # CurveYield Chain — Mainnet deployment roadmap v16
 
-Status: 2026-11-27. Sequential implementation plan from the v35 launch design (v24 sequencer baseline with permanent-freezer amendment) to mainnet deployment. This plan does not itself authorize new spending, testing, or production transactions.
+Status: 2026-11-28. Sequential implementation plan from the v35 launch design (v24 sequencer baseline with permanent-freezer amendment) to mainnet deployment. This plan does not itself authorize new spending, testing, or production transactions.
 
 ## Current position
 
@@ -122,7 +122,7 @@ Phase 1 → Phases 2 and 3 (parallel where dependencies permit) → Phase 4 → 
 
 The largest outstanding engineering task is permissionless sequencer integration, followed by full-stack qualification. Mainnet-specific deployment parameters remain unset in the v35 configuration. This roadmap does not claim implementation, qualification, or deployment completion.
 
-**Current Phase 1 status:** selected base components compiled; see [assembly record v6](phase1-contract-assembly-v7.md). Six wCYDx, four freezer, three Symbiotic, three BoLD and one Quicknet table test passed (17 reported tests). Native 35/35/10/20 fee attribution requires canonical producing-sequencer identity and runtime enforcement; implementation remains outstanding. Remaining randomness security/integration, actual child pricer reimbursement, bridge, revenue buy-and-freeze and full child-chain qualification remain outstanding. Existing testnet unchanged; Phase 1 remains open.
+**Current Phase 1 status:** selected base components compiled; see [assembly record v7](phase1-contract-assembly-v7.md). Six wCYDx, five freezer, three Symbiotic, three BoLD, one Quicknet table test and three pricer tests passed (21 reported tests). Native 35/35/10/20 fee attribution requires canonical producing-sequencer identity and runtime enforcement; implementation remains outstanding. Remaining randomness security/integration, actual child pricer reimbursement, bridge, revenue buy-and-freeze and full child-chain qualification remain outstanding. Existing testnet unchanged; Phase 1 remains open.
 
 
 **Sequencing progress:** patch v8 includes canonical delayed schedule storage, immutable genesis configuration, shared replay intake and local wallet signing. Seven isolated Go test groups have passed; full replay and native builds are not yet qualified. Parent publisher verification, actual producer reward settlement and reorg/handover qualification are outstanding. See assembly record v7 for the exact workflow evidence. The phase order and production deployment authorization are unchanged.
