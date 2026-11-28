@@ -1179,7 +1179,10 @@ jobs:
               if ((await pub.waitForTransactionReceipt({hash:mint})).status !== 'success') throw Error('Fixture mint failed');
               const oldRollup = process.env.CYD_OLD_ROLLUP;
               const creator = process.env.CYD_LOCAL_CREATOR;
-              const wasmModuleRoot = await pub.readContract({address:oldRollup,abi:parseAbi(['function wasmModuleRoot() view returns (bytes32)']),functionName:'wasmModuleRoot'});
+              // ArbOS 51 requires consensus-v51.1, not the existing Litro ArbOS 40 root.
+              // Use the official ArbOS 51 root already recorded for our ETH testnet.
+              const wasmModuleRoot = read(process.env.CYD_BASE_CONFIG).wasmModuleRoot;
+              equal(wasmModuleRoot,'0xc2c02df561d4afaf9a1d6785f70098ec3874765c638e3cb6dbe8d3c83333e14c','ArbOS 51 consensus root');
               if (!(await pub.getCode({address:creator}))?.startsWith('0x') || await pub.getCode({address:creator}) === '0x') throw Error('No local creator code');
               const dir = process.env.CYD_LOCAL_DIR;
               const config = read(process.env.CYD_BASE_CONFIG).chainConfig;
