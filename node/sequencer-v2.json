@@ -1,0 +1,57 @@
+{
+  "parent-chain": {
+    "connection": {
+      "url": "http://127.0.0.1:4008"
+    }
+  },
+  "http": {
+    "addr": "127.0.0.1",
+    "port": 8449,
+    "vhosts": [
+      "localhost",
+      "127.0.0.1"
+    ]
+  },
+  "node": {
+    "sequencer": true,
+    "delayed-sequencer": {
+      "enable": true,
+      "use-merge-finality": true
+    },
+    "batch-poster": {
+      "enable": false,
+      "max-calldata-batch-size": 90000,
+      "max-delay": "30s",
+      "poll-interval": "5s",
+      "post-4844-blobs": false,
+      "data-poster": {
+        "max-mempool-transactions": 1,
+        "external-signer": {
+          "address": "0xbf1fab164d8ae70e7f62580bb7dccd6dd25aa968",
+          "method": "eth_signTransaction",
+          "client-cert": "/run/secrets/nitro-client-cert.pem",
+          "client-private-key": "/run/secrets/nitro-client-key.pem",
+          "insecure-skip-verify": false
+        }
+      }
+    },
+    "staker": {
+      "enable": false
+    },
+    "feed": {
+      "output": {
+        "enable": false
+      }
+    },
+    "dangerous": {
+      "no-sequencer-coordinator": true
+    }
+  },
+  "execution": {
+    "forwarding-target": "",
+    "sequencer": {
+      "enable": true,
+      "max-tx-data-size": 85000
+    }
+  }
+}
