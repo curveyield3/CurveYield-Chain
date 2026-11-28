@@ -1,5 +1,5 @@
 """Finite two-generation live testnet handoff. No mainnet keys or transactions."""
-import base64, json, os, pathlib, subprocess, sys, time, urllib.request, urllib.error
+import base64, hashlib, json, os, pathlib, shutil, subprocess, sys, tarfile, time, urllib.request, urllib.error
 from eth_account import Account
 from eth_utils import keccak, to_checksum_address
 E = pathlib.Path("evidence")
@@ -26,6 +26,8 @@ ROOT = "0x6cc4e553accc4903d45f8e5b6b724481229dcf54e16c538c9b44787dc0332138"
 POSTER = "0xbf1fab164d8ae70e7f62580bb7dccd6dd25aa968"
 NODE = "cy-live-handoff"
 DB = T/"handoff-db"
+SNAP = T/"handoff-snapshot"
+DB_DIRS = ("arbitrumdata","l2chaindata","nodes")
 FIELDS = ("hash","stateRoot","receiptsRoot","transactionsRoot")
 DEPOSIT = 100_000_000_000_000
 FUND = 300_000_000_000_000
@@ -34,7 +36,7 @@ def put(name, obj):
     print(name, json.dumps(obj),flush=True)
     if name in ("wallet-address","deposit","tx-1","tx-2","handoff-result") and REPO==DRIVER_REPO:
         publish(name,obj)
-    if name in ("ready","checkpoint","promotion","released") and REPO==NODE_REPO:
+    if name in ("ready","checkpoint","promotion","released","synced") and REPO==NODE_REPO:
         publish(name+"-"+str(STAGE),obj)
     return obj
 def get(name): return json.loads((E/(name+".json")).read_text())
@@ -104,19 +106,16 @@ def artifact(name,run=None):
         value=relay_read(producer,name)
         if value and run and value[0]!=str(run): raise SystemExit("Unexpected producer run")
         return value
-    artifact_name="handoff-"+CAMPAIGN+"-"+name
-    route=f"repos/{REPO}/actions/"+(f"runs/{run}/artifacts" if run else "artifacts")
-    data=json.loads(gh("api","-X","GET",route,"-f","name="+artifact_name,"-f","per_page=100"))
-    matches=[a for a in data["artifacts"] if a["name"]==artifact_name and not a["expired"]]
-    if not matches: return None
-    if len(matches)!=1: raise SystemExit("Ambiguous campaign artifact "+artifact_name)
-    item=matches[0]; rid=str(run or item["workflow_run"]["id"])
-    dst=T/artifact_name
-    dst.mkdir(exist_ok=True)
-    if not list(dst.glob("*.json")): gh("run","download",rid,"--name",artifact_name,"--dir",str(dst),"--repo",REPO)
-    files=list(dst.glob("*.json"))
-    if len(files)!=1: raise SystemExit("Expected one JSON file in "+artifact_name)
-    return rid,json.loads(files[0].read_text())
+    path=f"repos/{REPO}/contents/handoff-evidence/{name}.json"
+    try:
+        item=json.loads(gh("api","-X","GET",path,"-f","ref="+BRANCH))
+    except subprocess.CalledProcessError:
+        return None
+    value=json.loads(base64.b64decode(item["content"]))
+    assert value["campaign"]==CAMPAIGN and value["repository"]==producer
+    rid=str(value["run"])
+    assert rid.isdecimal() and (run is None or rid==str(run))
+    return rid,value["data"]
 def transport_public():
     if not TRANSPORT_KEY.exists():
         fd=os.open(TRANSPORT_KEY,os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o600)
@@ -229,6 +228,87 @@ def block_ref(number):
     b=rpc(CHILD,"eth_getBlockByNumber",[hex(number),False])
     if not b: return None
     return {"number":number,**{f:b[f] for f in FIELDS}}
+def file_digest(path):
+    with path.open("rb") as f: return hashlib.file_digest(f,"sha256").hexdigest()
+def snapshot_config():
+    return {p:file_digest(pathlib.Path(p)) for p in ("node/Dockerfile","node/observer-v2.json")}
+def snapshot_head():
+    node_identity()
+    if rpc(CHILD,"eth_syncing") is not False: return None
+    n=num(CHILD,"eth_blockNumber")
+    batch=batch_for(n)
+    if batch_count()!=batch+1: return None
+    return {"block":block_ref(n),"batch":batch}
+def clean_stop():
+    shell("docker","stop","--time","-1",NODE)
+    status=json.loads(subprocess.check_output(["docker","inspect","--format","{{json .State}}",NODE],text=True))
+    if status["Running"] or status["OOMKilled"] or status["ExitCode"]!=0:
+        raise SystemExit("Nitro did not shut down cleanly; refusing to snapshot")
+    shell("docker","rm",NODE)
+def inspect_archive(path):
+    roots=set()
+    with tarfile.open(path,"r:gz") as archive:
+        for entry in archive:
+            parts=pathlib.PurePosixPath(entry.name).parts
+            if not parts or parts[0] not in DB_DIRS or ".." in parts or not (entry.isfile() or entry.isdir()):
+                raise SystemExit("Unexpected snapshot member: "+entry.name)
+            roots.add(parts[0])
+    if not {"arbitrumdata","l2chaindata"}.issubset(roots):
+        raise SystemExit("Incomplete Nitro snapshot")
+def create_snapshot():
+    if STAGE!=1: raise SystemExit("Snapshot source is the first read-only node")
+    started=time.monotonic()
+    check=wait("Read-only node at published head",snapshot_head)
+    clean_stop()
+    SNAP.mkdir(exist_ok=False)
+    chain_dir=DB/"chain"
+    dirs=[x for x in DB_DIRS if (chain_dir/x).is_dir()]
+    if not {"arbitrumdata","l2chaindata"}.issubset(dirs):
+        raise SystemExit("Nitro database directories not found")
+    archive=SNAP/"snapshot.tar.gz"
+    shell("sudo","tar","--numeric-owner","-czf",str(archive),"-C",str(chain_dir),*dirs)
+    shell("sudo","chown",f"{os.getuid()}:{os.getgid()}",str(archive))
+    inspect_archive(archive)
+    manifest={"version":1,"campaign":CAMPAIGN,"run":RUN,"chainId":7733,"parentChainId":421614,"genesis":GENESIS,"genesisRoot":ROOT,"config":snapshot_config(),"block":check["block"],"batch":check["batch"],"bytes":archive.stat().st_size,"sha256":file_digest(archive),"createdEpoch":time.time(),"captureSeconds":time.monotonic()-started}
+    (SNAP/"manifest.json").write_text(json.dumps(manifest,indent=2)+"\\n")
+    put("snapshot-created",manifest)
+    start_node(True)
+    wait("Incumbent active after consistent snapshot",node_identity)
+def restore_snapshot():
+    started=time.monotonic()
+    artifact_name=f"handoff-{CAMPAIGN}-snapshot-1"
+    def download():
+        try:
+            data=json.loads(gh("api",f"repos/{REPO}/actions/runs/{PREDECESSOR}/artifacts"))
+        except subprocess.CalledProcessError: return None
+        matches=[a for a in data["artifacts"] if a["name"]==artifact_name and not a["expired"]]
+        if not matches: return None
+        if len(matches)!=1: raise SystemExit("Ambiguous predecessor snapshot")
+        if SNAP.exists(): shutil.rmtree(SNAP)
+        SNAP.mkdir()
+        gh("run","download",PREDECESSOR,"--name",artifact_name,"--dir",str(SNAP),"--repo",REPO)
+        return True
+    wait("Predecessor immutable snapshot artifact",download,pause=10)
+    manifest=json.loads((SNAP/"manifest.json").read_text())
+    archive=SNAP/"snapshot.tar.gz"
+    assert manifest["version"]==1 and manifest["run"]==PREDECESSOR and manifest["campaign"]==CAMPAIGN
+    assert manifest["chainId"]==7733 and manifest["parentChainId"]==421614 and manifest["genesis"]==GENESIS and manifest["genesisRoot"]==ROOT
+    assert manifest["config"]==snapshot_config()
+    assert archive.stat().st_size==manifest["bytes"] and file_digest(archive)==manifest["sha256"]
+    inspect_archive(archive)
+    DB.mkdir(exist_ok=True); DB.chmod(0o777)
+    dest=DB/"chain"
+    dest.mkdir(exist_ok=False); dest.chmod(0o777)
+    shell("sudo","tar","--numeric-owner","--same-owner","-xzf",str(archive),"-C",str(dest))
+    put("snapshot-restored",{"source":manifest,"restoreSeconds":time.monotonic()-started,"restoredEpoch":time.time()})
+def verify_restored_snapshot():
+    data=get("snapshot-restored")
+    source=data["source"]
+    b=block_ref(source["block"]["number"])
+    if b is None: return None
+    if b!=source["block"] or batch_for(b["number"])!=source["batch"]:
+        raise SystemExit("Restored database checkpoint differs from predecessor snapshot")
+    return True
 def init_node():
     global SENDER
     chaincheck(LOCAL_PARENT,421614)
@@ -241,8 +321,10 @@ def init_node():
         assert actual["status"]=="0x1" and actual["to"].lower()==INBOX and actual["from"].lower()==SENDER.lower()
         parent_tx=rpc(LOCAL_PARENT,"eth_getTransactionByHash",[dep["tx"]])
         assert int(parent_tx["value"],16)==DEPOSIT
-    start_node(STAGE==1)
+    if STAGE==2: restore_snapshot()
+    start_node(False)
     wait("Correct live Nitro genesis",node_identity)
+    if STAGE==2: wait("Restored snapshot matches source checkpoint",verify_restored_snapshot)
 def ready():
     node_identity()
     if rpc(CHILD,"eth_syncing") is not False: return None
@@ -377,5 +459,5 @@ def driver_verify():
                 return True
         wait("Node completion "+check["run"],completed)
     put("handoff-result",{"chainId":7733,"first":a,"second":b,"release":rel,"promotion":pro,"passed":True})
-commands={"wallet":wallet_init,"fund":fund,"init":init_node,"ready":mark_ready,"tx1":lambda:driver_tx(1),"tx2":lambda:driver_tx(2),"process":process,"standby":standby,"release":stop_a,"promote":promote,"verify":driver_verify}
+commands={"snapshot":create_snapshot,"wallet":wallet_init,"fund":fund,"init":init_node,"ready":mark_ready,"tx1":lambda:driver_tx(1),"tx2":lambda:driver_tx(2),"process":process,"standby":standby,"release":stop_a,"promote":promote,"verify":driver_verify}
 if __name__=="__main__": commands[sys.argv[1]]()

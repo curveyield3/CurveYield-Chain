@@ -1,5 +1,5 @@
-# v4 — finite live testnet node; driver in Contract-Automation
-name: CurveYield live testnet node v4
+# v5 — finite live testnet node; driver in Contract-Automation
+name: CurveYield live testnet node v5
 on:
   workflow_dispatch:
     inputs:
@@ -27,7 +27,7 @@ on:
   push:
     paths:
       - '.github/workflows/nitro-testnet-handoff.yml'
-      - 'node/testnet-handoff-v5.py'
+      - 'node/testnet-handoff-v6.py'
 permissions:
   contents: read
 jobs:
@@ -145,7 +145,7 @@ jobs:
           printf '{"mtls":true,"serverVerification":true,"clientKeyMatches":true,"signedTransactionRequested":false}\n' > evidence/mtls.json
           # Runner directory is private; bind only these two files read-only for the container UID.
           chmod 0444 "$cert_dir/nitro-client-cert.pem" "$cert_dir/nitro-client-key.pem"
-      - name: Start live handoff node from its own database
+      - name: Start observer from genesis or verified predecessor snapshot
         run: |
           set -euo pipefail
           test "$STAGE" = 1 || test "$STAGE" = 2
@@ -153,10 +153,21 @@ jobs:
           if [ "$STAGE" = 2 ]; then [[ "$SENDER" =~ ^0x[0-9a-fA-F]{40}$ ]]; fi
           python3 -m pip install --quiet eth-account==0.13.7
           docker build -t cy-testnet-observer node
-          python3 node/testnet-handoff-v5.py init
+          python3 node/testnet-handoff-v6.py init
+      - name: Capture consistent snapshot before active processing
+        if: env.STAGE == '1'
+        run: python3 node/testnet-handoff-v6.py snapshot
+      - uses: actions/upload-artifact@v4
+        if: env.STAGE == '1'
+        with:
+          name: handoff-${{ env.CAMPAIGN }}-snapshot-1
+          path: ${{ runner.temp }}/handoff-snapshot/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
       - name: Synchronize replacement against predecessor's published state
         if: env.STAGE == '2'
-        run: python3 node/testnet-handoff-v5.py standby
+        run: python3 node/testnet-handoff-v6.py standby
       - uses: actions/upload-artifact@v4
         if: env.STAGE == '2'
         with:
@@ -166,7 +177,7 @@ jobs:
           retention-days: 1
       - name: Promote replacement only after incumbent has exited
         if: env.STAGE == '2'
-        run: python3 node/testnet-handoff-v5.py promote
+        run: python3 node/testnet-handoff-v6.py promote
       - uses: actions/upload-artifact@v4
         if: env.STAGE == '2'
         with:
@@ -174,8 +185,8 @@ jobs:
           path: evidence/promotion.json
           if-no-files-found: error
           retention-days: 1
-      - name: Record active live node readiness
-        run: python3 node/testnet-handoff-v5.py ready
+      - name: Record active live node readiness after snapshot transfer
+        run: python3 node/testnet-handoff-v6.py ready
       - uses: actions/upload-artifact@v4
         with:
           name: handoff-${{ env.CAMPAIGN }}-ready-${{ env.STAGE }}
@@ -183,7 +194,7 @@ jobs:
           if-no-files-found: error
           retention-days: 1
       - name: Process driver test transaction and dispatch successor at five minutes
-        run: python3 node/testnet-handoff-v5.py process
+        run: python3 node/testnet-handoff-v6.py process
       - uses: actions/upload-artifact@v4
         with:
           name: handoff-${{ env.CAMPAIGN }}-checkpoint-${{ env.STAGE }}
@@ -192,7 +203,7 @@ jobs:
           retention-days: 1
       - name: Release incumbent only after replacement synchronizes
         if: env.STAGE == '1'
-        run: python3 node/testnet-handoff-v5.py release
+        run: python3 node/testnet-handoff-v6.py release
       - uses: actions/upload-artifact@v4
         if: env.STAGE == '1'
         with:
