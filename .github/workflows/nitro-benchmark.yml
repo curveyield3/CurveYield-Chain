@@ -16,7 +16,7 @@ on:
       - 'sequencer/patches/bold-unstaking-qualification-v5.patch'
       - 'contracts/src/PermanentFreezer.sol'
       - 'contracts/test/PermanentFreezerQualificationV1.t.sol'
-      - 'sequencer/patches/nitro-election-v15.patch'
+      - 'sequencer/patches/nitro-election-v16.patch'
       - 'sequencer/tests/CYDFeePricerQualificationV1.t.sol'
 permissions:
   contents: read
@@ -1094,12 +1094,13 @@ jobs:
                 cd node/upstream
                 git submodule update --init --recursive go-ethereum contracts contracts-legacy safe-smart-account contracts-local/lib/openzeppelin-contracts contracts-local/src/precompiles brotli crates/tools/wasmer crates/wasm-libraries/soft-float/SoftFloat
                 git submodule status --recursive
-                git apply --check --unidiff-zero ../../sequencer/patches/nitro-election-v15.patch
-                git apply --unidiff-zero ../../sequencer/patches/nitro-election-v15.patch
+                git apply --check --unidiff-zero ../../sequencer/patches/nitro-election-v16.patch
+                git apply --unidiff-zero ../../sequencer/patches/nitro-election-v16.patch
                 # Reuse the pinned upstream native builder and compile only Nitro itself.
                 sed -i 's/^RUN NITRO_BUILD_IGNORE_TIMESTAMPS=1 make build$/RUN NITRO_BUILD_IGNORE_TIMESTAMPS=1 make target\/bin\/nitro/' Dockerfile
                 docker build --progress=plain --target node-builder -t curveyield-nitro-qualification:local .
                 docker run --rm --entrypoint /workspace/target/bin/nitro curveyield-nitro-qualification:local --version
+                docker run --rm --entrypoint go curveyield-nitro-qualification:local test -count=1 -v -run '^TestCurveYieldNativeFeeSettlement$' ./arbos
                 cid=$(docker create curveyield-nitro-qualification:local)
                 trap 'docker rm -f "$cid" >/dev/null' EXIT
                 docker cp "$cid:/workspace/target/bin/nitro" ../../evidence/nitro
@@ -1113,8 +1114,8 @@ jobs:
                 cd node/upstream
                 git submodule update --init go-ethereum
                 git submodule status go-ethereum
-                git apply --check --unidiff-zero ../../sequencer/patches/nitro-election-v15.patch
-                git apply --unidiff-zero ../../sequencer/patches/nitro-election-v15.patch
+                git apply --check --unidiff-zero ../../sequencer/patches/nitro-election-v16.patch
+                git apply --unidiff-zero ../../sequencer/patches/nitro-election-v16.patch
                 go version
                 gofmt -w arbos/curveyield arbos/tx_processor.go arbos/curveyield_message.go arbos/block_processor.go arbos/arbosState/arbosstate.go execution/gethexec/executionengine.go execution/gethexec/node.go execution/gethexec/sequencer.go cmd/nitro/nitro.go
                 go test -count=1 -v ./arbos/curveyield
