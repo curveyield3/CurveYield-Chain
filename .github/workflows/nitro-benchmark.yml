@@ -18,7 +18,7 @@ on:
       - 'contracts/test/PermanentFreezerQualificationV1.t.sol'
       - 'sequencer/tests/CYDFeePricerQualificationV1.t.sol'
       - 'bridge/patches/ybb-deployment-v1.patch'
-      - 'bridge/patches/ybb-litro-fixture-v1.patch'
+      - 'bridge/patches/ybb-litro-fixture-v2.patch'
 permissions:
   contents: read
 jobs:
@@ -1189,8 +1189,8 @@ jobs:
                 cd bridge/upstream
                 git apply --check ../patches/ybb-deployment-v1.patch
                 git apply ../patches/ybb-deployment-v1.patch
-                git apply --unidiff-zero --check ../patches/ybb-litro-fixture-v1.patch
-                git apply --unidiff-zero ../patches/ybb-litro-fixture-v1.patch
+                git apply --unidiff-zero --check ../patches/ybb-litro-fixture-v2.patch
+                git apply --unidiff-zero ../patches/ybb-litro-fixture-v2.patch
                 yarn install --frozen-lockfile
                 yarn build
                 yarn hardhat test --no-compile test-e2e/ybbBridge.ts
