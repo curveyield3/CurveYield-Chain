@@ -26,6 +26,7 @@ on:
       - 'bridge/patches/ybb-litro-fixture-v4.patch'
       - 'bridge/patches/ybb-litro-fixture-v6.patch'
       - 'bridge/patches/ybb-litro-fixture-v7.patch'
+      - 'bridge/patches/ybb-litro-fixture-v8.patch'
 permissions:
   contents: read
 jobs:
@@ -1075,7 +1076,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        component: ${{ startsWith(github.event.head_commit.message, 'Phase 1 contract build custom-gas-resources') && fromJSON('["custom-gas-resources"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build wrapped-runtime') && fromJSON('["wrapped-runtime"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build fee-payout') && fromJSON('["fee-payout"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build fees') && fromJSON('["fee-runtime"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build yield-bridge-runtime') && fromJSON('["yield-bridge-runtime"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build yield-surplus') && fromJSON('["yield-surplus"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build yield-bridge') && fromJSON('["yield-bridge"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build pricer') && fromJSON('["pricer"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build bold') && fromJSON('["bold"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build freezer') && fromJSON('["freezer"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build wCYDx') && fromJSON('["tokens"]') || fromJSON('["tokens","freezer","pricer","bold","yield-bridge"]') }}
+        component: ${{ startsWith(github.event.head_commit.message, 'Phase 1 contract build custom-gas-resources') && fromJSON('["custom-gas-resources"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build wrapped-runtime') && fromJSON('["wrapped-runtime"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build fee-payout') && fromJSON('["fee-payout"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build fees') && fromJSON('["fee-runtime"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build yield-precision') && fromJSON('["yield-precision"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build yield-bridge-runtime') && fromJSON('["yield-bridge-runtime"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build yield-surplus') && fromJSON('["yield-surplus"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build yield-bridge') && fromJSON('["yield-bridge"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build pricer') && fromJSON('["pricer"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build bold') && fromJSON('["bold"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build freezer') && fromJSON('["freezer"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build wCYDx') && fromJSON('["tokens"]') || fromJSON('["tokens","freezer","pricer","bold","yield-bridge"]') }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -1087,7 +1088,7 @@ jobs:
         with:
           node-version: '20'
       - name: Start upstream authorized custom-gas-token local L3
-        if: (matrix.component == 'yield-bridge-runtime' || matrix.component == 'fee-runtime' || matrix.component == 'fee-payout' || matrix.component == 'wrapped-runtime' || matrix.component == 'custom-gas-resources')
+        if: (matrix.component == 'yield-bridge-runtime' || matrix.component == 'yield-precision' || matrix.component == 'fee-runtime' || matrix.component == 'fee-payout' || matrix.component == 'wrapped-runtime' || matrix.component == 'custom-gas-resources')
         id: ybb-local
         uses: OffchainLabs/arbitrum-litro@69d62d094d7450a4a3597d5ee71ccbfc511c7b88
         with:
@@ -1261,7 +1262,7 @@ jobs:
                 yarn hardhat test --no-compile test-e2e/ybbBridge.ts --grep "$fee_grep"
               ) 2>&1 | tee evidence/compile.log
               ;;
-            yield-bridge-runtime|wrapped-runtime)
+            yield-bridge-runtime|yield-precision|wrapped-runtime)
               git submodule update --init bridge/upstream
               git submodule status bridge/upstream >> evidence/toolchain.txt
               # Only local disposable L2/L3 endpoints. Never submit to a public parent.
@@ -1273,6 +1274,7 @@ jobs:
               export PARENT_WETH_OVERRIDE=$(jq -er '.l2Network.tokenBridge.childWeth | select(type=="string" and startswith("0x"))' "$ARBITRUM_TESTNODE_L1L2_NETWORK_PATH")
               printf 'parentWeth=%s\n' "$PARENT_WETH_OVERRIDE" | tee -a evidence/ybb-runtime.txt
               fixture=../patches/ybb-litro-fixture-v7.patch
+              if [ "$COMPONENT" = yield-precision ]; then fixture=../patches/ybb-litro-fixture-v8.patch; fi
               if [ "$COMPONENT" = wrapped-runtime ]; then
                 git submodule update --init contracts/lib/openzeppelin-contracts contracts/lib/layerzero-v2
                 (
@@ -1301,6 +1303,9 @@ jobs:
                 yarn tsc --noEmit --skipLibCheck --strict --target es2018 --module commonjs --esModuleInterop --resolveJsonModule scripts/deployment/createTokenBridge.ts scripts/deployment/deployTokenBridgeCreator.ts
                 if [ "$COMPONENT" = wrapped-runtime ]; then
                   yarn hardhat test --no-compile test-e2e/ybbBridge.ts --grep 'integrates wrapped native gas token|settles native freezer receipts'
+                elif [ "$COMPONENT" = yield-precision ]; then
+                  yarn hardhat test --no-compile test-e2e/ybbBridge.ts --grep 'decimal assets without denomination drift' | tee ../../evidence/ybb-precision-tests.log
+                  grep -E '2 passing' ../../evidence/ybb-precision-tests.log
                 else
                   yarn hardhat test --no-compile test-e2e/ybbBridge.ts
                 fi
@@ -1332,7 +1337,7 @@ jobs:
               ;;
           esac
       - name: Collect local runtime diagnostics and stop
-        if: always() && (matrix.component == 'yield-bridge-runtime' || matrix.component == 'fee-runtime' || matrix.component == 'fee-payout' || matrix.component == 'wrapped-runtime' || matrix.component == 'custom-gas-resources')
+        if: always() && (matrix.component == 'yield-bridge-runtime' || matrix.component == 'yield-precision' || matrix.component == 'fee-runtime' || matrix.component == 'fee-payout' || matrix.component == 'wrapped-runtime' || matrix.component == 'custom-gas-resources')
         run: |
           mkdir -p evidence
           docker logs --tail 500 curveyield-ybb-runtime > evidence/ybb-nitro.log 2>&1 || true
