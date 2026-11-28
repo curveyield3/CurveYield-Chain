@@ -6,7 +6,7 @@ EVM-compatible optimistic L3 development using upstream Arbitrum Nitro / Orbit. 
 
 The complete project plan, architecture, research, benchmark measurements, recovery evidence and pending milestones are maintained in [docs/](docs/README.md).
 
-- [Master plan and architecture](docs/master-plan-v21.md)
+- [Master plan and architecture](docs/master-plan-v22.md)
 - [Infrastructure research and cost estimates](docs/research-v1.md)
 - [Verified benchmark history, v1–v6](docs/benchmarks-v1.md)
 - [Multi-provider RPC and Cloudflare design](docs/rpc-architecture-v1.md)
@@ -46,6 +46,8 @@ As of 2026-11-28 00:02 UTC, the active 7733 rollup has a dedicated batch poster,
 Signer 2 balance is 0.001 test ETH. Delayed-message count increased from 1 to 2; batch count remains 1. At verification the parent safe and finalized blocks were 333269028 and 333268038 respectively, below the deposit block. Do not duplicate the deposit. Historical rollups and temporary operators remain untouched.
 
 Use [sequencer-v2.json](node/sequencer-v2.json) with observer-v2.json. It includes the dedicated signer URL and address, one pending transaction, calldata-only batch posting and the existing one-request-per-second parent pacer. Posting is disabled until the authenticated runtime is ready. The 30s delay and single-instance coordinator override are for bounded qualification only; retain normal merge finality. The existing per-transaction gas ceiling is 0.001 test ETH.
+
+Active v2 genesis verified from the successful Watchtower run: hash `0x536a8c2d185c200629f6e1fa367daae8cc75992536c7d2bbe148e602d37c547c`, state root `0x6cc4e553accc4903d45f8e5b6b724481229dcf54e16c538c9b44787dc0332138`. The v2 overlay option names match pinned Nitro v3.12.4 source; runtime qualification still pending.
 
 Outstanding: Cloudflare client-certificate issuance/hostname association, the Worker secret `NITRO_TESTNET_CLIENT_CERT_SHA256`, and secure mounting of the client certificate/private key on the node. The existing connector has no certificate-management action; no certificate has been provisioned or fingerprint verified. Do not export wallet keys, bypass authentication, or use signer 2 concurrently for unrelated transactions. Once authenticated signing is verified, adapt the existing bounded benchmark workflow, enable posting for the qualified runtime, wait for parent safety, verify publication and independently replay state at the same height. No new workflow run, batch publication, active staking, or live node origin has been claimed.
 
