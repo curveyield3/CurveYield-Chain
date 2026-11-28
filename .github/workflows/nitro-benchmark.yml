@@ -1241,7 +1241,7 @@ jobs:
                 git diff -- package.json yarn.lock > ../../evidence/ybb-sdk-upgrade.patch
                 yarn build
                 yarn tsc --noEmit --skipLibCheck --strict --target es2018 --module commonjs --esModuleInterop --resolveJsonModule scripts/deployment/createTokenBridge.ts scripts/deployment/deployTokenBridgeCreator.ts
-                yarn hardhat test --no-compile test-e2e/ybbBridge.ts --grep 'observes native parent-cost reimbursement'
+                yarn hardhat test --no-compile test-e2e/ybbBridge.ts
               ) 2>&1 | tee evidence/compile.log
               ;;
             yield-bridge)
