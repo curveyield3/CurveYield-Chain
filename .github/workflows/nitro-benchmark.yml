@@ -18,6 +18,7 @@ on:
       - 'contracts/test/PermanentFreezerQualificationV1.t.sol'
       - 'sequencer/tests/CYDFeePricerQualificationV1.t.sol'
       - 'bridge/patches/ybb-deployment-v1.patch'
+      - 'bridge/patches/ybb-deployment-v2.patch'
       - 'bridge/patches/native-fee-runtime-v1.patch'
       - 'bridge/patches/ybb-litro-fixture-v3.patch'
 permissions:
@@ -1228,8 +1229,9 @@ jobs:
               printf 'parentWeth=%s\n' "$PARENT_WETH_OVERRIDE" | tee -a evidence/ybb-runtime.txt
               (
                 cd bridge/upstream
-                git apply --check ../patches/ybb-deployment-v1.patch
-                git apply ../patches/ybb-deployment-v1.patch
+                git apply --unidiff-zero --check ../patches/ybb-deployment-v2.patch
+                git apply --unidiff-zero ../patches/ybb-deployment-v2.patch
+                git diff -- scripts/deployment > ../../evidence/ybb-deployment.patch
                 git apply --unidiff-zero --check ../patches/ybb-litro-fixture-v3.patch
                 git apply --unidiff-zero ../patches/ybb-litro-fixture-v3.patch
                 # SDK 4.0.5 fixes BoLD assertion event ranges on an Arbitrum parent.
@@ -1237,6 +1239,7 @@ jobs:
                 node -e 'if (require("@arbitrum/sdk/package.json").version !== "4.0.5") process.exit(1)'
                 git diff -- package.json yarn.lock > ../../evidence/ybb-sdk-upgrade.patch
                 yarn build
+                yarn tsc --noEmit --skipLibCheck --strict --target es2018 --module commonjs --esModuleInterop --resolveJsonModule scripts/deployment/createTokenBridge.ts scripts/deployment/deployTokenBridgeCreator.ts
                 yarn hardhat test --no-compile test-e2e/ybbBridge.ts
               ) 2>&1 | tee evidence/compile.log
               ;;
