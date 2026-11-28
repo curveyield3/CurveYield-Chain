@@ -16,7 +16,7 @@ on:
       - 'sequencer/patches/bold-unstaking-qualification-v5.patch'
       - 'contracts/src/PermanentFreezer.sol'
       - 'contracts/test/PermanentFreezerQualificationV1.t.sol'
-      - 'sequencer/patches/nitro-election-v14.patch'
+      - 'sequencer/patches/nitro-election-v15.patch'
       - 'sequencer/tests/CYDFeePricerQualificationV1.t.sol'
 permissions:
   contents: read
@@ -1067,7 +1067,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        component: ${{ startsWith(github.event.head_commit.message, 'Phase 1 contract build native') && fromJSON('["native"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build election') && fromJSON('["election"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build pricer') && fromJSON('["pricer"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build quicknet') && fromJSON('["quicknet"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build bold') && fromJSON('["bold"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build staking') && fromJSON('["symbiotic"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build freezer') && fromJSON('["freezer"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build wCYDx') && fromJSON('["tokens"]') || fromJSON('["tokens","freezer","pricer","quicknet","symbiotic","bold","yield-bridge","election","native"]') }}
+        component: ${{ startsWith(github.event.head_commit.message, 'Phase 1 contract build native') && fromJSON('["native"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build election native') && fromJSON('["election","native"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build election') && fromJSON('["election"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build pricer') && fromJSON('["pricer"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build quicknet') && fromJSON('["quicknet"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build bold') && fromJSON('["bold"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build staking') && fromJSON('["symbiotic"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build freezer') && fromJSON('["freezer"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build wCYDx') && fromJSON('["tokens"]') || fromJSON('["tokens","freezer","pricer","quicknet","symbiotic","bold","yield-bridge","election","native"]') }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -1094,8 +1094,8 @@ jobs:
                 cd node/upstream
                 git submodule update --init --recursive go-ethereum contracts contracts-legacy safe-smart-account contracts-local/lib/openzeppelin-contracts contracts-local/src/precompiles brotli crates/tools/wasmer crates/wasm-libraries/soft-float/SoftFloat
                 git submodule status --recursive
-                git apply --check --unidiff-zero ../../sequencer/patches/nitro-election-v14.patch
-                git apply --unidiff-zero ../../sequencer/patches/nitro-election-v14.patch
+                git apply --check --unidiff-zero ../../sequencer/patches/nitro-election-v15.patch
+                git apply --unidiff-zero ../../sequencer/patches/nitro-election-v15.patch
                 # Reuse the pinned upstream native builder and compile only Nitro itself.
                 sed -i 's/^RUN NITRO_BUILD_IGNORE_TIMESTAMPS=1 make build$/RUN NITRO_BUILD_IGNORE_TIMESTAMPS=1 make target\/bin\/nitro/' Dockerfile
                 docker build --progress=plain --target node-builder -t curveyield-nitro-qualification:local .
@@ -1113,8 +1113,8 @@ jobs:
                 cd node/upstream
                 git submodule update --init go-ethereum
                 git submodule status go-ethereum
-                git apply --check --unidiff-zero ../../sequencer/patches/nitro-election-v14.patch
-                git apply --unidiff-zero ../../sequencer/patches/nitro-election-v14.patch
+                git apply --check --unidiff-zero ../../sequencer/patches/nitro-election-v15.patch
+                git apply --unidiff-zero ../../sequencer/patches/nitro-election-v15.patch
                 go version
                 gofmt -w arbos/curveyield arbos/tx_processor.go arbos/curveyield_message.go arbos/block_processor.go arbos/arbosState/arbosstate.go execution/gethexec/executionengine.go execution/gethexec/node.go execution/gethexec/sequencer.go cmd/nitro/nitro.go
                 go test -count=1 -v ./arbos/curveyield
