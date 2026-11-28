@@ -16,7 +16,7 @@ on:
       - 'sequencer/patches/bold-unstaking-qualification-v5.patch'
       - 'contracts/src/PermanentFreezer.sol'
       - 'contracts/test/PermanentFreezerQualificationV1.t.sol'
-      - 'sequencer/patches/nitro-election-v6.patch'
+      - 'sequencer/patches/nitro-election-v7.patch'
       - 'sequencer/tests/CYDFeePricerQualificationV1.t.sol'
 permissions:
   contents: read
@@ -1094,12 +1094,15 @@ jobs:
                 cd node/upstream
                 git submodule update --init go-ethereum
                 git submodule status go-ethereum
-                git apply --check ../../sequencer/patches/nitro-election-v6.patch
-                git apply ../../sequencer/patches/nitro-election-v6.patch
+                git apply --check --unidiff-zero ../../sequencer/patches/nitro-election-v7.patch
+                git apply --unidiff-zero ../../sequencer/patches/nitro-election-v7.patch
                 go version
-                gofmt -w arbos/curveyield
+                gofmt -w arbos/curveyield arbos/curveyield_message.go arbos/block_processor.go arbos/arbosState/arbosstate.go execution/gethexec/executionengine.go
                 go test -count=1 -v ./arbos/curveyield
                 go build ./arbos/curveyield
+                git submodule update --init --recursive contracts contracts-legacy safe-smart-account
+                make target/machines/latest/replay.wasm
+                cp target/machines/latest/replay.wasm ../../evidence/replay.wasm
               ) 2>&1 | tee evidence/compile.log
               ;;
             tokens)
