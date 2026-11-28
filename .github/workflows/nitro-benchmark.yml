@@ -1173,6 +1173,8 @@ jobs:
               import { accounts } from './dist/accounts.js';
               import { publicClient, walletClient } from './dist/rpc.js';
               import { deployRollupViaSdk } from './dist/sdk-chain.js';
+              import { ensureValidatorWalletStaked } from './dist/validator-wallet.js';
+              import { patchGeneratedL3NodeConfig } from './dist/node-config-patches.js';
               const rpc = 'http://127.0.0.1:8547';
               const pub = publicClient(rpc);
               if (await pub.getChainId() !== 412346) throw Error('Not the disposable Litro parent');
@@ -1249,6 +1251,20 @@ jobs:
                     staker:{enable:false},feed:{output:{enable:false}},dangerous:{'no-sequencer-coordinator':true}},
                   execution:{'forwarding-target':'null',sequencer:{enable:true,'max-block-speed':'1s'}}
                 };
+                if(process.env.COMPONENT==='fee-runtime'){
+                  // Reuse Litro's official disposable validator setup solely for canonical settlement.
+                  const requiredStakeWei=await pub.readContract({address:deployed.rollup,abi:parseAbi(['function baseStake() view returns (uint256)']),functionName:'baseStake'});
+                  if(await call(cyd,'balanceOf',[owner.address])<requiredStakeWei)throw Error('Fixture CYD stake funding insufficient');
+                  const validatorWallet=await ensureValidatorWalletStaked({parentRpc:rpc,creatorAddress:deployed['validator-wallet-creator'],rollupAddress:deployed.rollup,stakeTokenAddress:cyd.address,validatorAddress:accounts.validator.address,validatorKey:accounts.validator.privateKey,funderKey:owner.privateKey,requiredStakeWei,upgradeExecutor:deployed['upgrade-executor'],ownerKey:owner.privateKey});
+                  const stake=await pub.readContract({address:deployed.rollup,abi:parseAbi(['function amountStaked(address) view returns (uint256)']),functionName:'amountStaked',args:[validatorWallet]});
+                  if(stake<requiredStakeWei)throw Error('Fixture validator stake missing');
+                  const fast=patchGeneratedL3NodeConfig(read(resolve(dir,'node-config.private.json')),rpc,true,accounts.l3sequencer.privateKey);
+                  nodeConfig.node.staker={...fast.node.staker,enable:true,'parent-chain-wallet':{'private-key':accounts.validator.privateKey.replace(/^0x/,'')},dangerous:{...fast.node.staker.dangerous,'without-block-validator':true}};
+                  nodeConfig.node.bold=fast.node.bold;
+                  nodeConfig.node['batch-poster']={...nodeConfig.node['batch-poster'],'l1-block-bound':'ignore','data-poster':{'wait-for-l1-finality':false}};
+                  nodeConfig.node.dangerous['disable-blob-reader']=true;
+                  writeFileSync(resolve(process.env.CYD_EVIDENCE,'cyd-settlement-validator.json'),JSON.stringify({validatorWallet,stake:stake.toString(),requiredStake:requiredStakeWei.toString(),scope:'Disposable upstream BoLD validator, development validation shortcuts; not custom collateral or production security qualification'},null,2));
+                }
                 writeFileSync(resolve(dir,'cyd-node.private.json'),JSON.stringify(nodeConfig),{mode:0o644});
               }
           JS
@@ -1308,7 +1324,7 @@ jobs:
                     node --input-type=module <<'JS'
               import { readFileSync, writeFileSync } from 'node:fs';
               import { resolve } from 'node:path';
-              import { createPublicClient, createWalletClient, http, parseAbi, parseEther, zeroAddress } from 'viem';
+              import { createPublicClient, createWalletClient, http, parseAbi, parseEther, zeroAddress, parseEventLogs } from 'viem';
               import { privateKeyToAccount } from 'viem/accounts';
               import { accounts } from './dist/accounts.js';
               import { publicClient, walletClient } from './dist/rpc.js';
@@ -1373,10 +1389,49 @@ jobs:
               const token={address:g.nativeToken,abi:read(process.env.CYD_ARTIFACT).abi};
               const parentBalance=()=>parent.readContract({...token,functionName:'balanceOf',args:[custody.address]});
               const parentBefore=await parentBalance();
+              const confirmStart=await parent.getBlockNumber();
               const sent=await done(child,await userWallet.writeContract({...settlement,functionName:'settle',chain:null}));
               assert(await bal(settlement.address)===0n,'Settlement retained CYD');
               assert(await parentBalance()===parentBefore,'Parent credited before canonical finalization');
-              const result={chainId:333334,distributor:distributor.address,settlement:settlement.address,parentFreezer:custody.address,feeAccounts:[distributor.address,distributor.address],transferHash:tx.transactionHash,gasUsed:tx.gasUsed,parentDataFee:fees.l1,senderFee:actualPaid,netExecutionFee:accrued-before,distributionHash:pay.transactionHash,payouts,retainedBalance:residual,settlementHash:sent.transactionHash,parentBalanceBeforeFinalization:parentBefore,scope:'Actual CYD fee routing, unused-gas accounting, split and canonical withdrawal initiation. Final outbox execution requires separate validator integration; prior canonical settlement evidence is retained.'};
+              // Complete the native withdrawal through the actual, confirmed canonical outbox.
+              const arbSys='0x0000000000000000000000000000000000000064';
+              const eventAbi=parseAbi(['event L2ToL1Tx(address caller,address indexed destination,uint256 indexed hash,uint256 indexed position,uint256 arbBlockNum,uint256 ethBlockNum,uint256 timestamp,uint256 callvalue,bytes data)']);
+              const messages=parseEventLogs({abi:eventAbi,logs:sent.logs.filter(l=>same(l.address,arbSys))});
+              assert(messages.length===1,'Expected one canonical withdrawal event');
+              const m=messages[0].args;
+              assert(same(m.caller,settlement.address)&&same(m.destination,custody.address)&&m.callvalue===payouts[1]&&m.data==='0x','Canonical withdrawal event mismatch');
+              const outboxAddress=await parent.readContract({address:g.rollup,abi:parseAbi(['function outbox() view returns (address)']),functionName:'outbox'});
+              const outbox={address:outboxAddress,abi:parseAbi(['function roots(bytes32) view returns (bytes32)','function isSpent(uint256) view returns (bool)','function executeTransaction(bytes32[],uint256,address,address,uint256,uint256,uint256,uint256,bytes)'])};
+              const confirmedEvent=parseAbi(['event AssertionConfirmed(bytes32 indexed assertionHash,bytes32 blockHash,bytes32 sendRoot)'])[0];
+              let confirmed;
+              for(let i=0;i<120&&!confirmed;i++){
+                const latest=await parent.getBlockNumber();
+                const logs=await parent.getLogs({address:g.rollup,event:confirmedEvent,fromBlock:confirmStart,toBlock:latest});
+                for(const l of logs){
+                  const b=await child.request({method:'eth_getBlockByHash',params:[l.args.blockHash,false]});
+                  if(!b||!b.sendCount||BigInt(b.sendCount)<=m.position)continue;
+                  assert(same(b.sendRoot,l.args.sendRoot),'Confirmed child send root mismatch');
+                  assert(same(await parent.readContract({...outbox,functionName:'roots',args:[l.args.sendRoot]}),l.args.blockHash),'Root not registered in canonical outbox');
+                  confirmed={assertionHash:l.args.assertionHash,blockHash:l.args.blockHash,root:l.args.sendRoot,count:BigInt(b.sendCount)};
+                  break;
+                }
+                if(!confirmed){
+                  // Disposable parent produces blocks on demand; no external RPC or production writes.
+                  await done(parent,await parentOwner.sendTransaction({to:owner.address,value:0n}));
+                  await new Promise(r=>setTimeout(r,2000));
+                }
+              }
+              assert(confirmed,'No confirmed assertion containing the fee withdrawal');
+              const [,root,proof]=await child.readContract({address:'0x00000000000000000000000000000000000000c8',abi:parseAbi(['function constructOutboxProof(uint64,uint64) view returns (bytes32,bytes32,bytes32[])']),functionName:'constructOutboxProof',args:[confirmed.count,m.position]});
+              assert(same(root,confirmed.root),'Canonical proof root mismatch');
+              assert(!(await parent.readContract({...outbox,functionName:'isSpent',args:[m.position]})),'Message already spent');
+              const final=await done(parent,await parentOwner.writeContract({...outbox,functionName:'executeTransaction',args:[proof,m.position,m.caller,m.destination,m.arbBlockNum,m.ethBlockNum,m.timestamp,m.callvalue,m.data]}));
+              assert(await parent.readContract({...outbox,functionName:'isSpent',args:[m.position]}),'Message not marked spent');
+              const finalized=await parentBalance()-parentBefore;
+              assert(finalized===payouts[1],'Actual parent CYD freezer receipt mismatch');
+              const custodyBalances=await parent.readContract({...custody,functionName:'localBalances'});
+              assert(custodyBalances[0]===parentBefore+finalized,'Freezer custody accounting mismatch');
+              const result={chainId:333334,distributor:distributor.address,settlement:settlement.address,parentFreezer:custody.address,feeAccounts:[distributor.address,distributor.address],transferHash:tx.transactionHash,gasUsed:tx.gasUsed,parentDataFee:fees.l1,senderFee:actualPaid,netExecutionFee:accrued-before,distributionHash:pay.transactionHash,payouts,retainedBalance:residual,settlementHash:sent.transactionHash,parentBalanceBeforeFinalization:parentBefore,confirmedAssertion:confirmed.assertionHash,outbox:outboxAddress,position:m.position,finalizationHash:final.transactionHash,finalizedParentCYD:finalized,scope:'Actual CYD fee routing, unused-gas accounting, split and canonical parent receipt; upstream disposable validator with development validation shortcuts, not custom BoLD or production qualification.'};
               const json=JSON.stringify(result,(_,v)=>typeof v==='bigint'?v.toString():v,2);
               writeFileSync(resolve(process.env.CYD_EVIDENCE,'cyd-economic-integration.json'),json);
               console.log('Actual CYD economic integration',json);
