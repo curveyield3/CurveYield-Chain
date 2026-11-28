@@ -1106,8 +1106,32 @@ jobs:
           set -euo pipefail
           mkdir -p evidence
           { git rev-parse HEAD; forge --version; node --version; } > evidence/toolchain.txt
+          if [ "$COMPONENT" = fee-runtime ] || [ "$COMPONENT" = fee-payout ]; then
+              # Reuse official fee distributor; no changes to Nitro or its fee accounting.
+              git submodule update --init contracts/lib/openzeppelin-contracts contracts/lib/layerzero-v2
+              (
+                cd contracts
+                forge build src/PermanentFreezer.sol --use 0.8.25 --evm-version cancun --out out-modern --build-info --sizes
+              ) 2>&1 | tee evidence/freezer-build.log
+              upstream="$RUNNER_TEMP/fund-distribution"
+              git init "$upstream"
+              git -C "$upstream" remote add origin https://github.com/OffchainLabs/fund-distribution-contracts.git
+              git -C "$upstream" fetch --depth 1 origin 9d5714b6dffb52cc3c9981aa7e74c2a91f213348
+              git -C "$upstream" checkout --detach FETCH_HEAD
+              git -C "$upstream" rev-parse HEAD >> evidence/toolchain.txt
+              mkdir -p "$upstream/node_modules/@openzeppelin"
+              git clone --depth 1 --branch v4.7.3 https://github.com/OpenZeppelin/openzeppelin-contracts.git "$upstream/oz-source"
+              git -C "$upstream/oz-source" rev-parse HEAD >> evidence/toolchain.txt
+              mv "$upstream/oz-source/contracts" "$upstream/node_modules/@openzeppelin/contracts"
+              # Match the upstream source compiler; override the newer default EVM target.
+              FOUNDRY_CBOR_METADATA=true forge build --root "$upstream" src/RewardDistributor.sol --use 0.8.16 --evm-version london --sizes
+              cp "$upstream/out/RewardDistributor.sol/RewardDistributor.json" evidence/
+              export FEE_DISTRIBUTOR_ARTIFACT="$PWD/evidence/RewardDistributor.json"
+              export FREEZER_CUSTODY_ARTIFACT="$PWD/contracts/out-modern/PermanentFreezer.sol/FreezerCustody.json"
+              export FEE_SETTLEMENT_ARTIFACT="$PWD/contracts/out-modern/PermanentFreezer.sol/NativeFeeFreezerSettlement.json"
+          fi
           case "$COMPONENT" in
-            cyd-genesis|cyd-runtime|cyd-replay|cyd-pricing)
+            cyd-genesis|cyd-runtime|cyd-replay|cyd-pricing|fee-runtime)
               # Separate disposable rollup on Litro's local parent. Existing L3 unchanged.
               test "$ARBITRUM_TESTNODE_L2_RPC_URL" = http://127.0.0.1:8547
               test "$ARBITRUM_TESTNODE_VARIANT" = l3-custom-18
@@ -1213,7 +1237,7 @@ jobs:
               const result={parentChainId:412346,childChainId:333334,rollup:deployed.rollup,bridge:deployed.bridge,inbox:deployed.inbox,sequencerInbox:deployed['sequencer-inbox'],nativeToken:bridgeToken,stakeToken,feeTokenPricer:configuredPricer,cydDeploymentHash:cyd.hash,pricerDeploymentHash:pricer.hash,testRate:'1000000000000000000',wasmModuleRoot,scope:'disposable core deployment only; upstream unmodified BoLD templates, no child node startup or public deployment'};
               writeFileSync(resolve(process.env.CYD_EVIDENCE,'cyd-local-genesis.json'),JSON.stringify(result,null,2));
               console.log('CYD genesis deployment verified',JSON.stringify(result));
-              if (['cyd-runtime','cyd-replay','cyd-pricing'].includes(process.env.COMPONENT)) {
+              if (['cyd-runtime','cyd-replay','cyd-pricing','fee-runtime'].includes(process.env.COMPONENT)) {
                 const info=read(resolve(dir,'chain-info.json'));
                 info[0]['chain-id']=333334;
                 const nodeConfig={
@@ -1230,7 +1254,7 @@ jobs:
           JS
               ) 2>&1 | tee evidence/cyd-local-deployment.log
               test -s evidence/cyd-local-genesis.json
-              if [ "$COMPONENT" = cyd-runtime ] || [ "$COMPONENT" = cyd-replay ] || [ "$COMPONENT" = cyd-pricing ]; then
+              if [ "$COMPONENT" = cyd-runtime ] || [ "$COMPONENT" = cyd-replay ] || [ "$COMPONENT" = cyd-pricing ] || [ "$COMPONENT" = fee-runtime ]; then
                 image=offchainlabs/nitro-node:v3.12.4-960ca0a@sha256:bb490fc886460c57f8d10f0cd8df9fc2180ba790583f0c35d89302d954218017
                 docker run -d --name curveyield-cyd-child --network host --no-healthcheck --mount "type=bind,source=$CYD_LOCAL_DIR/cyd-node.private.json,target=/tmp/cyd-node.json,readonly" --entrypoint /usr/local/bin/nitro "$image" \
                   --conf.file=/tmp/cyd-node.json --validation.wasm.allowed-wasm-module-roots /home/user/nitro-legacy/machines,/home/user/target/machines \
@@ -1278,6 +1302,88 @@ jobs:
           JS
                 ) 2>&1 | tee evidence/cyd-native-credit.log
                 test -s evidence/cyd-native-credit.json
+                if [ "$COMPONENT" = fee-runtime ]; then
+                  (
+                    cd "$litro/packages/core"
+                    node --input-type=module <<'JS'
+              import { readFileSync, writeFileSync } from 'node:fs';
+              import { resolve } from 'node:path';
+              import { createPublicClient, createWalletClient, http, parseAbi, parseEther, zeroAddress } from 'viem';
+              import { privateKeyToAccount } from 'viem/accounts';
+              import { accounts } from './dist/accounts.js';
+              import { publicClient, walletClient } from './dist/rpc.js';
+              const parentUrl='http://127.0.0.1:8547', childUrl='http://127.0.0.1:8649';
+              const parent=publicClient(parentUrl), child=createPublicClient({transport:http(childUrl)});
+              if(await parent.getChainId()!==412346||await child.getChainId()!==333334)throw Error('Wrong disposable chain');
+              const g=JSON.parse(readFileSync(resolve(process.env.CYD_EVIDENCE,'cyd-local-genesis.json'),'utf8'));
+              const read=p=>JSON.parse(readFileSync(p,'utf8'));
+              const owner=privateKeyToAccount(accounts.l3owner.privateKey), user=privateKeyToAccount(accounts.funnel.privateKey);
+              const ownerWallet=createWalletClient({account:owner,transport:http(childUrl)});
+              const userWallet=createWalletClient({account:user,transport:http(childUrl)});
+              const parentOwner=walletClient(parentUrl,accounts.l3owner.privateKey);
+              const ownerPublic={address:'0x000000000000000000000000000000000000006b',abi:parseAbi(['function isChainOwner(address) view returns (bool)','function getNetworkFeeAccount() view returns (address)','function getInfraFeeAccount() view returns (address)'])};
+              const admin={address:'0x0000000000000000000000000000000000000070',abi:parseAbi(['function setNetworkFeeAccount(address)','function setInfraFeeAccount(address)'])};
+              const same=(a,b)=>String(a).toLowerCase()===String(b).toLowerCase();
+              const assert=(v,msg)=>{if(!v)throw Error(msg)};
+              const done=async(client,hash)=>{const r=await client.waitForTransactionReceipt({hash});assert(r.status==='success','Local transaction reverted: '+hash);return r};
+              const deploy=async(client,wallet,file,args)=>{
+                const a=read(file);
+                const receipt=await done(client,await wallet.deployContract({abi:a.abi,bytecode:a.bytecode.object,args,chain:null}));
+                assert(receipt.contractAddress,'Missing deployed address');
+                return {address:receipt.contractAddress,abi:a.abi};
+              };
+              assert(await child.readContract({...ownerPublic,functionName:'isChainOwner',args:[owner.address]}),'Configured genesis owner not recognized');
+              await done(child,await userWallet.sendTransaction({to:owner.address,value:parseEther('1'),chain:null}));
+              const custody=await deploy(parent,parentOwner,process.env.FREEZER_CUSTODY_ARTIFACT,[g.nativeToken,zeroAddress,false]);
+              const settlement=await deploy(child,ownerWallet,process.env.FEE_SETTLEMENT_ARTIFACT,[custody.address]);
+              const recipients=[accounts.l2owner.address,settlement.address,accounts.auctioneer.address,accounts.l3sequencer.address];
+              const weights=[3500n,3500n,1000n,2000n];
+              const distributor=await deploy(child,ownerWallet,process.env.FEE_DISTRIBUTOR_ARTIFACT,[owner.address,owner.address,zeroAddress,recipients,weights]);
+              assert(same(await child.readContract({...distributor,functionName:'token'}),zeroAddress),'Distributor is not native');
+              assert(same(await child.readContract({...settlement,functionName:'parentFreezer'}),custody.address),'Wrong immutable settlement target');
+              for(const functionName of ['setNetworkFeeAccount','setInfraFeeAccount']){
+                await done(child,await ownerWallet.writeContract({...admin,functionName,args:[distributor.address],chain:null}));
+              }
+              for(const functionName of ['getNetworkFeeAccount','getInfraFeeAccount']){
+                assert(same(await child.readContract({...ownerPublic,functionName}),distributor.address),'Incorrect fee account '+functionName);
+              }
+              const bal=address=>child.getBalance({address});
+              const charge=async receipt=>{
+                const raw=await child.request({method:'eth_getTransactionReceipt',params:[receipt.transactionHash]});
+                assert(raw.gasUsedForL1!==undefined,'Missing parent data gas accounting');
+                const l1=BigInt(raw.gasUsedForL1)*receipt.effectiveGasPrice;
+                return {l1,total:receipt.gasUsed*receipt.effectiveGasPrice};
+              };
+              const before=await bal(distributor.address), senderBefore=await bal(user.address);
+              const value=123n;
+              const tx=await done(child,await userWallet.sendTransaction({to:owner.address,value,gas:200000n,chain:null}));
+              const fees=await charge(tx);
+              const accrued=await bal(distributor.address);
+              const actualPaid=senderBefore-await bal(user.address)-value;
+              assert(tx.gasUsed<200000n&&fees.l1>0n,'Expected unused gas and nonzero parent charge');
+              assert(actualPaid>fees.l1&&actualPaid<=fees.total,'Unexpected sender gas debit');
+              assert(accrued-before===actualPaid-fees.l1,'Execution accrual includes parent costs or misses refunds');
+              const balances=await Promise.all(recipients.map(bal));
+              const pay=await done(child,await userWallet.writeContract({...distributor,functionName:'distributeRewards',args:[recipients,weights],gas:6500000n,chain:null}));
+              const payouts=weights.map(w=>accrued/10000n*w);
+              for(let i=0;i<recipients.length;i++)assert(await bal(recipients[i])-balances[i]===payouts[i],'Incorrect fee share '+i);
+              const payFees=await charge(pay);
+              const residual=await bal(distributor.address);
+              assert(residual>=accrued%10000n&&residual<=accrued%10000n+payFees.total-payFees.l1,'Unexpected distribution remainder or fee credit');
+              const token={address:g.nativeToken,abi:read(process.env.CYD_ARTIFACT).abi};
+              const parentBalance=()=>parent.readContract({...token,functionName:'balanceOf',args:[custody.address]});
+              const parentBefore=await parentBalance();
+              const sent=await done(child,await userWallet.writeContract({...settlement,functionName:'settle',chain:null}));
+              assert(await bal(settlement.address)===0n,'Settlement retained CYD');
+              assert(await parentBalance()===parentBefore,'Parent credited before canonical finalization');
+              const result={chainId:333334,distributor:distributor.address,settlement:settlement.address,parentFreezer:custody.address,feeAccounts:[distributor.address,distributor.address],transferHash:tx.transactionHash,gasUsed:tx.gasUsed,parentDataFee:fees.l1,senderFee:actualPaid,netExecutionFee:accrued-before,distributionHash:pay.transactionHash,payouts,retainedBalance:residual,settlementHash:sent.transactionHash,parentBalanceBeforeFinalization:parentBefore,scope:'Actual CYD fee routing, unused-gas accounting, split and canonical withdrawal initiation. Final outbox execution requires separate validator integration; prior canonical settlement evidence is retained.'};
+              const json=JSON.stringify(result,(_,v)=>typeof v==='bigint'?v.toString():v,2);
+              writeFileSync(resolve(process.env.CYD_EVIDENCE,'cyd-economic-integration.json'),json);
+              console.log('Actual CYD economic integration',json);
+          JS
+                  ) 2>&1 | tee evidence/cyd-economic-integration.log
+                  test -s evidence/cyd-economic-integration.json
+                fi
                 if [ "$COMPONENT" = cyd-pricing ]; then
                   (
                     cd "$litro/packages/core"
@@ -1548,29 +1654,8 @@ jobs:
                 FOUNDRY_PROFILE=test forge test --hardfork cancun --optimize --optimizer-runs 20 --code-size-limit 200000 --match-path test/foundry/Rollup.t.sol --match-test '^testCYD' --fork-url https://arb1.arbitrum.io/rpc --fork-block-number "$FORK_BLOCK" -vvvv
               ) 2>&1 | tee evidence/compile.log
               ;;
-            fee-runtime|fee-payout)
-              # Reuse official fee distributor; no changes to Nitro or its fee accounting.
-              git submodule update --init contracts/lib/openzeppelin-contracts contracts/lib/layerzero-v2 bridge/upstream
-              (
-                cd contracts
-                forge build src/PermanentFreezer.sol --use 0.8.25 --evm-version cancun --out out-modern --build-info --sizes
-              ) 2>&1 | tee evidence/freezer-build.log
-              upstream="$RUNNER_TEMP/fund-distribution"
-              git init "$upstream"
-              git -C "$upstream" remote add origin https://github.com/OffchainLabs/fund-distribution-contracts.git
-              git -C "$upstream" fetch --depth 1 origin 9d5714b6dffb52cc3c9981aa7e74c2a91f213348
-              git -C "$upstream" checkout --detach FETCH_HEAD
-              git -C "$upstream" rev-parse HEAD >> evidence/toolchain.txt
-              mkdir -p "$upstream/node_modules/@openzeppelin"
-              git clone --depth 1 --branch v4.7.3 https://github.com/OpenZeppelin/openzeppelin-contracts.git "$upstream/oz-source"
-              git -C "$upstream/oz-source" rev-parse HEAD >> evidence/toolchain.txt
-              mv "$upstream/oz-source/contracts" "$upstream/node_modules/@openzeppelin/contracts"
-              # Match the upstream source compiler; override the newer default EVM target.
-              FOUNDRY_CBOR_METADATA=true forge build --root "$upstream" src/RewardDistributor.sol --use 0.8.16 --evm-version london --sizes
-              cp "$upstream/out/RewardDistributor.sol/RewardDistributor.json" evidence/
-              export FEE_DISTRIBUTOR_ARTIFACT="$PWD/evidence/RewardDistributor.json"
-              export FREEZER_CUSTODY_ARTIFACT="$PWD/contracts/out-modern/PermanentFreezer.sol/FreezerCustody.json"
-              export FEE_SETTLEMENT_ARTIFACT="$PWD/contracts/out-modern/PermanentFreezer.sol/NativeFeeFreezerSettlement.json"
+            fee-payout)
+              git submodule update --init bridge/upstream
               test "$ARBITRUM_TESTNODE_L2_RPC_URL" = "http://127.0.0.1:8547"
               test "$ARBITRUM_TESTNODE_L3_RPC_URL" = "http://127.0.0.1:3347"
               test "$ARBITRUM_TESTNODE_VARIANT" = l3-custom-18
@@ -1579,13 +1664,8 @@ jobs:
                 cd bridge/upstream
                 git apply --unidiff-zero ../patches/ybb-deployment-v2.patch
                 git apply --unidiff-zero ../patches/ybb-litro-fixture-v3.patch
-                if [ "$COMPONENT" = fee-payout ]; then
-                  fee_fixture=../patches/native-fee-payout-v1.patch
-                  fee_grep='distributes explicitly funded native receipts'
-                else
-                  fee_fixture=../patches/native-fee-runtime-v1.patch
-                  fee_grep='allocates native execution fees'
-                fi
+                fee_fixture=../patches/native-fee-payout-v1.patch
+                fee_grep='distributes explicitly funded native receipts'
                 git apply --check "$fee_fixture"
                 git apply "$fee_fixture"
                 yarn add --dev --exact @arbitrum/sdk@4.0.5
