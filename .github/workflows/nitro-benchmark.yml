@@ -22,7 +22,7 @@ on:
       - 'bridge/patches/native-fee-runtime-v1.patch'
       - 'bridge/patches/ybb-litro-fixture-v3.patch'
       - 'bridge/patches/ybb-litro-fixture-v4.patch'
-      - 'bridge/patches/ybb-litro-fixture-v5.patch'
+      - 'bridge/patches/ybb-litro-fixture-v6.patch'
 permissions:
   contents: read
 jobs:
@@ -1240,7 +1240,8 @@ jobs:
                 export WCYD_ARTIFACT="$PWD/contracts/out-legacy/WETH9.sol/WETH9.json"
                 export WCYDX_ARTIFACT="$PWD/contracts/out-modern/CurveYieldXToken.sol/CurveYieldXToken.json"
                 export FREEZER_CUSTODY_ARTIFACT="$PWD/contracts/out-modern/PermanentFreezer.sol/FreezerCustody.json"
-                fixture=../patches/ybb-litro-fixture-v5.patch
+                export FREEZER_SETTLEMENT_ARTIFACT="$PWD/contracts/out-modern/PermanentFreezer.sol/NativeFeeFreezerSettlement.json"
+                fixture=../patches/ybb-litro-fixture-v6.patch
               fi
               (
                 cd bridge/upstream
@@ -1256,7 +1257,7 @@ jobs:
                 yarn build
                 yarn tsc --noEmit --skipLibCheck --strict --target es2018 --module commonjs --esModuleInterop --resolveJsonModule scripts/deployment/createTokenBridge.ts scripts/deployment/deployTokenBridgeCreator.ts
                 if [ "$COMPONENT" = wrapped-runtime ]; then
-                  yarn hardhat test --no-compile test-e2e/ybbBridge.ts --grep 'integrates wrapped native gas token'
+                  yarn hardhat test --no-compile test-e2e/ybbBridge.ts --grep 'integrates wrapped native gas token|settles native freezer receipts'
                 else
                   yarn hardhat test --no-compile test-e2e/ybbBridge.ts
                 fi
