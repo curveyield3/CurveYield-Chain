@@ -17,6 +17,7 @@ on:
       - 'contracts/src/PermanentFreezer.sol'
       - 'contracts/test/PermanentFreezerQualificationV1.t.sol'
       - 'sequencer/tests/CYDFeePricerQualificationV1.t.sol'
+      - 'bridge/patches/ybb-deployment-v1.patch'
 permissions:
   contents: read
 jobs:
@@ -1066,7 +1067,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        component: ${{ startsWith(github.event.head_commit.message, 'Phase 1 contract build pricer') && fromJSON('["pricer"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build bold') && fromJSON('["bold"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build freezer') && fromJSON('["freezer"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build wCYDx') && fromJSON('["tokens"]') || fromJSON('["tokens","freezer","pricer","bold","yield-bridge"]') }}
+        component: ${{ startsWith(github.event.head_commit.message, 'Phase 1 contract build yield-bridge') && fromJSON('["yield-bridge"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build pricer') && fromJSON('["pricer"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build bold') && fromJSON('["bold"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build freezer') && fromJSON('["freezer"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build wCYDx') && fromJSON('["tokens"]') || fromJSON('["tokens","freezer","pricer","bold","yield-bridge"]') }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -1164,12 +1165,21 @@ jobs:
               ) 2>&1 | tee evidence/compile.log
               ;;
             yield-bridge)
-              git submodule update --init --recursive bridge/upstream
+              git submodule update --init bridge/upstream
               git submodule status bridge/upstream >> evidence/toolchain.txt
               (
                 cd bridge/upstream
+                git apply --check ../patches/ybb-deployment-v1.patch
+                git apply ../patches/ybb-deployment-v1.patch
+                git diff -- scripts/deployment/createTokenBridge.ts > ../../evidence/ybb-deployment.patch
+                git submodule update --init --recursive lib/forge-std lib/nitro-contracts
                 yarn install --frozen-lockfile
                 yarn build
+                rpc=https://arb1.arbitrum.io/rpc
+                block=$(cast block-number --rpc-url "$rpc")
+                [[ "$block" =~ ^[0-9]+$ ]]
+                cast block "$block" --rpc-url "$rpc" --json > ../../evidence/ybb-parent-fork-block.json
+                forge test --match-path test-foundry/L1OrbitYbbERC20Gateway.t.sol --fork-url "$rpc" --fork-block-number "$block" -vv
               ) 2>&1 | tee evidence/compile.log
               ;;
           esac
