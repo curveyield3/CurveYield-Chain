@@ -17,15 +17,16 @@ import {ReentrancyGuard} from "@openzeppelin/contracts/utils/ReentrancyGuard.sol
 contract CurveYieldXToken is ERC20, IERC4626, Ownable, ReentrancyGuard {
     using SafeERC20 for IERC20;
 
-    uint256 private constant BPS = 10_000;
+    uint256 private constant RATE_SCALE = 100_000;
     IERC20 public immutable sushi; // Retain the SushiBar asset getter.
     uint8 private immutable _assetDecimals;
 
     address public feeRecipient;
-    uint16 public transferTaxBps;
-    uint16 public transferBurnBps;
-    uint16 public withdrawTaxBps;
-    uint16 public withdrawBurnBps;
+    // Rates use 1/100,000 of the charged share amount.
+    uint16 public transferTaxRate;
+    uint16 public transferBurnRate;
+    uint16 public withdrawFeeRate;
+    mapping(address => bool) public withdrawFeeExempt;
     uint256 public requestFee;
     uint64 public requestDelay;
     uint64 public requestDuration;
@@ -54,7 +55,8 @@ contract CurveYieldXToken is ERC20, IERC4626, Ownable, ReentrancyGuard {
     error ZeroShares();
     error InsufficientShares();
 
-    event FeesConfigured(uint16 transferTax, uint16 transferBurn, uint16 withdrawTax, uint16 withdrawBurn);
+    event FeesConfigured(uint16 transferTax, uint16 transferBurn, uint16 withdrawFee);
+    event WithdrawFeeExemptionConfigured(address indexed holder, bool exempt);
     event RequestTermsConfigured(uint256 fee, uint64 delay, uint64 duration);
     event FeeRecipientConfigured(address indexed recipient);
     event PathConfigured(uint256 indexed id, address[] nodes);
@@ -112,15 +114,32 @@ contract CurveYieldXToken is ERC20, IERC4626, Ownable, ReentrancyGuard {
         return totalAssets() == 0 ? shares : _assets(shares, Math.Rounding.Ceil);
     }
 
-    function _exitNetShares(uint256 shares) private view returns (uint256) {
-        return Math.mulDiv(shares, BPS - uint256(withdrawTaxBps) - withdrawBurnBps, BPS);
+    function _withdrawRate(address holder) private view returns (uint256) {
+        return withdrawFeeExempt[holder] ? 0 : withdrawFeeRate;
     }
+    function _exitNetShares(uint256 shares, uint256 rate) private pure returns (uint256) {
+        return Math.mulDiv(shares, RATE_SCALE - rate, RATE_SCALE);
+    }
+    function _previewRedeem(uint256 shares, uint256 rate) private view returns (uint256) {
+        return convertToAssets(_exitNetShares(shares, rate));
+    }
+    function _previewWithdraw(uint256 assets, uint256 rate) private view returns (uint256) {
+        uint256 net = _shares(assets, Math.Rounding.Ceil);
+        return Math.mulDiv(net, RATE_SCALE, RATE_SCALE - rate, Math.Rounding.Ceil);
+    }
+
+    // ERC4626 previews lack an owner argument; quote the non-exempt rate.
     function previewRedeem(uint256 shares) public view returns (uint256) {
-        return convertToAssets(_exitNetShares(shares));
+        return _previewRedeem(shares, withdrawFeeRate);
     }
     function previewWithdraw(uint256 assets) public view returns (uint256) {
-        uint256 net = _shares(assets, Math.Rounding.Ceil);
-        return Math.mulDiv(net, BPS, BPS - uint256(withdrawTaxBps) - withdrawBurnBps, Math.Rounding.Ceil);
+        return _previewWithdraw(assets, withdrawFeeRate);
+    }
+    function previewRedeemFor(uint256 shares, address holder) external view returns (uint256) {
+        return _previewRedeem(shares, _withdrawRate(holder));
+    }
+    function previewWithdrawFor(uint256 assets, address holder) external view returns (uint256) {
+        return _previewWithdraw(assets, _withdrawRate(holder));
     }
 
     function maxDeposit(address receiver) external pure returns (uint256) {
@@ -130,7 +149,7 @@ contract CurveYieldXToken is ERC20, IERC4626, Ownable, ReentrancyGuard {
         return receiver == address(0) ? 0 : type(uint256).max;
     }
     function maxRedeem(address owner_) public view returns (uint256) { return balanceOf(owner_); }
-    function maxWithdraw(address owner_) external view returns (uint256) { return previewRedeem(balanceOf(owner_)); }
+    function maxWithdraw(address owner_) external view returns (uint256) { return _previewRedeem(balanceOf(owner_), _withdrawRate(owner_)); }
 
     function enter(uint256 amount) external { deposit(amount, msg.sender); }
     function leave(uint256 shares) external { redeem(shares, msg.sender, msg.sender); }
@@ -153,22 +172,23 @@ contract CurveYieldXToken is ERC20, IERC4626, Ownable, ReentrancyGuard {
     }
 
     function withdraw(uint256 assets, address receiver, address owner_) public nonReentrant returns (uint256 shares) {
-        if (assets > previewRedeem(balanceOf(owner_))) revert InsufficientShares();
-        shares = previewWithdraw(assets);
-        _withdrawAssets(assets, shares, receiver, owner_);
+        uint256 rate = _withdrawRate(owner_);
+        if (assets > _previewRedeem(balanceOf(owner_), rate)) revert InsufficientShares();
+        shares = _previewWithdraw(assets, rate);
+        _withdrawAssets(assets, shares, receiver, owner_, rate);
     }
     function redeem(uint256 shares, address receiver, address owner_) public nonReentrant returns (uint256 assets) {
         if (shares > balanceOf(owner_)) revert InsufficientShares();
-        assets = previewRedeem(shares);
-        _withdrawAssets(assets, shares, receiver, owner_);
+        uint256 rate = _withdrawRate(owner_);
+        assets = _previewRedeem(shares, rate);
+        _withdrawAssets(assets, shares, receiver, owner_, rate);
     }
-    function _withdrawAssets(uint256 assets, uint256 shares, address receiver, address owner_) private {
+    function _withdrawAssets(uint256 assets, uint256 shares, address receiver, address owner_, uint256 rate) private {
         if (receiver == address(0) || shares > balanceOf(owner_)) revert InvalidConfiguration();
         if (msg.sender != owner_) _spendAllowance(owner_, msg.sender, shares);
-        uint256 deductions = shares - _exitNetShares(shares);
-        uint256 rate = uint256(withdrawTaxBps) + withdrawBurnBps;
-        // Allocate rounding residual to burn when a burn rate is configured.
-        uint256 tax = rate == 0 ? 0 : Math.mulDiv(deductions, withdrawTaxBps, rate);
+        uint256 deductions = shares - _exitNetShares(shares, rate);
+        // One fixed 50/50 allocation; an indivisible base-unit remainder is burned.
+        uint256 tax = deductions / 2;
         if (tax != 0) super._update(owner_, feeRecipient, tax);
         _burn(owner_, shares - tax); // redemption shares + extra burn
         if (assets != 0 && receiver != address(this)) {
@@ -183,15 +203,16 @@ contract CurveYieldXToken is ERC20, IERC4626, Ownable, ReentrancyGuard {
         if (deductions != 0) emit WithdrawalCharges(owner_, tax, deductions - tax);
     }
 
-    function setFees(uint16 transferTax, uint16 transferBurn, uint16 withdrawTax, uint16 withdrawBurn) external onlyOwner {
-        if (uint256(transferTax) + transferBurn >= BPS || uint256(withdrawTax) + withdrawBurn >= BPS) {
-            revert InvalidConfiguration();
-        }
-        transferTaxBps = transferTax;
-        transferBurnBps = transferBurn;
-        withdrawTaxBps = withdrawTax;
-        withdrawBurnBps = withdrawBurn;
-        emit FeesConfigured(transferTax, transferBurn, withdrawTax, withdrawBurn);
+    function setFees(uint16 transferTax, uint16 transferBurn, uint16 withdrawFee) external onlyOwner {
+        if (transferTax > 125 || transferBurn > 125 || withdrawFee > 3500) revert InvalidConfiguration();
+        transferTaxRate = transferTax;
+        transferBurnRate = transferBurn;
+        withdrawFeeRate = withdrawFee;
+        emit FeesConfigured(transferTax, transferBurn, withdrawFee);
+    }
+    function setWithdrawFeeExempt(address holder, bool exempt) external onlyOwner {
+        withdrawFeeExempt[holder] = exempt;
+        emit WithdrawFeeExemptionConfigured(holder, exempt);
     }
     function setFeeRecipient(address recipient) external onlyOwner {
         if (recipient == address(0)) revert InvalidConfiguration();
@@ -300,8 +321,8 @@ contract CurveYieldXToken is ERC20, IERC4626, Ownable, ReentrancyGuard {
             super._update(from, to, value);
             return;
         }
-        uint256 tax = Math.mulDiv(value, transferTaxBps, BPS);
-        uint256 burn = Math.mulDiv(value, transferBurnBps, BPS);
+        uint256 tax = Math.mulDiv(value, transferTaxRate, RATE_SCALE);
+        uint256 burn = Math.mulDiv(value, transferBurnRate, RATE_SCALE);
         if (tax != 0) super._update(from, feeRecipient, tax);
         if (burn != 0) super._update(from, address(0), burn);
         super._update(from, to, value - tax - burn);
