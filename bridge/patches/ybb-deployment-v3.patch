@@ -1,0 +1,75 @@
+diff --git a/scripts/deployment/createTokenBridge.ts b/scripts/deployment/createTokenBridge.ts
+--- a/scripts/deployment/createTokenBridge.ts
++++ b/scripts/deployment/createTokenBridge.ts
+@@ -2,2 +2,1 @@
+-import { ArbitrumNetwork, registerCustomArbitrumNetwork } from '@arbitrum/sdk'
+-import { RollupAdminLogic__factory } from '@arbitrum/sdk/dist/lib/abi/factories/RollupAdminLogic__factory'
++import { ArbitrumNetwork, registerCustomArbitrumNetwork, getArbitrumNetworkInformationFromRollup } from '@arbitrum/sdk'
+@@ -72,1 +71,2 @@
+-      envVars.rollupOwner
++      envVars.rollupOwner,
++      true
+@@ -108,1 +107,0 @@
+-  const l1NetworkInfo = await l1Provider.getNetwork()
+@@ -110,2 +108,0 @@
+-
+-  const rollup = RollupAdminLogic__factory.connect(rollupAddress, l1Provider)
+@@ -112,0 +110,1 @@
++    ...await getArbitrumNetworkInformationFromRollup(rollupAddress, l1Provider),
+@@ -115,8 +112,0 @@
+-    confirmPeriodBlocks: (await rollup.confirmPeriodBlocks()).toNumber(),
+-    ethBridge: {
+-      bridge: await rollup.bridge(),
+-      inbox: await rollup.inbox(),
+-      outbox: await rollup.outbox(),
+-      rollup: rollup.address,
+-      sequencerInbox: await rollup.sequencerInbox(),
+-    },
+@@ -125,1 +114,0 @@
+-    parentChainId: l1NetworkInfo.chainId,
+@@ -147,1 +136,1 @@
+-main().then(() => console.log('Done.'))
++if (require.main === module) main().then(() => console.log('Done.'))
+diff --git a/scripts/deployment/deployTokenBridgeCreator.ts b/scripts/deployment/deployTokenBridgeCreator.ts
+--- a/scripts/deployment/deployTokenBridgeCreator.ts
++++ b/scripts/deployment/deployTokenBridgeCreator.ts
+@@ -2,2 +2,1 @@
+-import { ArbitrumNetwork, registerCustomArbitrumNetwork } from '@arbitrum/sdk'
+-import { RollupAdminLogic__factory } from '@arbitrum/sdk/dist/lib/abi/factories/RollupAdminLogic__factory'
++import { ArbitrumNetwork, registerCustomArbitrumNetwork, getArbitrumNetworkInformationFromRollup } from '@arbitrum/sdk'
+@@ -37,1 +36,1 @@
+-export const deployTokenBridgeCreator = async () => {
++export const deployTokenBridgeCreator = async (verifyContracts = true) => {
+@@ -82,1 +81,1 @@
+-      true,
++      verifyContracts,
+@@ -96,1 +94,0 @@
+-  const l1NetworkInfo = await l1Provider.getNetwork()
+@@ -98,2 +95,0 @@
+-
+-  const rollup = RollupAdminLogic__factory.connect(rollupAddress, l1Provider)
+@@ -100,0 +97,1 @@
++    ...await getArbitrumNetworkInformationFromRollup(rollupAddress, l1Provider),
+@@ -103,8 +99,0 @@
+-    confirmPeriodBlocks: (await rollup.confirmPeriodBlocks()).toNumber(),
+-    ethBridge: {
+-      bridge: await rollup.bridge(),
+-      inbox: await rollup.inbox(),
+-      outbox: await rollup.outbox(),
+-      rollup: rollup.address,
+-      sequencerInbox: await rollup.sequencerInbox(),
+-    },
+@@ -113,1 +101,0 @@
+-    parentChainId: l1NetworkInfo.chainId,
+@@ -135,1 +123,1 @@
+-main().then(() => console.log('Done.'))
++if (require.main === module) main().then(() => console.log('Done.'))
+diff --git a/scripts/atomicTokenBridgeDeployer.ts b/scripts/atomicTokenBridgeDeployer.ts
+--- a/scripts/atomicTokenBridgeDeployer.ts
++++ b/scripts/atomicTokenBridgeDeployer.ts
+@@ -286,1 +286,1 @@
+-  // if both tickets are not redeemed log it and exit
++  // Fail the deployment if both tickets were not redeemed
+@@ -301,1 +301,1 @@
+-    exit()
++    throw new Error('Token bridge deployment retryables were not redeemed')
