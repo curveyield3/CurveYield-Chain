@@ -1074,7 +1074,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        component: ${{ startsWith(github.event.head_commit.message, 'Phase 1 contract build wrapped-runtime') && fromJSON('["wrapped-runtime"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build fees') && fromJSON('["fee-runtime"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build yield-bridge-runtime') && fromJSON('["yield-bridge-runtime"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build yield-bridge') && fromJSON('["yield-bridge"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build pricer') && fromJSON('["pricer"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build bold') && fromJSON('["bold"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build freezer') && fromJSON('["freezer"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build wCYDx') && fromJSON('["tokens"]') || fromJSON('["tokens","freezer","pricer","bold","yield-bridge"]') }}
+        component: ${{ startsWith(github.event.head_commit.message, 'Phase 1 contract build custom-gas-resources') && fromJSON('["custom-gas-resources"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build wrapped-runtime') && fromJSON('["wrapped-runtime"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build fees') && fromJSON('["fee-runtime"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build yield-bridge-runtime') && fromJSON('["yield-bridge-runtime"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build yield-bridge') && fromJSON('["yield-bridge"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build pricer') && fromJSON('["pricer"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build bold') && fromJSON('["bold"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build freezer') && fromJSON('["freezer"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build wCYDx') && fromJSON('["tokens"]') || fromJSON('["tokens","freezer","pricer","bold","yield-bridge"]') }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -1086,7 +1086,7 @@ jobs:
         with:
           node-version: '20'
       - name: Start upstream authorized custom-gas-token local L3
-        if: (matrix.component == 'yield-bridge-runtime' || matrix.component == 'fee-runtime' || matrix.component == 'wrapped-runtime')
+        if: (matrix.component == 'yield-bridge-runtime' || matrix.component == 'fee-runtime' || matrix.component == 'wrapped-runtime' || matrix.component == 'custom-gas-resources')
         id: ybb-local
         uses: OffchainLabs/arbitrum-litro@69d62d094d7450a4a3597d5ee71ccbfc511c7b88
         with:
@@ -1105,6 +1105,33 @@ jobs:
           mkdir -p evidence
           { git rev-parse HEAD; forge --version; node --version; } > evidence/toolchain.txt
           case "$COMPONENT" in
+            custom-gas-resources)
+              # Same disposable custom-gas runtime as bridge qualification.
+              test "$ARBITRUM_TESTNODE_VARIANT" = l3-custom-18
+              test "$ARBITRUM_TESTNODE_L3_RPC_URL" = http://127.0.0.1:3347
+              container=curveyield-ybb-runtime
+              docker image inspect "$(docker inspect --format '{{.Image}}' "$container")" --format '{{json .RepoDigests}}' | tee evidence/resource-image.txt
+              docker exec "$container" /usr/local/bin/nitro --version | tee evidence/resource-nitro-version.txt
+              pid=$(docker top "$container" -eo pid,args | awk '$2 == "/usr/local/bin/nitro" && /l3-nodeConfig.json/ {print $1}')
+              [[ "$pid" =~ ^[0-9]+$ ]]
+              rpc() { curl -fsS --max-time 10 -H 'Content-Type: application/json' --data "{\"jsonrpc\":\"2.0\",\"method\":\"$1\",\"params\":[],\"id\":1}" "$ARBITRUM_TESTNODE_L3_RPC_URL" | jq -er '.result'; }
+              test "$(rpc eth_chainId)" = 0x51615
+              printf 'variant=%s\nchain=%s\nclockTicksPerSecond=%s\n' "$ARBITRUM_TESTNODE_VARIANT" "$(rpc eth_chainId)" "$(getconf CLK_TCK)" | tee evidence/resource-context.txt
+              for i in $(seq 1 13); do
+                {
+                  date -u +%s
+                  docker stats --no-stream --format '{{json .}}' "$container"
+                  echo "child_pid=$pid"
+                  sudo grep -E '^(Rss|Pss|Swap):' "/proc/$pid/smaps_rollup"
+                  sudo awk '{print "child_cpu_ticks=" $14+$15}' "/proc/$pid/stat"
+                  echo "child_block=$(rpc eth_blockNumber)"
+                } | tee -a evidence/custom-gas-resource-samples.txt
+                if [ "$i" -lt 13 ]; then sleep 10; fi
+              done
+              docker exec "$container" du -sh /opt/arbitrum-testnode/runtime/l3node | tee evidence/custom-gas-child-disk.txt
+              docker inspect --format '{{.State.Running}} {{.State.OOMKilled}}' "$container" | tee evidence/custom-gas-container-state.txt
+              test "$(docker inspect --format '{{.State.Running}} {{.State.OOMKilled}}' "$container")" = "true false"
+              ;;
             tokens)
               git submodule update --init contracts/lib/openzeppelin-contracts contracts/lib/layerzero-v2
               git submodule status contracts/lib/openzeppelin-contracts contracts/lib/layerzero-v2 >> evidence/toolchain.txt
@@ -1291,7 +1318,7 @@ jobs:
               ;;
           esac
       - name: Collect local runtime diagnostics and stop
-        if: always() && (matrix.component == 'yield-bridge-runtime' || matrix.component == 'fee-runtime' || matrix.component == 'wrapped-runtime')
+        if: always() && (matrix.component == 'yield-bridge-runtime' || matrix.component == 'fee-runtime' || matrix.component == 'wrapped-runtime' || matrix.component == 'custom-gas-resources')
         run: |
           mkdir -p evidence
           docker logs --tail 500 curveyield-ybb-runtime > evidence/ybb-nitro.log 2>&1 || true
