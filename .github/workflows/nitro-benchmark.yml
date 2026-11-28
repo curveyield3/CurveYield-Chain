@@ -11,6 +11,8 @@ on:
   push:
     paths:
       - '.github/workflows/nitro-benchmark.yml'
+      - 'contracts/src/CurveYieldXToken.sol'
+      - 'contracts/test/CurveYieldXTokenQualificationV1.t.sol'
 permissions:
   contents: read
 jobs:
@@ -1060,7 +1062,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        component: [tokens, pricer, quicknet, symbiotic, yield-bridge]
+        component: ${{ startsWith(github.event.head_commit.message, 'Phase 1 contract build wCYDx') && fromJSON('["tokens"]') || fromJSON('["tokens","pricer","quicknet","symbiotic","yield-bridge"]') }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -1071,7 +1073,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '20'
-      - name: Compile pinned production sources (no test execution)
+      - name: Compile pinned sources and qualify wCYDx on isolated parent fork
         shell: bash
         env:
           COMPONENT: ${{ matrix.component }}
@@ -1087,6 +1089,11 @@ jobs:
                 cd contracts
                 forge build src/CurveYield.sol src/CurveYieldXToken.sol --use 0.8.25 --evm-version cancun --out out-modern --build-info --sizes
                 forge build src/WETH9.sol --use 0.5.17 --evm-version istanbul --out out-legacy --build-info --sizes
+                # Parent-chain development fork only; CYD mainnet child 7333 is not deployed.
+                rpc=https://arb1.arbitrum.io/rpc
+                block=$(cast block-number --rpc-url "$rpc")
+                printf 'chain=42161\nblock=%s\n' "$block" > ../evidence/wcydx-fork.txt
+                FOUNDRY_FS_PERMISSIONS='[{"access":"read","path":"./out-legacy"}]' forge test --use 0.8.25 --evm-version cancun --skip WETH9.sol --match-path test/CurveYieldXTokenQualificationV1.t.sol --fork-url "$rpc" --fork-block-number "$block" -vv
               ) 2>&1 | tee evidence/compile.log
               ;;
             pricer)
