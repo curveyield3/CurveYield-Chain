@@ -19,10 +19,12 @@ on:
       - 'sequencer/tests/CYDFeePricerQualificationV1.t.sol'
       - 'bridge/patches/ybb-deployment-v1.patch'
       - 'bridge/patches/ybb-deployment-v2.patch'
+      - 'bridge/patches/ybb-deployment-v3.patch'
       - 'bridge/patches/native-fee-runtime-v1.patch'
       - 'bridge/patches/ybb-litro-fixture-v3.patch'
       - 'bridge/patches/ybb-litro-fixture-v4.patch'
       - 'bridge/patches/ybb-litro-fixture-v6.patch'
+      - 'bridge/patches/ybb-litro-fixture-v7.patch'
 permissions:
   contents: read
 jobs:
@@ -1229,7 +1231,7 @@ jobs:
               test "$ARBITRUM_TESTNODE_VARIANT" = l3-custom-18
               export PARENT_WETH_OVERRIDE=$(jq -er '.l2Network.tokenBridge.childWeth | select(type=="string" and startswith("0x"))' "$ARBITRUM_TESTNODE_L1L2_NETWORK_PATH")
               printf 'parentWeth=%s\n' "$PARENT_WETH_OVERRIDE" | tee -a evidence/ybb-runtime.txt
-              fixture=../patches/ybb-litro-fixture-v4.patch
+              fixture=../patches/ybb-litro-fixture-v7.patch
               if [ "$COMPONENT" = wrapped-runtime ]; then
                 git submodule update --init contracts/lib/openzeppelin-contracts contracts/lib/layerzero-v2
                 (
@@ -1245,9 +1247,9 @@ jobs:
               fi
               (
                 cd bridge/upstream
-                git apply --unidiff-zero --check ../patches/ybb-deployment-v2.patch
-                git apply --unidiff-zero ../patches/ybb-deployment-v2.patch
-                git diff -- scripts/deployment > ../../evidence/ybb-deployment.patch
+                git apply --unidiff-zero --check ../patches/ybb-deployment-v3.patch
+                git apply --unidiff-zero ../patches/ybb-deployment-v3.patch
+                git diff -- scripts/deployment scripts/atomicTokenBridgeDeployer.ts > ../../evidence/ybb-deployment.patch
                 git apply --unidiff-zero --check "$fixture"
                 git apply --unidiff-zero "$fixture"
                 # SDK 4.0.5 fixes BoLD assertion event ranges on an Arbitrum parent.
