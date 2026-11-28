@@ -270,7 +270,7 @@ def create_snapshot():
     shell("sudo","chown",f"{os.getuid()}:{os.getgid()}",str(archive))
     inspect_archive(archive)
     manifest={"version":1,"campaign":CAMPAIGN,"run":RUN,"chainId":7733,"parentChainId":421614,"genesis":GENESIS,"genesisRoot":ROOT,"config":snapshot_config(),"block":check["block"],"batch":check["batch"],"bytes":archive.stat().st_size,"sha256":file_digest(archive),"createdEpoch":time.time(),"captureSeconds":time.monotonic()-started}
-    (SNAP/"manifest.json").write_text(json.dumps(manifest,indent=2)+"\\n")
+    (SNAP/"manifest.json").write_text(json.dumps(manifest,indent=2)+"\n")
     put("snapshot-created",manifest)
     start_node(True)
     wait("Incumbent active after consistent snapshot",node_identity)
