@@ -1,33 +1,16 @@
-# v30 — Phase 0.0 bounded Nitro qualification and live testnet handoff
-name: Nitro resource qualification v30
+# v31 — Phase 0.0 bounded Nitro qualification
+name: Nitro resource qualification v31
 on:
   workflow_dispatch:
     inputs:
       profile:
         description: Benchmark profile
         type: choice
-        options: [testnet-handoff-driver, testnet-handoff-node, phase1-contracts, testnet-sequencer, testnet-rpc-paced, testnet-watchtower, testnet-observer, edge, public-rpc, rpc, handover, replay, isolated, constrained, baseline]
+        options: [phase1-contracts, testnet-sequencer, testnet-rpc-paced, testnet-watchtower, testnet-observer, edge, public-rpc, rpc, handover, replay, isolated, constrained, baseline]
         default: testnet-rpc-paced
-      campaign:
-        description: Driver workflow run ID (node role only)
-        type: string
-        default: ''
-      stage:
-        description: Node generation (1 or 2)
-        type: string
-        default: '1'
-      predecessor:
-        description: Predecessor node run ID
-        type: string
-        default: '0'
-      sender:
-        description: Disposable test-only sender address
-        type: string
-        default: ''
   push:
     paths:
       - '.github/workflows/nitro-benchmark.yml'
-      - 'node/testnet-handoff-v2.py'
       - 'contracts/src/CurveYieldXToken.sol'
       - 'contracts/test/CurveYieldXTokenQualificationV1.t.sol'
       - 'sequencer/patches/bold-unstaking-qualification-v5.patch'
@@ -764,15 +747,12 @@ jobs:
           path: evidence/
           retention-days: 14
   testnet-observer:
-    if: (github.event_name == 'push' && !startsWith(github.event.head_commit.message, 'Phase 1 contract build') && !startsWith(github.event.head_commit.message, 'Live testnet handoff')) || inputs.profile == 'testnet-rpc-paced' || inputs.profile == 'testnet-observer' || inputs.profile == 'testnet-watchtower' || inputs.profile == 'testnet-sequencer' || inputs.profile == 'testnet-handoff-node'
+    if: (github.event_name == 'push' && !startsWith(github.event.head_commit.message, 'Phase 1 contract build') && !startsWith(github.event.head_commit.message, 'Live testnet handoff')) || inputs.profile == 'testnet-rpc-paced' || inputs.profile == 'testnet-observer' || inputs.profile == 'testnet-watchtower' || inputs.profile == 'testnet-sequencer'
     concurrency:
-      group: ${{ inputs.profile == 'testnet-handoff-node' && format('curveyield-7733-handoff-{0}-{1}', inputs.campaign, inputs.stage) || 'curveyield-7733-public-qualification' }}
+      group: curveyield-7733-public-qualification
       cancel-in-progress: false
     runs-on: ubuntu-latest
-    timeout-minutes: ${{ inputs.profile == 'testnet-handoff-node' && 360 || 22 }}
-    permissions:
-      contents: read
-      actions: write
+    timeout-minutes: 22
     steps:
       - uses: actions/checkout@v4
       - name: Start bounded local Tenderly request pacer
@@ -846,7 +826,6 @@ jobs:
           sleep 1
           kill -0 "$(cat "$RUNNER_TEMP/pacer.pid")"
       - name: Measure concurrent calls through paced Tenderly transport
-        if: inputs.profile != 'testnet-handoff-node'
         run: |
           set -euo pipefail
           python3 - <<'PY' | tee evidence/pacing-result.json
@@ -868,7 +847,7 @@ jobs:
           PY
 
       - name: Verify provisioned client credential and mTLS
-        if: (github.event_name == 'push' && github.event.head_commit.message == 'Qualify active CurveYield testnet sequencer v28') || inputs.profile == 'testnet-sequencer' || inputs.profile == 'testnet-handoff-node'
+        if: (github.event_name == 'push' && github.event.head_commit.message == 'Qualify active CurveYield testnet sequencer v28') || inputs.profile == 'testnet-sequencer'
         env:
           CLIENT_CERT: ${{ secrets.NITRO_TESTNET_CLIENT_CERT }}
           CLIENT_KEY: ${{ secrets.NITRO_TESTNET_CLIENT_KEY }}
@@ -1020,83 +999,6 @@ jobs:
           done
           rm -f "$RUNNER_TEMP/nitro-client/nitro-client-cert.pem" "$RUNNER_TEMP/nitro-client/nitro-client-key.pem" "$RUNNER_TEMP/nitro-mtls.json"
 
-      - name: Start live handoff node from its own database
-        if: inputs.profile == 'testnet-handoff-node'
-        env: &handoff-env
-          GH_TOKEN: ${{ github.token }}
-          CAMPAIGN: ${{ inputs.campaign }}
-          STAGE: ${{ inputs.stage }}
-          PREDECESSOR: ${{ inputs.predecessor }}
-          SENDER: ${{ inputs.sender }}
-        run: |
-          set -euo pipefail
-          test "$STAGE" = 1 || test "$STAGE" = 2
-          [[ "$CAMPAIGN" =~ ^[0-9]+$ && "$PREDECESSOR" =~ ^[0-9]+$ && "$SENDER" =~ ^0x[0-9a-fA-F]{40}$ ]]
-          python3 -m pip install --quiet eth-account==0.13.7
-          docker build -t cy-testnet-observer node
-          python3 node/testnet-handoff-v2.py init
-      - name: Synchronize replacement against predecessor's published state
-        if: inputs.profile == 'testnet-handoff-node' && inputs.stage == '2'
-        env: *handoff-env
-        run: python3 node/testnet-handoff-v2.py standby
-      - uses: actions/upload-artifact@v4
-        if: inputs.profile == 'testnet-handoff-node' && inputs.stage == '2'
-        with:
-          name: handoff-${{ inputs.campaign }}-synced-2
-          path: evidence/synced.json
-          if-no-files-found: error
-          retention-days: 1
-      - name: Promote replacement only after incumbent has exited
-        if: inputs.profile == 'testnet-handoff-node' && inputs.stage == '2'
-        env: *handoff-env
-        run: python3 node/testnet-handoff-v2.py promote
-      - uses: actions/upload-artifact@v4
-        if: inputs.profile == 'testnet-handoff-node' && inputs.stage == '2'
-        with:
-          name: handoff-${{ inputs.campaign }}-promotion-2
-          path: evidence/promotion.json
-          if-no-files-found: error
-          retention-days: 1
-      - name: Record active live node readiness
-        if: inputs.profile == 'testnet-handoff-node'
-        env: *handoff-env
-        run: python3 node/testnet-handoff-v2.py ready
-      - uses: actions/upload-artifact@v4
-        if: inputs.profile == 'testnet-handoff-node'
-        with:
-          name: handoff-${{ inputs.campaign }}-ready-${{ inputs.stage }}
-          path: evidence/ready.json
-          if-no-files-found: error
-          retention-days: 1
-      - name: Process driver test transaction and dispatch successor at five minutes
-        if: inputs.profile == 'testnet-handoff-node'
-        env: *handoff-env
-        run: python3 node/testnet-handoff-v2.py process
-      - uses: actions/upload-artifact@v4
-        if: inputs.profile == 'testnet-handoff-node'
-        with:
-          name: handoff-${{ inputs.campaign }}-checkpoint-${{ inputs.stage }}
-          path: evidence/checkpoint.json
-          if-no-files-found: error
-          retention-days: 1
-      - name: Release incumbent only after replacement synchronizes
-        if: inputs.profile == 'testnet-handoff-node' && inputs.stage == '1'
-        env: *handoff-env
-        run: python3 node/testnet-handoff-v2.py release
-      - uses: actions/upload-artifact@v4
-        if: inputs.profile == 'testnet-handoff-node' && inputs.stage == '1'
-        with:
-          name: handoff-${{ inputs.campaign }}-released-1
-          path: evidence/released.json
-          if-no-files-found: error
-          retention-days: 1
-      - name: Stop live handoff node and remove credential files
-        if: always() && inputs.profile == 'testnet-handoff-node'
-        run: |
-          mkdir -p evidence
-          docker logs --tail 300 cy-live-handoff 2>&1 | sed -E 's/0x[0-9a-fA-F]{160,}/[long-hex-redacted]/g' > evidence/live-handoff.log || true
-          docker rm -f cy-live-handoff >/dev/null 2>&1 || true
-          rm -f "$RUNNER_TEMP/nitro-client/nitro-client-cert.pem" "$RUNNER_TEMP/nitro-client/nitro-client-key.pem" "$RUNNER_TEMP/nitro-mtls.json"
       - name: Boot official Nitro observer or Watchtower from empty local state
         if: (github.event_name == 'push' && github.event.head_commit.message != 'Qualify active CurveYield testnet sequencer v28') || inputs.profile == 'testnet-observer' || inputs.profile == 'testnet-watchtower'
         env:
@@ -1165,67 +1067,6 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: nitro-v28-testnet-qualification
-          path: evidence/
-          retention-days: 14
-  testnet-handoff-driver:
-    if: (github.event_name == 'workflow_dispatch' && inputs.profile == 'testnet-handoff-driver') || (github.event_name == 'push' && github.event.head_commit.message == 'Live testnet handoff start v1')
-    runs-on: ubuntu-latest
-    timeout-minutes: 360
-    concurrency:
-      group: curveyield-7733-handoff-driver
-      cancel-in-progress: false
-    permissions:
-      contents: read
-      actions: write
-    env:
-      GH_TOKEN: ${{ github.token }}
-    steps:
-      - uses: actions/checkout@v4
-      - name: Load owner-retained test-only driver wallet and verify signing
-        env:
-          NITRO_TESTNET_DRIVER_KEY: ${{ secrets.NITRO_TESTNET_DRIVER_KEY }}
-        run: |
-          python3 -m pip install --quiet eth-account==0.13.7
-          python3 node/testnet-handoff-v2.py wallet
-      - uses: actions/upload-artifact@v4
-        with:
-          name: handoff-${{ github.run_id }}-wallet
-          path: evidence/wallet-address.json
-          if-no-files-found: error
-          retention-days: 1
-      - name: Wait for test ETH funding, deposit to live testnet and dispatch node A
-        run: python3 node/testnet-handoff-v2.py fund
-      - uses: actions/upload-artifact@v4
-        with:
-          name: handoff-${{ github.run_id }}-deposit
-          path: evidence/deposit.json
-          if-no-files-found: error
-          retention-days: 1
-      - name: Wait for first live node then sign transaction A
-        run: python3 node/testnet-handoff-v2.py tx1
-      - uses: actions/upload-artifact@v4
-        with:
-          name: handoff-${{ github.run_id }}-tx-1
-          path: evidence/tx-1.json
-          if-no-files-found: error
-          retention-days: 1
-      - name: Wait for second live node then sign transaction B
-        run: python3 node/testnet-handoff-v2.py tx2
-      - uses: actions/upload-artifact@v4
-        with:
-          name: handoff-${{ github.run_id }}-tx-2
-          path: evidence/tx-2.json
-          if-no-files-found: error
-          retention-days: 1
-      - name: Verify both live transactions and independent handoff evidence
-        run: python3 node/testnet-handoff-v2.py verify
-      - name: Remove runner-local copy of driver key
-        if: always()
-        run: rm -f "$RUNNER_TEMP/handoff-wallet"
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: handoff-${{ github.run_id }}-driver-evidence
           path: evidence/
           retention-days: 14
   phase1-contracts:

@@ -1,0 +1,279 @@
+# v1 — finite live testnet handoff with the existing CurveYield signer
+name: CurveYield live testnet handoff v1
+on:
+  workflow_dispatch:
+    inputs:
+      profile:
+        description: Benchmark profile
+        type: choice
+        options: [testnet-handoff-driver, testnet-handoff-node]
+        default: testnet-handoff-driver
+      campaign:
+        description: Driver workflow run ID (node role only)
+        type: string
+        default: ''
+      stage:
+        description: Node generation (1 or 2)
+        type: string
+        default: '1'
+      predecessor:
+        description: Predecessor node run ID
+        type: string
+        default: '0'
+      sender:
+        description: Configured testnet sender address
+        type: string
+        default: ''
+  push:
+    paths:
+      - '.github/workflows/nitro-testnet-handoff.yml'
+      - 'node/testnet-handoff-v3.py'
+permissions:
+  contents: read
+jobs:
+  testnet-handoff-node:
+    if: github.event_name == 'workflow_dispatch' && inputs.profile == 'testnet-handoff-node'
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    concurrency:
+      group: curveyield-7733-handoff-${{ inputs.campaign }}-${{ inputs.stage }}
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      actions: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      CAMPAIGN: ${{ inputs.campaign }}
+      STAGE: ${{ inputs.stage }}
+      PREDECESSOR: ${{ inputs.predecessor }}
+      SENDER: ${{ inputs.sender }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Start bounded local Tenderly request pacer
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          cat > "$RUNNER_TEMP/parent-pacer.py" <<'PY'
+          import json,time,urllib.request,urllib.error,email.utils,datetime
+          from http.server import HTTPServer,BaseHTTPRequestHandler
+          URL="https://arbitrum-sepolia.gateway.tenderly.co"
+          next_start=0.0
+          def call(msg):
+              global next_start
+              for attempt in range(3):
+                  time.sleep(max(0,next_start-time.monotonic()))
+                  start=time.monotonic()
+                  next_start=start+1.0
+                  status=200
+                  retry_after=0
+                  try:
+                      q=urllib.request.Request(URL,data=json.dumps(msg).encode(),headers={"Content-Type":"application/json"})
+                      with urllib.request.urlopen(q,timeout=15) as r: reply=json.load(r)
+                  except urllib.error.HTTPError as e:
+                      status=e.code
+                      try: reply=json.loads(e.read())
+                      except Exception: reply={"error":{"code":-32000,"message":"Upstream HTTP "+str(status)}}
+                      h=e.headers.get("Retry-After","")
+                      try: retry_after=max(0,float(h))
+                      except ValueError:
+                          try: retry_after=max(0,email.utils.parsedate_to_datetime(h).timestamp()-time.time())
+                          except Exception: pass
+                  except Exception as e:
+                      status=502
+                      reply={"error":{"code":-32000,"message":type(e).__name__}}
+                  if not isinstance(reply,dict): reply={"error":{"code":-32000,"message":"Unexpected upstream response"}}
+                  limited=status==429 or reply.get("error",{}).get("code")==-32005
+                  print(json.dumps({"start":start,"method":msg.get("method"),"attempt":attempt+1,"http":status,"limited":limited}),flush=True)
+                  if limited:
+                      next_start=max(next_start,time.monotonic()+max(retry_after,2**(attempt+1)))
+                      if attempt<2 and retry_after<=20: continue
+                  reply["jsonrpc"]="2.0"
+                  reply["id"]=msg.get("id")
+                  return reply
+          class Handler(BaseHTTPRequestHandler):
+              def do_POST(self):
+                  try:
+                      length=int(self.headers.get("Content-Length","0"))
+                      if not 0<length<=1048576: raise ValueError("invalid length")
+                      req=json.loads(self.rfile.read(length))
+                      if isinstance(req,list):
+                          if not req or len(req)>100: raise ValueError("invalid batch")
+                          out=[call(m) for m in req]
+                      elif isinstance(req,dict): out=call(req)
+                      else: raise ValueError("invalid JSON-RPC")
+                      data=json.dumps(out).encode()
+                      self.send_response(200)
+                      self.send_header("Content-Type","application/json")
+                      self.send_header("Content-Length",str(len(data)))
+                      self.end_headers()
+                      self.wfile.write(data)
+                  except (ValueError,TypeError):
+                      self.send_error(400)
+                  except (BrokenPipeError,ConnectionResetError): pass
+              def log_message(self,*args): pass
+          class Server(HTTPServer):
+              request_queue_size=64
+          Server(("127.0.0.1",4008),Handler).serve_forever()
+          PY
+          nohup python3 -u "$RUNNER_TEMP/parent-pacer.py" > evidence/pacer.jsonl 2>&1 < /dev/null &
+          echo "$!" > "$RUNNER_TEMP/pacer.pid"
+          sleep 1
+          kill -0 "$(cat "$RUNNER_TEMP/pacer.pid")"
+      - name: Verify provisioned client credential and mTLS
+        env:
+          CLIENT_CERT: ${{ secrets.NITRO_TESTNET_CLIENT_CERT }}
+          CLIENT_KEY: ${{ secrets.NITRO_TESTNET_CLIENT_KEY }}
+        run: |
+          set -euo pipefail
+          umask 077
+          mkdir -p evidence
+          cert_dir="$RUNNER_TEMP/nitro-client"
+          install -d -m 700 "$cert_dir"
+          test -n "$CLIENT_CERT" && test -n "$CLIENT_KEY"
+          printf '%s\n' "$CLIENT_CERT" > "$cert_dir/nitro-client-cert.pem"
+          printf '%s\n' "$CLIENT_KEY" > "$cert_dir/nitro-client-key.pem"
+          unset CLIENT_CERT CLIENT_KEY
+          openssl x509 -in "$cert_dir/nitro-client-cert.pem" -noout -checkend 3600
+          cert_pub=$(openssl x509 -in "$cert_dir/nitro-client-cert.pem" -pubkey -noout | openssl dgst -sha256)
+          key_pub=$(openssl pkey -in "$cert_dir/nitro-client-key.pem" -pubout | openssl dgst -sha256)
+          test "$cert_pub" = "$key_pub"
+          # Read-only unsupported method proves application-level certificate authentication.
+          code=$(curl --silent --show-error --proto '=https' --tlsv1.2 --max-time 25 --cert "$cert_dir/nitro-client-cert.pem" --key "$cert_dir/nitro-client-key.pem" --header 'Content-Type: application/json' --data '{"jsonrpc":"2.0","id":28,"method":"eth_chainId","params":[]}' --output "$RUNNER_TEMP/nitro-mtls.json" --write-out '%{http_code}' 'https://nitro-signer.curveyield.org/api/v1/nitro/testnet-signer')
+          printf 'Authenticated endpoint HTTP %s\n' "$code"
+          test "$code" = 200
+          jq -e '.jsonrpc == "2.0" and .id == 28 and .error.code == -32601 and (has("result") | not)' "$RUNNER_TEMP/nitro-mtls.json" >/dev/null
+          printf '{"mtls":true,"serverVerification":true,"clientKeyMatches":true,"signedTransactionRequested":false}\n' > evidence/mtls.json
+          # Runner directory is private; bind only these two files read-only for the container UID.
+          chmod 0444 "$cert_dir/nitro-client-cert.pem" "$cert_dir/nitro-client-key.pem"
+      - name: Start live handoff node from its own database
+        run: |
+          set -euo pipefail
+          test "$STAGE" = 1 || test "$STAGE" = 2
+          [[ "$CAMPAIGN" =~ ^[0-9]+$ && "$PREDECESSOR" =~ ^[0-9]+$ && "$SENDER" =~ ^0x[0-9a-fA-F]{40}$ ]]
+          python3 -m pip install --quiet eth-account==0.13.7
+          docker build -t cy-testnet-observer node
+          python3 node/testnet-handoff-v3.py init
+      - name: Synchronize replacement against predecessor's published state
+        if: inputs.stage == '2'
+        run: python3 node/testnet-handoff-v3.py standby
+      - uses: actions/upload-artifact@v4
+        if: inputs.stage == '2'
+        with:
+          name: handoff-${{ inputs.campaign }}-synced-2
+          path: evidence/synced.json
+          if-no-files-found: error
+          retention-days: 1
+      - name: Promote replacement only after incumbent has exited
+        if: inputs.stage == '2'
+        run: python3 node/testnet-handoff-v3.py promote
+      - uses: actions/upload-artifact@v4
+        if: inputs.stage == '2'
+        with:
+          name: handoff-${{ inputs.campaign }}-promotion-2
+          path: evidence/promotion.json
+          if-no-files-found: error
+          retention-days: 1
+      - name: Record active live node readiness
+        run: python3 node/testnet-handoff-v3.py ready
+      - uses: actions/upload-artifact@v4
+        with:
+          name: handoff-${{ inputs.campaign }}-ready-${{ inputs.stage }}
+          path: evidence/ready.json
+          if-no-files-found: error
+          retention-days: 1
+      - name: Process driver test transaction and dispatch successor at five minutes
+        run: python3 node/testnet-handoff-v3.py process
+      - uses: actions/upload-artifact@v4
+        with:
+          name: handoff-${{ inputs.campaign }}-checkpoint-${{ inputs.stage }}
+          path: evidence/checkpoint.json
+          if-no-files-found: error
+          retention-days: 1
+      - name: Release incumbent only after replacement synchronizes
+        if: inputs.stage == '1'
+        run: python3 node/testnet-handoff-v3.py release
+      - uses: actions/upload-artifact@v4
+        if: inputs.stage == '1'
+        with:
+          name: handoff-${{ inputs.campaign }}-released-1
+          path: evidence/released.json
+          if-no-files-found: error
+          retention-days: 1
+      - name: Stop live handoff node and remove credential files
+        if: always()
+        run: |
+          mkdir -p evidence
+          docker logs --tail 300 cy-live-handoff 2>&1 | sed -E 's/0x[0-9a-fA-F]{160,}/[long-hex-redacted]/g' > evidence/live-handoff.log || true
+          docker rm -f cy-live-handoff >/dev/null 2>&1 || true
+          rm -f "$RUNNER_TEMP/nitro-client/nitro-client-cert.pem" "$RUNNER_TEMP/nitro-client/nitro-client-key.pem" "$RUNNER_TEMP/nitro-mtls.json"
+          if [ -f "$RUNNER_TEMP/pacer.pid" ]; then kill "$(cat "$RUNNER_TEMP/pacer.pid")" || true; fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: handoff-${{ inputs.campaign }}-node-${{ inputs.stage }}-evidence
+          path: evidence/
+          retention-days: 14
+  testnet-handoff-driver:
+    if: (github.event_name == 'workflow_dispatch' && inputs.profile == 'testnet-handoff-driver') || (github.event_name == 'push' && github.event.head_commit.message == 'Live testnet handoff signer replacement v3')
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    concurrency:
+      group: curveyield-7733-handoff-driver
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      actions: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Load configured CurveYield signer and verify testnet signing
+        env:
+          CURVEYIELD_CHAIN_SIGNER: ${{ secrets.CURVEYIELD_CHAIN_SIGNER }}
+        run: |
+          python3 -m pip install --quiet eth-account==0.13.7
+          python3 node/testnet-handoff-v3.py wallet
+      - uses: actions/upload-artifact@v4
+        with:
+          name: handoff-${{ github.run_id }}-wallet
+          path: evidence/wallet-address.json
+          if-no-files-found: error
+          retention-days: 1
+      - name: Check configured signer test ETH, deposit to live testnet and dispatch node A
+        env:
+          CURVEYIELD_CHAIN_SIGNER: ${{ secrets.CURVEYIELD_CHAIN_SIGNER }}
+        run: python3 node/testnet-handoff-v3.py fund
+      - uses: actions/upload-artifact@v4
+        with:
+          name: handoff-${{ github.run_id }}-deposit
+          path: evidence/deposit.json
+          if-no-files-found: error
+          retention-days: 1
+      - name: Wait for first live node then sign transaction A
+        env:
+          CURVEYIELD_CHAIN_SIGNER: ${{ secrets.CURVEYIELD_CHAIN_SIGNER }}
+        run: python3 node/testnet-handoff-v3.py tx1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: handoff-${{ github.run_id }}-tx-1
+          path: evidence/tx-1.json
+          if-no-files-found: error
+          retention-days: 1
+      - name: Wait for second live node then sign transaction B
+        env:
+          CURVEYIELD_CHAIN_SIGNER: ${{ secrets.CURVEYIELD_CHAIN_SIGNER }}
+        run: python3 node/testnet-handoff-v3.py tx2
+      - uses: actions/upload-artifact@v4
+        with:
+          name: handoff-${{ github.run_id }}-tx-2
+          path: evidence/tx-2.json
+          if-no-files-found: error
+          retention-days: 1
+      - name: Verify both live transactions and independent handoff evidence
+        run: python3 node/testnet-handoff-v3.py verify
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: handoff-${{ github.run_id }}-driver-evidence
+          path: evidence/
+          retention-days: 14

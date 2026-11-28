@@ -20,7 +20,6 @@ GENESIS = "0x536a8c2d185c200629f6e1fa367daae8cc75992536c7d2bbe148e602d37c547c"
 ROOT = "0x6cc4e553accc4903d45f8e5b6b724481229dcf54e16c538c9b44787dc0332138"
 POSTER = "0xbf1fab164d8ae70e7f62580bb7dccd6dd25aa968"
 NODE = "cy-live-handoff"
-KEY = T/"handoff-wallet"
 DB = T/"handoff-db"
 FIELDS = ("hash","stateRoot","receiptsRoot","transactionsRoot")
 DEPOSIT = 100_000_000_000_000
@@ -66,11 +65,14 @@ def wait(label, check, tick=lambda:None, pause=5):
         if int(time.monotonic()-start)%60<5: print(label+": pending",flush=True)
         time.sleep(pause)
 def dispatch(stage, predecessor, sender):
-    shell("gh","workflow","run","nitro-benchmark.yml","--repo",REPO,"--ref",os.environ["GITHUB_REF_NAME"],"-f","profile=testnet-handoff-node","-f","campaign="+CAMPAIGN,"-f","stage="+str(stage),"-f","predecessor="+str(predecessor),"-f","sender="+sender)
+    shell("gh","workflow","run","nitro-testnet-handoff.yml","--repo",REPO,"--ref",os.environ["GITHUB_REF_NAME"],"-f","profile=testnet-handoff-node","-f","campaign="+CAMPAIGN,"-f","stage="+str(stage),"-f","predecessor="+str(predecessor),"-f","sender="+sender)
 def chaincheck(url, expected):
     assert num(url,"eth_chainId")==expected, "Incorrect chain identity"
 def wallet():
-    return Account.from_key(KEY.read_text().strip())
+    supplied=os.environ.get("CURVEYIELD_CHAIN_SIGNER","").strip()
+    if not supplied: raise SystemExit("Missing Actions secret CURVEYIELD_CHAIN_SIGNER")
+    try: return Account.from_key(supplied)
+    except (ValueError, TypeError): raise SystemExit("CURVEYIELD_CHAIN_SIGNER is not a valid EVM private key") from None
 def sign_and_send(url, account, tx):
     chaincheck(url,tx["chainId"])
     tx=dict(tx)
@@ -84,20 +86,17 @@ def sign_and_send(url, account, tx):
         if not rpc(url,"eth_getTransactionByHash",[txhash]): raise
     return txhash
 def wallet_init():
-    supplied=os.environ.get("NITRO_TESTNET_DRIVER_KEY","").strip()
-    if not supplied: raise SystemExit("Configure an owner-retained, dedicated testnet-only driver wallet in NITRO_TESTNET_DRIVER_KEY before funding. Do not use production credentials.")
-    acct=Account.from_key(supplied)
+    acct=wallet()
     # Verify transaction serialization locally before announcing an address for funding.
     acct.sign_transaction({"chainId":421614,"nonce":0,"to":to_checksum_address(INBOX),"value":DEPOSIT,"data":"0x"+selector("depositEth()"),"gas":100000,"gasPrice":1})
-    fd=os.open(KEY,os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o600)
-    with os.fdopen(fd,"w") as f: f.write(acct.key.hex())
-    put("wallet-address",{"campaign":CAMPAIGN,"address":acct.address,"parentChainId":421614,"requestedFundingWei":str(FUND),"depositWei":str(DEPOSIT)})
+    put("wallet-address",{"campaign":CAMPAIGN,"address":acct.address,"parentChainId":421614,"requiredParentBalanceWei":str(FUND),"depositWei":str(DEPOSIT)})
 def fund():
     acct=wallet(); chaincheck(PARENT,421614)
     def balance():
         b=num(PARENT,"eth_getBalance",[acct.address,"latest"])
         return b if b>=FUND else None
-    b=wait("Waiting for test-only wallet funding on Arbitrum Sepolia",balance,pause=15)
+    b=balance()
+    if b is None: raise SystemExit("Configured signer lacks the required 0.0003 Arbitrum Sepolia test ETH; no transaction submitted")
     gp=num(PARENT,"eth_gasPrice")*2
     data="0x"+selector("depositEth()")
     gas=num(PARENT,"eth_estimateGas",[{"from":acct.address,"to":INBOX,"value":hex(DEPOSIT),"data":data}])*2
