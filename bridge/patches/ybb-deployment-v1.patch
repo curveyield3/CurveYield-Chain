@@ -1,0 +1,13 @@
+diff --git a/scripts/deployment/createTokenBridge.ts b/scripts/deployment/createTokenBridge.ts
+--- a/scripts/deployment/createTokenBridge.ts
++++ b/scripts/deployment/createTokenBridge.ts
+@@ -68,7 +68,8 @@
+       l1Deployer,
+       l2Provider,
+       l1TokenBridgeCreator,
+       envVars.rollupAddress,
+-      envVars.rollupOwner
++      envVars.rollupOwner,
++      true
+     )
+ 
