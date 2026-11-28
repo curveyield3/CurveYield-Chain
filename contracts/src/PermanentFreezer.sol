@@ -216,3 +216,28 @@ contract MegaFreezer is FreezerCustody, OAppReceiver {
         }
     }
 }
+
+
+// Native CYD fee transit account, not a freezer or a reporting source.
+// It may only send native CYD through Nitro's canonical outbox to the parent freezer.
+interface IArbSysWithdrawal {
+    function withdrawEth(address destination) external payable returns (uint256);
+}
+
+contract NativeFeeFreezerSettlement {
+    address public immutable parentFreezer;
+    error NothingToSettle();
+
+    constructor(address parentFreezer_) {
+        if (parentFreezer_ == address(0)) revert FreezerCustody.InvalidAsset();
+        parentFreezer = parentFreezer_;
+    }
+
+    receive() external payable {}
+
+    function settle() external returns (uint256 messageId) {
+        uint256 amount = address(this).balance;
+        if (amount == 0) revert NothingToSettle();
+        return IArbSysWithdrawal(address(100)).withdrawEth{value: amount}(parentFreezer);
+    }
+}

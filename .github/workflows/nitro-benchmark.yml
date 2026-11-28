@@ -14,6 +14,8 @@ on:
       - 'contracts/src/CurveYieldXToken.sol'
       - 'contracts/test/CurveYieldXTokenQualificationV1.t.sol'
       - 'sequencer/patches/bold-unstaking-qualification-v5.patch'
+      - 'contracts/src/PermanentFreezer.sol'
+      - 'contracts/test/PermanentFreezerQualificationV1.t.sol'
       - 'sequencer/patches/nitro-election-v1.patch'
 permissions:
   contents: read
@@ -1118,7 +1120,9 @@ jobs:
                 cd contracts
                 forge build src/PermanentFreezer.sol --use 0.8.25 --evm-version cancun --out out-modern --build-info --sizes
                 rpc=https://arb1.arbitrum.io/rpc
-                block=528220085
+                block=$(cast block-number --rpc-url "$rpc")
+                [[ "$block" =~ ^[0-9]+$ ]] || { echo "Invalid parent block number"; exit 1; }
+                cast block "$block" --rpc-url "$rpc" --json > ../evidence/freezer-fork-block.json
                 printf 'chain=42161\nblock=%s\n' "$block" > ../evidence/freezer-fork.txt
                 forge test --use 0.8.25 --evm-version cancun --skip WETH9.sol --match-path test/PermanentFreezerQualificationV1.t.sol --fork-url "$rpc" --fork-block-number "$block" -vv
               ) 2>&1 | tee evidence/compile.log

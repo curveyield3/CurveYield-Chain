@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.25;
-import {FreezerCustody, PermanentFreezer, MegaFreezer} from "../src/PermanentFreezer.sol";
+import {FreezerCustody, PermanentFreezer, MegaFreezer, NativeFeeFreezerSettlement} from "../src/PermanentFreezer.sol";
 import {CurveYield} from "../src/CurveYield.sol";
 import {CurveYieldXToken} from "../src/CurveYieldXToken.sol";
 import {IERC4626} from "@openzeppelin/contracts/interfaces/IERC4626.sol";
@@ -10,6 +10,7 @@ interface VmFreezer {
     function prank(address) external;
     function deal(address,uint256) external;
     function expectRevert() external;
+    function etch(address,bytes calldata) external;
 }
 
 contract ScalarOracleFixture {
@@ -19,6 +20,21 @@ contract ScalarOracleFixture {
     function negative() external pure returns(int256) { return -1; }
     function malformed() external pure returns(uint256,uint256) { return (1,2); }
     function fail() external pure returns(uint256) { revert(); }
+}
+
+// Isolated ABI/value fixture only; actual child outbox finalization requires native Nitro.
+contract ArbSysWithdrawalFixture {
+    address public destination;
+    uint256 public amount;
+    uint256 public count;
+    bool public reject;
+    function setReject(bool value) external { reject = value; }
+    function withdrawEth(address to) external payable returns (uint256) {
+        require(!reject);
+        destination = to;
+        amount = msg.value;
+        return count++;
+    }
 }
 
 contract PermanentFreezerQualificationV1 {
@@ -142,5 +158,32 @@ contract PermanentFreezerQualificationV1 {
         (direct,shares,backing)=remote.localBalances();
         require(direct==30 ether && shares==10 ether && backing==10 ether);
         (uint64 version,)=remote.oAppVersion(); require(version==1);
+    }
+    function testNativeFeeSettlement() public {
+        vm.expectRevert();
+        new NativeFeeFreezerSettlement(address(0));
+        NativeFeeFreezerSettlement transit = new NativeFeeFreezerSettlement(address(home));
+        vm.etch(address(100),type(ArbSysWithdrawalFixture).runtimeCode);
+        ArbSysWithdrawalFixture arb = ArbSysWithdrawalFixture(address(100));
+        require(transit.parentFreezer()==address(home));
+        vm.deal(address(this),3 ether);
+        (bool ok,) = address(transit).call{value:1 ether}("");
+        require(ok);
+        vm.deal(address(transit),3 ether); // Model native execution fee balance credits.
+        arb.setReject(true);
+        vm.expectRevert();
+        transit.settle();
+        require(address(transit).balance==3 ether && arb.count()==0);
+        arb.setReject(false);
+        vm.prank(HOLDER);
+        require(transit.settle()==0);
+        require(address(transit).balance==0 && arb.destination()==address(home) && arb.amount()==3 ether);
+        require(cyd.balanceOf(address(home))==0); // Pending withdrawal is not frozen parent supply.
+        vm.expectRevert();
+        transit.settle();
+        vm.deal(address(transit),0.01 ether);
+        vm.prank(address(0xB0B));
+        require(transit.settle()==1 && arb.amount()==0.01 ether && arb.destination()==address(home));
+        require(address(transit).balance==0);
     }
 }
