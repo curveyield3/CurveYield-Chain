@@ -7,7 +7,7 @@ EVM-compatible optimistic L3 development using upstream Arbitrum Nitro / Orbit. 
 The complete project plan, architecture, research, benchmark measurements, recovery evidence and pending milestones are maintained in [docs/](docs/README.md).
 
 - [Master plan and architecture](docs/master-plan-v22.md)
-- [Mainnet deployment roadmap v10](docs/mainnet-deployment-roadmap-v10.md)
+- [Mainnet deployment roadmap v11](docs/mainnet-deployment-roadmap-v11.md)
 - [Phase 1 contract assembly v3](docs/phase1-contract-assembly-v3.md) — successful builds; fee attribution and qualification outstanding
 - [Infrastructure research and cost estimates](docs/research-v1.md)
 - [Verified benchmark history, v1–v6](docs/benchmarks-v1.md)
@@ -19,8 +19,8 @@ The complete project plan, architecture, research, benchmark measurements, recov
 - [Active testnet chain info v2](node/chain-info-v2.json)
 - [Active observer configuration v2](node/observer-v2.json)
 - [Single-sequencer qualification overlay v2](node/sequencer-v2.json)
-- [Yield Bridge design v33](docs/yield-bridge-v33.md)
-- [Yield Bridge configuration v33](bridge/config-v33.json)
+- [Yield Bridge design v34](docs/yield-bridge-v34.md)
+- [Yield Bridge configuration v34](bridge/config-v34.json)
 - [Candidate RPC configuration](docs/parent-rpc-v2.yaml)
 
 ## Current milestone
@@ -67,4 +67,4 @@ Confirmed minimum sequencer bond: 50,000 CYD on Arbitrum One; enforcement and co
 
 Sequencer launch policy finalized in v24, fee allocation amended in v25: Drand Quicknet, 14-day Symbiotic collateral epoch, 10% proven equivocation penalty, 35/35/10/20 execution fee split (treasury/freezer/operations/sequencers); runtime and parent canonical enforcement integration pending.
 
-Permanent freezer v33: one existing wCYDx feeRecipient configured to the local freezer for all transferred taxes; 0.125% transfer tax and burn caps, 3.5% total withdrawal fee cap with equal actual burn/transfer split, withdrawal whitelist based on current share-holding wallet at execution; home MegaFreezer and LayerZero reporting; 0.5% of all returned CYD staking collateral goes to the home MegaFreezer; implementation pending.
+Permanent freezer v34: one existing wCYDx feeRecipient configured to the local freezer for all transferred taxes; 0.125% transfer tax and burn caps, 3.5% total withdrawal fee cap with equal actual burn/transfer split, withdrawal whitelist based on current share-holding wallet at execution; home MegaFreezer and LayerZero reporting; 0.5% of all returned CYD staking collateral goes to the home MegaFreezer; vault and net LayerZero bridge revenue buy-and-freeze; implementation pending.
