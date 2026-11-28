@@ -1,0 +1,249 @@
+{
+  "version": 16,
+  "status": "design-baseline-not-deployment-ready",
+  "upstream": {
+    "repository": "https://github.com/OffchainLabs/token-bridge-contracts.git",
+    "commit": "353bdb157f5b0e0300397406b140866782dfb183",
+    "license": "Apache-2.0",
+    "checkoutPath": "bridge/upstream",
+    "sourceModified": false
+  },
+  "testnet": {
+    "parentChainId": 421614,
+    "childChainId": 7733,
+    "rollup": "0x5ae53523bf38044375de1be2d97bbcbe1fc79790",
+    "inbox": "0x26066d29596c33aed28cf175f735b7d4df2a5afb",
+    "upgradeExecutor": "0x9831e890685ff35f71c10c1a6a4a28d3da057612",
+    "nativeGasToken": "ETH",
+    "existingCreatorCandidate": "0x56C486D3786fA26cc61473C499A36Eb9CC1FbD8E",
+    "existingCreatorYbbSupport": "unverified: ybbL1Templates() reverted",
+    "verifiedYbbCreator": null,
+    "gasTokenMode": "existing ETH baseline; custom-token test deployment not selected"
+  },
+  "mainnet": {
+    "parentChainId": 42161,
+    "childChainId": 7333,
+    "rollup": null,
+    "inbox": null,
+    "upgradeExecutor": null,
+    "nativeGasToken": null,
+    "gasTokenMode": "custom ERC20 CurveYield (CYD); not deployed",
+    "feeTokenPricer": null
+  },
+  "bridge": {
+    "mode": "yield-bearing",
+    "creatorMethod": "createYbbTokenBridge(address,address,uint256,uint256)",
+    "ethNativeStandardGateway": "L1YbbERC20Gateway",
+    "ethNativeCustomGateway": "L1YbbCustomGateway",
+    "nativeEthAndCanonicalWeth": "Existing ETH-gas testnet uses v2 WETH routing candidate. Planned custom-token mainnet uses native fee token bridge; WETH uses normal yield-bearing ERC20 gateway.",
+    "defaultTargetAllocationWad": "0",
+    "beneficiary": null,
+    "keeper": null,
+    "performanceFeePercentOfSurplus": 100,
+    "subVaultPerAsset": 1,
+    "assetCandidates": [
+      "USDC",
+      "USDT",
+      "WBTC",
+      "WETH"
+    ],
+    "strategies": [],
+    "productionAssetsNotActivated": true,
+    "tokenNaming": {
+      "namePrefix": "CurveYield ",
+      "symbolPrefix": "cy",
+      "status": "candidate; confirm before first token mint"
+    },
+    "liquidityReserve": "100% idle initially; configure after strategy qualification",
+    "lossPolicy": "pro-rata share redemption below par; no promise of principal protection",
+    "withdrawal": "canonical child burn; finalize parent message to receive master-vault shares; redeem separately with minAssets",
+    "weth": {
+      "required": true,
+      "parentAsset": "canonical parent WETH (address to verify on each parent)",
+      "childRepresentation": "separate non-rebasing ERC20 claim on WETH MasterVault shares",
+      "preferredGateway": "ETH baseline: L1YbbERC20Gateway / L2ERC20Gateway with route registration. Custom-token mainnet: L1OrbitYbbERC20Gateway / L2ERC20Gateway.",
+      "alternativeGateway": "existing L1YbbCustomGateway / L2CustomGateway only if standard route proves incompatible",
+      "childSymbol": "cyWETH (proposed)",
+      "nativeWrapUnwrap": false,
+      "configureBeforeFirstBridgeDeposit": true,
+      "verifyBothRouterMappings": true,
+      "legacyWethGateway": "ETH baseline only: ordinary WETH route must not be used for yield-bearing deposits. ERC20-gas creator omits special WETH gateway.",
+      "strategy": null,
+      "allocationWad": "0",
+      "yieldRecipient": "CurveYield treasury, address not configured",
+      "status": "required; routing design source-reviewed, not compiled or tested"
+    },
+    "customGasStandardGateway": "L1OrbitYbbERC20Gateway",
+    "customGasCustomGateway": "L1OrbitYbbCustomGateway"
+  },
+  "gasToken": {
+    "requiredForPlannedMainnet": true,
+    "parentTokenAddress": null,
+    "name": "CurveYield",
+    "symbol": "CYD",
+    "supply": null,
+    "decimalsRecommendation": 18,
+    "mode": "canonical parent lock / child native credit",
+    "pricing": {
+      "initial": "unmodified Arbitrum OwnerAdjustableExchangeRatePricer",
+      "initialRate": null,
+      "owner": null,
+      "later": "ETH/CYD pool oracle",
+      "poolAddress": null,
+      "oracleMethod": null,
+      "status": "selected; ABI and rate units source-verified; owner, initial rate and qualification pending",
+      "upstream": {
+        "repository": "OffchainLabs/nitro-contracts",
+        "tag": "v3.2.0",
+        "commit": "2695e7b3e3f460531e2b77fed48a60561c54d90e",
+        "path": "test/foundry/fee-token-pricers/OwnerAdjustableExchangeRatePricer.sol",
+        "blob": "c8713b5d9177205930a85dc024487669febb1c92",
+        "license": "MIT",
+        "productionStatus": "upstream unaudited example; qualification pending"
+      },
+      "rateUnits": "CYD per ETH scaled by 1e18",
+      "replacementMethod": "SequencerInbox.setFeeTokenPricer(address)"
+    },
+    "parentGasCurrency": "ETH",
+    "stakingCurrency": "CYD on planned mainnet; existing testnet WETH unchanged",
+    "nativeGasTokenYield": "not provided by ordinary YBB ERC20 gateways",
+    "existingTestnet": "retain ETH deployment; custom gas token requires distinct deployment planning",
+    "deploymentAuthorized": false,
+    "transferTaxDesign": {
+      "required": true,
+      "representation": "supplied CurveYield XToken v1",
+      "sourceSha256": "d31952712905b163f3c6e05fce99438eb3f0bdede5ba31c40b5af0db03c859e3",
+      "nativeGasTokenMustRemainFeeFree": true,
+      "backing": "wCYD; standard 1:1 wrapped-native CYD ERC20 for ERC4626 asset",
+      "transferTaxBps": null,
+      "transferBurnBps": null,
+      "withdrawTaxBps": null,
+      "withdrawBurnBps": null,
+      "exemptionFee": null,
+      "exemptionDelayBlocks": null,
+      "exemptionDurationBlocks": null,
+      "exemption": "preserve supplied route and public delayed exemption semantics",
+      "status": "selected source; native integration pending",
+      "symbol": "wCYDx",
+      "displayName": "CurveYield Vault",
+      "displayNameStatus": "confirmed"
+    },
+    "maxMintTokens": "1000000000",
+    "maxMintCapImmutable": true,
+    "mintCapInterpretation": "lifetime issuance recommended; no burn/re-mint mechanism selected",
+    "mintAuthority": null,
+    "nativeTransferTaxBps": 0,
+    "nativeTransferBurnBps": 0,
+    "rebasing": false,
+    "wrappedNative": {
+      "symbol": "wCYD",
+      "displayName": "Wrapped CurveYield",
+      "displayNameStatus": "proposed",
+      "mode": "standard 1:1 native CYD wrapper",
+      "transferTaxBps": 0,
+      "transferBurnBps": 0,
+      "address": null
+    },
+    "operatorCollateral": {
+      "validator": {
+        "asset": "CYD",
+        "chainId": 42161,
+        "mechanism": "native BoLD configurable stake token",
+        "baseStake": null,
+        "challengeStakeAmounts": null,
+        "status": "approved design; parameters pending"
+      },
+      "sequencer": {
+        "asset": "CYD",
+        "chainId": 42161,
+        "required": true,
+        "mechanism": "Symbiotic Core v1.0.3 candidate, bonded permissionless Nitro integration pending",
+        "bondAmount": null,
+        "custody": null,
+        "withdrawalDelay": null,
+        "enforcement": null,
+        "status": "Symbiotic collateral and Ethereum proposer-selection baseline selected; integration pending",
+        "upstreamStandardBond": "0",
+        "upstreamAuthorization": "SequencerInbox.setIsBatchPoster(address,bool)",
+        "futureCollateralAsset": "CYD",
+        "permissionlessAdmission": true,
+        "sequencerRevenueShareRequired": true,
+        "upstreamCollateral": {
+          "repository": "https://github.com/symbioticfi/core.git",
+          "tag": "v1.0.3",
+          "commit": "7cb06639c5cd656d1d212dafa2c270b5fde39306",
+          "checkoutPath": "sequencer/symbiotic-core",
+          "license": "BUSL-1.1 change to GPL-2.0-or-later on 2026-07-19 per pinned LICENSE",
+          "sourceModified": false,
+          "components": [
+            "OperatorRegistry",
+            "VaultConfigurator",
+            "Vault",
+            "OperatorNetworkSpecificDelegator",
+            "Slasher"
+          ],
+          "status": "source baseline; qualification pending"
+        },
+        "proposerSelectionBaseline": {
+          "repository": "https://github.com/ethereum/consensus-specs",
+          "tag": "v1.5.0",
+          "commit": "b5c3b619887c7850a8c1d3540b471092be73ad84",
+          "license": "CC0-1.0",
+          "sourcePaths": [
+            "specs/phase0/beacon-chain.md",
+            "specs/electra/beacon-chain.md"
+          ],
+          "functions": [
+            "compute_shuffled_index",
+            "get_seed",
+            "get_beacon_proposer_index",
+            "compute_proposer_index"
+          ],
+          "model": "stake-weighted proposer selection using eligible Symbiotic operator snapshot",
+          "referenceSlotSeconds": 12,
+          "referenceSlotsPerEpoch": 32,
+          "slotSeconds": null,
+          "slotsPerEpoch": null,
+          "randomnessSource": null,
+          "status": "selected reference; Nitro-compatible implementation pending"
+        }
+      },
+      "parentOperatingCurrency": "ETH",
+      "childGasCurrency": "CYD",
+      "parentFeeReimbursement": "CYD priced against ETH; actual reimbursement route pending verification"
+    },
+    "executionFee": {
+      "initialMinimumGwei": "3000",
+      "initialMinimumWeiPerGas": "3000000000000",
+      "currency": "CYD",
+      "ownerAdjustable": true,
+      "treasuryRevenue": "70% of execution revenue",
+      "treasuryAddress": null,
+      "infrastructureFeeAllocation": null,
+      "parentDataFee": "separate dynamic cost recovery",
+      "economicModel": {
+        "fdvUsd": "10000000",
+        "tokenPriceUsd": "0.01",
+        "status": "illustrative only"
+      },
+      "status": "confirmed 3000 gwei floor and 70/10 allocations; sequencer share required, 20% proposed not confirmed; not deployed",
+      "allocationBps": {
+        "treasury": 7000,
+        "operationalCosts": 1000,
+        "unallocated": 2000
+      },
+      "operationalCostsAddress": null,
+      "distributionMechanism": "pending; native fee collection with existing accounting or compatible splitter preferred; native infra/network accounts alone do not enforce fixed percentages",
+      "proposedSequencerRewardBps": 2000,
+      "sequencerRewardBps": null
+    },
+    "implementationPlan": {
+      "CYD": "standard OpenZeppelin capped mintable ERC-20",
+      "wCYD": "canonical WETH9 fork; metadata changes only",
+      "wCYDx": "reuse existing CurveYield Vault implementation with wCYD underlying",
+      "feeTokenPricer": "pinned upstream Arbitrum owner-adjustable pricer",
+      "sequencerBond": "reuse pinned Symbiotic Core collateral primitives; qualification and middleware selection pending",
+      "status": "source assembly pending"
+    }
+  }
+}
