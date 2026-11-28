@@ -16,7 +16,7 @@ on:
       - 'sequencer/patches/bold-unstaking-qualification-v5.patch'
       - 'contracts/src/PermanentFreezer.sol'
       - 'contracts/test/PermanentFreezerQualificationV1.t.sol'
-      - 'sequencer/tests/CYDFeePricerQualificationV2.t.sol'
+      - 'sequencer/tests/CYDFeePricerQualificationV3.t.sol'
       - 'bridge/patches/ybb-deployment-v1.patch'
       - 'bridge/patches/ybb-deployment-v2.patch'
       - 'bridge/patches/ybb-deployment-v3.patch'
@@ -1145,13 +1145,13 @@ jobs:
                 sha256sum ../../evidence/production-artifacts/OwnerAdjustableExchangeRatePricer.json | tee ../../evidence/pricer-production.sha256
                 mkdir -p test/foundry/fixtures
                 cp ../../evidence/production-artifacts/OwnerAdjustableExchangeRatePricer.json test/foundry/fixtures/ProductionCYDPricer.json
-                cp ../../sequencer/tests/CYDFeePricerQualificationV2.t.sol test/foundry/
+                cp ../../sequencer/tests/CYDFeePricerQualificationV3.t.sol test/foundry/
                 rpc=https://arb1.arbitrum.io/rpc
                 block=$(cast block-number --rpc-url "$rpc")
                 [[ "$block" =~ ^[0-9]+$ ]] || { echo "Invalid parent block number"; exit 1; }
                 cast block "$block" --rpc-url "$rpc" --json > ../../evidence/pricer-fork-block.json
                 echo "Pricer parent fork block: $block"
-                FOUNDRY_PROFILE=test forge test --hardfork cancun --optimize --optimizer-runs 20 --code-size-limit 200000 --match-path test/foundry/CYDFeePricerQualificationV2.t.sol --match-test '^testCYDPricer' --fork-url "$rpc" --fork-block-number "$block" -vvv
+                FOUNDRY_PROFILE=test forge test --hardfork cancun --optimize --optimizer-runs 20 --code-size-limit 200000 --match-path test/foundry/CYDFeePricerQualificationV3.t.sol --match-test '^testCYDPricer' --fork-url "$rpc" --fork-block-number "$block" -vvv
                 sha256sum -c ../../evidence/pricer-production.sha256
               ) 2>&1 | tee evidence/compile.log
               ;;
