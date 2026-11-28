@@ -16,7 +16,7 @@ on:
       - 'sequencer/patches/bold-unstaking-qualification-v5.patch'
       - 'contracts/src/PermanentFreezer.sol'
       - 'contracts/test/PermanentFreezerQualificationV1.t.sol'
-      - 'sequencer/patches/nitro-election-v5.patch'
+      - 'sequencer/patches/nitro-election-v6.patch'
       - 'sequencer/tests/CYDFeePricerQualificationV1.t.sol'
 permissions:
   contents: read
@@ -1094,8 +1094,8 @@ jobs:
                 cd node/upstream
                 git submodule update --init go-ethereum
                 git submodule status go-ethereum
-                git apply --check ../../sequencer/patches/nitro-election-v5.patch
-                git apply ../../sequencer/patches/nitro-election-v5.patch
+                git apply --check ../../sequencer/patches/nitro-election-v6.patch
+                git apply ../../sequencer/patches/nitro-election-v6.patch
                 go version
                 gofmt -w arbos/curveyield
                 go test -count=1 -v ./arbos/curveyield

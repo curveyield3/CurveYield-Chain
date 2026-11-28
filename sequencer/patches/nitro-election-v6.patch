@@ -1,0 +1,1003 @@
+diff --git a/arbos/curveyield/election.go b/arbos/curveyield/election.go
+new file mode 100644
+--- /dev/null
++++ b/arbos/curveyield/election.go
+@@ -0,0 +1,214 @@
++// Copyright 2026 CurveYield contributors.
++// SPDX-License-Identifier: MIT
++
++// Package curveyield contains deterministic election and revenue arithmetic.
++// It does not fetch or authenticate the canonical parent snapshot or beacon.
++package curveyield
++
++import (
++	"bytes"
++	"crypto/sha256"
++	"encoding/binary"
++	"errors"
++	"math/big"
++	"sort"
++
++	"github.com/ethereum/go-ethereum/crypto"
++)
++
++const (
++	SlotsPerEpoch = 32
++	SlotSeconds = 12
++	EpochSeconds = SlotsPerEpoch * SlotSeconds
++	BeaconLeadSeconds = 4 * EpochSeconds
++	quicknetGenesis uint64 = 1692803367
++	quicknetPeriod uint64 = 3
++)
++
++type Address [20]byte
++type Hash [32]byte
++
++type Operator struct {
++	Address Address
++	Stake *big.Int
++}
++
++type Schedule [SlotsPerEpoch]Address
++
++// BeaconRound returns the prescribed Quicknet round and its release timestamp.
++// The epoch origin must be common chain configuration, aligned to Quicknet.
++func BeaconRound(origin, epoch uint64) (round, release uint64, err error) {
++	if origin < quicknetGenesis || (origin-quicknetGenesis)%quicknetPeriod != 0 ||
++		epoch > (^uint64(0)-origin)/EpochSeconds {
++		return 0, 0, errors.New("invalid epoch origin or epoch")
++	}
++	start := origin + epoch*EpochSeconds
++	if start-quicknetGenesis < BeaconLeadSeconds {
++		return 0, 0, errors.New("beacon precedes Quicknet genesis")
++	}
++	release = start - BeaconLeadSeconds
++	return (release-quicknetGenesis)/quicknetPeriod + 1, release, nil
++}
++
++func put64(dst []byte, n uint64) { binary.LittleEndian.PutUint64(dst,n) }
++
++// DeriveSchedule consumes already authenticated, finalized parent inputs.
++// Stake is in whole-token base units, aggregated exactly once per operator.
++// Canonical address ordering makes iteration order irrelevant. Like the pinned
++// Ethereum proposer algorithm, every slot gets a domain-separated SHA256 seed
++// and a stake-weighted choice. Unlike its capped acceptance sampler, use exact
++// cumulative weights and rejection sampling without a stake ceiling.
++func DeriveSchedule(chainID, origin, epoch, round uint64, anchor, randomness Hash, operators []Operator) (Schedule, error) {
++	var schedule Schedule
++	expected, _, err := BeaconRound(origin,epoch)
++	if err != nil || round != expected || chainID == 0 || anchor == (Hash{}) || randomness == (Hash{}) {
++		return schedule, errors.New("invalid election inputs")
++	}
++	ordered := append([]Operator(nil), operators...)
++	sort.Slice(ordered,func(i,j int) bool { return bytes.Compare(ordered[i].Address[:],ordered[j].Address[:]) < 0 })
++	minimum := new(big.Int).Mul(big.NewInt(50000),big.NewInt(1e18))
++	total := new(big.Int)
++	cumulative := make([]*big.Int,0,len(ordered))
++	eligible := make([]Address,0,len(ordered))
++	for i, op := range ordered {
++		if op.Address == (Address{}) || op.Stake == nil || op.Stake.Sign() < 0 || op.Stake.BitLen() > 256 ||
++			(i > 0 && op.Address == ordered[i-1].Address) {
++			return schedule, errors.New("invalid or duplicate operator")
++		}
++		if op.Stake.Cmp(minimum) < 0 { continue }
++		total.Add(total,op.Stake)
++		cumulative = append(cumulative,new(big.Int).Set(total))
++		eligible = append(eligible,op.Address)
++	}
++	if total.Sign() == 0 || total.BitLen() > 256 { return schedule, errors.New("invalid eligible stake total") }
++	// Bind all independent chain/epoch/beacon/anchor inputs to the seed.
++	seedInput := make([]byte,0,128)
++	seedInput = append(seedInput,[]byte("CurveYield/sequencer/v1")...)
++	var numbers [32]byte
++	put64(numbers[0:8],chainID)
++	put64(numbers[8:16],origin)
++	put64(numbers[16:24],epoch)
++	put64(numbers[24:32],round)
++	seedInput = append(seedInput,numbers[:]...)
++	seedInput = append(seedInput,anchor[:]...)
++	seedInput = append(seedInput,randomness[:]...)
++	seed := sha256.Sum256(seedInput)
++	space := new(big.Int).Lsh(big.NewInt(1),256)
++	limit := new(big.Int).Sub(space,new(big.Int).Mod(space,total))
++	for slot := range schedule {
++		var input [48]byte
++		copy(input[:32],seed[:])
++		put64(input[32:40],uint64(slot))
++		for attempt := uint64(0); ; attempt++ {
++			put64(input[40:48],attempt)
++			digest := sha256.Sum256(input[:])
++			n := new(big.Int).SetBytes(digest[:])
++			if n.Cmp(limit) < 0 {
++				n.Mod(n,total)
++				index := sort.Search(len(cumulative),func(i int) bool { return cumulative[i].Cmp(n) > 0 })
++				schedule[slot] = eligible[index]
++				break
++			}
++			if attempt == ^uint64(0) { return Schedule{},errors.New("sampling exhausted") }
++		}
++	}
++	return schedule,nil
++}
++
++// ProducerAt resolves a slot in an already verified schedule. A schedule is
++// not itself proof that a particular message was signed by that operator.
++func (s Schedule) ProducerAt(origin, epoch, timestamp uint64) (Address,error) {
++	if epoch > (^uint64(0)-origin)/EpochSeconds { return Address{},errors.New("epoch overflow") }
++	start := origin+epoch*EpochSeconds
++	if timestamp < start || timestamp-start >= EpochSeconds { return Address{},errors.New("timestamp outside election epoch") }
++	producer := s[(timestamp-start)/SlotSeconds]
++	if producer == (Address{}) { return Address{},errors.New("missing schedule") }
++	return producer,nil
++}
++
++type Revenue struct {
++	Treasury, Freezer, Operations, Sequencer *big.Int
++}
++
++// SplitRevenue accepts net execution revenue only, after native refunds and
++// excluding parent data fees. Integer dust goes to treasury; all wei conserved.
++// Runtime must separately establish whether an actual producer is entitled.
++func SplitRevenue(net *big.Int) (Revenue,error) {
++	if net == nil || net.Sign() < 0 || net.BitLen() > 256 { return Revenue{},errors.New("invalid net revenue") }
++	share := func(bps int64) *big.Int { return new(big.Int).Quo(new(big.Int).Mul(net,big.NewInt(bps)),big.NewInt(10000)) }
++	f,o,s := share(3500),share(1000),share(2000)
++	t := new(big.Int).Sub(net,f)
++	t.Sub(t,o)
++	t.Sub(t,s)
++	return Revenue{t,f,o,s},nil
++}
++// Commitment binds one signed sequencer message to a canonical position.
++// The parent anchor and schedule are obtained from canonical state by callers,
++// never from the untrusted message. A commitment is not itself a finality proof.
++type Commitment struct {
++	ChainID, Epoch, Position, Timestamp, ParentBlock uint64
++	Anchor, PreviousBlock, Payload Hash
++}
++
++func (c Commitment) Digest() Hash {
++	var numbers [40]byte
++	put64(numbers[0:8], c.ChainID)
++	put64(numbers[8:16], c.Epoch)
++	put64(numbers[16:24], c.Position)
++	put64(numbers[24:32], c.Timestamp)
++	put64(numbers[32:40], c.ParentBlock)
++	return Hash(crypto.Keccak256Hash([]byte("CurveYield/canonical-sequencer/v1"), numbers[:], c.Anchor[:], c.PreviousBlock[:], c.Payload[:]))
++}
++
++// VerifyCommitment is shared by feed and replay validation. All contextual
++// arguments must come from the same independently verified canonical state.
++// The caller must provide the exact payload, not a hash asserted by its sender.
++func (s Schedule) VerifyCommitment(c Commitment, signature, payload []byte, chainID, origin, epoch, position, parentBlock, previousTimestamp uint64, anchor, previous Hash) (Address, error) {
++	if chainID == 0 || anchor == (Hash{}) || c.ChainID != chainID || c.Epoch != epoch ||
++		c.Position != position || c.ParentBlock != parentBlock || c.Anchor != anchor ||
++		c.PreviousBlock != previous || c.Timestamp <= previousTimestamp || c.Payload != Hash(crypto.Keccak256Hash(payload)) {
++		return Address{}, errors.New("commitment does not match canonical context")
++	}
++	return s.verifySigner(c, signature, origin, epoch)
++}
++
++func (s Schedule) verifySigner(c Commitment, signature []byte, origin, epoch uint64) (Address, error) {
++	expected, err := s.ProducerAt(origin, epoch, c.Timestamp)
++	if err != nil { return Address{}, err }
++	if len(signature) != 65 || !crypto.ValidateSignatureValues(signature[64], new(big.Int).SetBytes(signature[:32]), new(big.Int).SetBytes(signature[32:64]), true) {
++		return Address{}, errors.New("invalid canonical signature")
++	}
++	digest := c.Digest()
++	key, err := crypto.SigToPub(digest[:], signature)
++	if err != nil || Address(crypto.PubkeyToAddress(*key)) != expected {
++		return Address{}, errors.New("signature is not from elected operator")
++	}
++	return expected, nil
++}
++
++// EquivocationKey identifies objectively conflicting signatures in one slot,
++// for the same canonical position and predecessor. Canonical anchor and parent
++// block must be independently established; no slashing side effect is performed.
++// The identity is independent of evidence ordering and payload choice.
++func (s Schedule) EquivocationKey(a,b Commitment,sa,sb []byte,chainID,origin,epoch,position,parentBlock uint64,anchor,previous Hash) (Address,Hash,error) {
++	if chainID==0 || anchor==(Hash{}) || a==b ||
++		a.ChainID!=chainID || b.ChainID!=chainID || a.Epoch!=epoch || b.Epoch!=epoch ||
++		a.Position!=position || b.Position!=position || a.ParentBlock!=parentBlock || b.ParentBlock!=parentBlock ||
++		a.Anchor!=anchor || b.Anchor!=anchor || a.PreviousBlock!=previous || b.PreviousBlock!=previous {
++		return Address{},Hash{},errors.New("not conflicting commitments at canonical position")
++	}
++	op,err:=s.verifySigner(a,sa,origin,epoch)
++	if err!=nil { return Address{},Hash{},err }
++	other,err:=s.verifySigner(b,sb,origin,epoch)
++	if err!=nil { return Address{},Hash{},err }
++	start:=origin+epoch*EpochSeconds
++	if op!=other || (a.Timestamp-start)/SlotSeconds!=(b.Timestamp-start)/SlotSeconds {
++		return Address{},Hash{},errors.New("different operator or slot")
++	}
++	var n [24]byte
++	put64(n[0:8],chainID)
++	put64(n[8:16],epoch)
++	put64(n[16:24],position)
++	id:=Hash(crypto.Keccak256Hash([]byte("CurveYield/equivocation/v1"),n[:],anchor[:],previous[:],op[:]))
++	return op,id,nil
++}
+diff --git a/arbos/curveyield/election_test.go b/arbos/curveyield/election_test.go
+new file mode 100644
+--- /dev/null
++++ b/arbos/curveyield/election_test.go
+@@ -0,0 +1,116 @@
++// SPDX-License-Identifier: MIT
++package curveyield
++
++import (
++	"math/big"
++	"testing"
++
++	"github.com/ethereum/go-ethereum/crypto"
++)
++
++func addr(n byte) Address { var a Address; a[19]=n; return a }
++func stake(n int64) *big.Int { return new(big.Int).Mul(big.NewInt(n),big.NewInt(1e18)) }
++
++func TestSchedule(t *testing.T) {
++	origin:=quicknetGenesis+BeaconLeadSeconds
++	round,release,err:=BeaconRound(origin,3)
++	if err!=nil || round!=385 || release!=quicknetGenesis+1152 { t.Fatalf("round %d release %d err %v",round,release,err) }
++	a,b,c:=Operator{addr(1),stake(50000)},Operator{addr(2),stake(150000)},Operator{addr(3),stake(49999)}
++	var anchor,random Hash
++	anchor[0]=1
++	random[0]=2
++	s,err:=DeriveSchedule(7333,origin,3,round,anchor,random,[]Operator{a,b,c})
++	if err!=nil { t.Fatal(err) }
++	s2,err:=DeriveSchedule(7333,origin,3,round,anchor,random,[]Operator{c,b,a})
++	if err!=nil || s!=s2 { t.Fatal("input ordering changed schedule") }
++	count:=0
++	for i, p:=range s {
++		if p!=a.Address && p!=b.Address { t.Fatal("ineligible producer") }
++		if p==b.Address { count++ }
++		start:=origin+3*EpochSeconds+uint64(i)*SlotSeconds
++		for _,ts:=range []uint64{start,start+11} {
++			got,err:=s.ProducerAt(origin,3,ts)
++			if err!=nil || got!=p { t.Fatal("slot boundary") }
++		}
++	}
++	if count==0 || count==32 { t.Fatal("both eligible operators should be selected in this vector") }
++	if _,err:=s.ProducerAt(origin,3,origin+4*EpochSeconds);err==nil { t.Fatal("accepted next epoch") }
++	if _,err:=DeriveSchedule(7333,origin,3,round+1,anchor,random,[]Operator{a,b});err==nil { t.Fatal("accepted wrong beacon round") }
++	if _,err:=DeriveSchedule(7333,origin,3,round,anchor,random,[]Operator{a,a});err==nil { t.Fatal("accepted duplicate") }
++	if _,err:=DeriveSchedule(7333,origin,3,round,anchor,random,[]Operator{c});err==nil { t.Fatal("accepted empty eligible set") }
++	one,err:=DeriveSchedule(7333,origin,3,round,anchor,random,[]Operator{a})
++	if err!=nil { t.Fatal(err) }
++	for _,p:=range one { if p!=a.Address { t.Fatal("single operator mismatch") } }
++}
++
++func TestRevenue(t *testing.T) {
++	for _,n:=range []*big.Int{big.NewInt(0),big.NewInt(1),big.NewInt(10000),big.NewInt(10003),new(big.Int).Sub(new(big.Int).Lsh(big.NewInt(1),256),big.NewInt(1))} {
++		original:=new(big.Int).Set(n)
++		r,err:=SplitRevenue(n)
++		if err!=nil { t.Fatal(err) }
++		total:=new(big.Int).Add(r.Treasury,r.Freezer)
++		total.Add(total,r.Operations).Add(total,r.Sequencer)
++		if total.Cmp(n)!=0 || n.Cmp(original)!=0 { t.Fatal("revenue not conserved") }
++		if n.Int64()==10000 && (r.Treasury.Int64()!=3500 || r.Freezer.Int64()!=3500 || r.Operations.Int64()!=1000 || r.Sequencer.Int64()!=2000) { t.Fatal("wrong percentages") }
++	}
++	if _,err:=SplitRevenue(big.NewInt(-1));err==nil { t.Fatal("accepted negative revenue") }
++}
++func TestCommitment(t *testing.T) {
++	key,err:=crypto.GenerateKey()
++	if err!=nil { t.Fatal(err) }
++	operator:=Address(crypto.PubkeyToAddress(key.PublicKey))
++	other,err:=crypto.GenerateKey()
++	if err!=nil { t.Fatal(err) }
++	var schedule Schedule
++	for i:=range schedule { schedule[i]=operator }
++	origin:=quicknetGenesis+BeaconLeadSeconds
++	var anchor,prev Hash
++	anchor[0]=1
++	prev[0]=2
++	payload:=[]byte("canonical transaction bytes")
++	c:=Commitment{ChainID:7333,Epoch:3,Position:19,Timestamp:origin+3*EpochSeconds+12,ParentBlock:123,Anchor:anchor,PreviousBlock:prev,Payload:Hash(crypto.Keccak256Hash(payload))}
++	sign:=func(c Commitment) []byte { d:=c.Digest();sig,e:=crypto.Sign(d[:],key);if e!=nil { t.Fatal(e) };return sig }
++	sig:=sign(c)
++	verify:=func(c Commitment,sig,data []byte) error {
++		got,e:=schedule.VerifyCommitment(c,sig,data,7333,origin,3,19,123,c.Timestamp-1,anchor,prev)
++		if e==nil && got!=operator { t.Fatal("wrong attributed operator") }
++		return e
++	}
++	if e:=verify(c,sig,payload);e!=nil { t.Fatal(e) }
++	for _,change:=range []func(*Commitment){
++		func(c *Commitment){c.ChainID++},func(c *Commitment){c.Epoch++},
++		func(c *Commitment){c.Position++},func(c *Commitment){c.ParentBlock++},
++		func(c *Commitment){c.Anchor[0]++},func(c *Commitment){c.PreviousBlock[0]++},
++		func(c *Commitment){c.Timestamp=origin+4*EpochSeconds},
++		func(c *Commitment){c.Payload[0]++},
++	} {
++		m:=c;change(&m)
++		if e:=verify(m,sign(m),payload);e==nil { t.Fatal("accepted incompatible signed commitment") }
++	}
++	if e:=verify(c,sig,[]byte("different payload"));e==nil { t.Fatal("accepted changed payload") }
++	d:=c.Digest()
++	wrong,err:=crypto.Sign(d[:],other)
++	if err!=nil { t.Fatal(err) }
++	if e:=verify(c,wrong,payload);e==nil { t.Fatal("accepted unelected signer") }
++	if e:=verify(c,sig[:64],payload);e==nil { t.Fatal("accepted truncated signature") }
++	malleable:=append([]byte(nil),sig...)
++	high:=new(big.Int).Sub(crypto.S256().Params().N,new(big.Int).SetBytes(sig[32:64]))
++	high.FillBytes(malleable[32:64])
++	malleable[64]^=1
++	if e:=verify(c,malleable,payload);e==nil { t.Fatal("accepted noncanonical signature") }
++	if _,e:=schedule.VerifyCommitment(c,sig,payload,7333,origin,3,19,123,c.Timestamp,anchor,prev);e==nil { t.Fatal("accepted same-second block") }
++	b:=c
++	b.Payload=Hash(crypto.Keccak256Hash([]byte("conflict")))
++	bsig:=sign(b)
++	op,id,e:=schedule.EquivocationKey(c,b,sig,bsig,7333,origin,3,19,123,anchor,prev)
++	if e!=nil || op!=operator || id==(Hash{}) { t.Fatalf("invalid evidence: %v",e) }
++	_,reverse,e:=schedule.EquivocationKey(b,c,bsig,sig,7333,origin,3,19,123,anchor,prev)
++	if e!=nil || reverse!=id { t.Fatal("proof order changed identity") }
++	if _,_,e:=schedule.EquivocationKey(c,c,sig,sig,7333,origin,3,19,123,anchor,prev);e==nil { t.Fatal("accepted identical commitments") }
++	b.Position++
++	if _,_,e:=schedule.EquivocationKey(c,b,sig,sign(b),7333,origin,3,19,123,anchor,prev);e==nil { t.Fatal("accepted consecutive positions") }
++	b=c
++	b.Timestamp+=SlotSeconds
++	if _,_,e:=schedule.EquivocationKey(c,b,sig,sign(b),7333,origin,3,19,123,anchor,prev);e==nil { t.Fatal("accepted different slots") }
++
++}
+diff --git a/arbos/curveyield/parent.go b/arbos/curveyield/parent.go
+new file mode 100644
+--- /dev/null
++++ b/arbos/curveyield/parent.go
+@@ -0,0 +1,174 @@
++// Copyright 2026 CurveYield contributors.
++// SPDX-License-Identifier: MIT
++package curveyield
++
++import (
++    "context"
++    "errors"
++    "fmt"
++    "math/big"
++
++    "github.com/ethereum/go-ethereum"
++    "github.com/ethereum/go-ethereum/common"
++    "github.com/ethereum/go-ethereum/core/types"
++    "github.com/ethereum/go-ethereum/crypto"
++    "github.com/ethereum/go-ethereum/rpc"
++)
++
++// ParentReader is implemented by the pinned Nitro ethclient.Client.
++// This is node-side candidate construction, not a replay or finality proof.
++type ParentReader interface {
++    ChainID(context.Context) (*big.Int,error)
++    HeaderByNumber(context.Context,*big.Int) (*types.Header,error)
++    CallContractAtHash(context.Context,ethereum.CallMsg,common.Hash) ([]byte,error)
++}
++
++// ParentPolicy identifies the canonical, deployment-specific Symbiotic
++// factories and their configured implementation types. No local operator list.
++type ParentPolicy struct {
++    VaultFactory, DelegatorFactory, SlasherFactory, OperatorRegistry Address
++    CYD, Treasury, Network, Quicknet Address
++    VaultVersion, DelegatorType, SlasherType uint64
++    Subnetwork Hash
++}
++
++type ParentSchedule struct {
++    Anchor, BeaconAnchor Hash
++    SnapshotNumber, SnapshotTime, BeaconNumber, Round uint64
++    Operators []Operator
++    Leaders Schedule
++}
++
++func uintWord(n uint64) (w Hash) {
++    new(big.Int).SetUint64(n).FillBytes(w[:])
++    return
++}
++func addressWord(a Address) (w Hash) { copy(w[12:],a[:]); return }
++func wordAddress(w Hash) Address { var a Address; copy(a[:],w[12:]); return a }
++
++// Each verified counterpart ABI used here has a single static 32-byte result.
++// stakeAt includes the ABI's empty dynamic hints tail.
++func parentWord(ctx context.Context,p ParentReader,block Hash,to Address,method string,args ...Hash) (Hash,error) {
++    var out Hash
++    data:=append([]byte(nil),crypto.Keccak256([]byte(method))[:4]...)
++    for _,arg:=range args { data=append(data,arg[:]...) }
++    dest:=common.Address(to)
++    raw,err:=p.CallContractAtHash(ctx,ethereum.CallMsg{To:&dest,Data:data},common.Hash(block))
++    if err!=nil { return out,fmt.Errorf("%s: %w",method,err) }
++    if len(raw)!=32 { return out,fmt.Errorf("%s: invalid ABI result",method) }
++    copy(out[:],raw)
++    return out,nil
++}
++
++// LoadParentSchedule validates the deterministic snapshot boundary (the last
++// parent block strictly before beacon release) against its adjacent successor.
++// The caller supplies candidate block numbers, not trusted stake or randomness.
++// All reads are pinned to finalized canonical block hashes. Deployment policy
++// addresses/types must be established from the actual configured suite.
++func LoadParentSchedule(ctx context.Context,p ParentReader,policy ParentPolicy,chainID,origin,epoch,snapshotNumber,beaconNumber uint64) (ParentSchedule,error) {
++    var result ParentSchedule
++    round,release,err:=BeaconRound(origin,epoch)
++    if err!=nil { return result,err }
++    if chainID==0 || snapshotNumber==^uint64(0) || beaconNumber<=snapshotNumber { return result,errors.New("invalid parent positions") }
++    for _,a:=range []Address{policy.VaultFactory,policy.DelegatorFactory,policy.SlasherFactory,policy.OperatorRegistry,policy.CYD,policy.Treasury,policy.Network,policy.Quicknet} {
++        if a==(Address{}) { return result,errors.New("missing parent deployment address") }
++    }
++    var network Address
++    copy(network[:],policy.Subnetwork[:20])
++    if network!=policy.Network { return result,errors.New("subnetwork does not belong to configured network") }
++    id,err:=p.ChainID(ctx)
++    if err!=nil { return result,err }
++    if id==nil || id.Cmp(big.NewInt(42161))!=0 { return result,errors.New("wrong parent chain") }
++    final,err:=p.HeaderByNumber(ctx,big.NewInt(int64(rpc.FinalizedBlockNumber)))
++    if err!=nil { return result,err }
++    if final==nil || final.Number==nil || !final.Number.IsUint64() || final.Number.Uint64()<beaconNumber { return result,errors.New("schedule parent state not finalized") }
++    header:=func(n uint64) (*types.Header,error) {
++        h,e:=p.HeaderByNumber(ctx,new(big.Int).SetUint64(n))
++        if e!=nil { return nil,e }
++        if h==nil || h.Number==nil || !h.Number.IsUint64() || h.Number.Uint64()!=n { return nil,errors.New("invalid parent header") }
++        return h,nil
++    }
++    before,err:=header(snapshotNumber)
++    if err!=nil { return result,err }
++    after,err:=header(snapshotNumber+1)
++    if err!=nil { return result,err }
++    if before.Time>=release || after.Time<release || after.ParentHash!=before.Hash() || before.Time>=1<<48 {
++        return result,errors.New("not the prescribed snapshot boundary")
++    }
++    beacon,err:=header(beaconNumber)
++    if err!=nil { return result,err }
++    if beacon.Time<release || beacon.Time>=origin+epoch*EpochSeconds { return result,errors.New("beacon state outside preparation interval") }
++    anchor:=Hash(before.Hash())
++    beaconAnchor:=Hash(beacon.Hash())
++    randomness,err:=parentWord(ctx,p,beaconAnchor,policy.Quicknet,"roundRandomness(uint64)",uintWord(round))
++    if err!=nil { return result,err }
++    if randomness==(Hash{}) { return result,errors.New("prescribed beacon unavailable") }
++
++    read:=func(to Address,method string,args ...Hash) (Hash,error) { return parentWord(ctx,p,anchor,to,method,args...) }
++    countWord,err:=read(policy.VaultFactory,"totalEntities()")
++    if err!=nil { return result,err }
++    count:=new(big.Int).SetBytes(countWord[:])
++    if !count.IsUint64() { return result,errors.New("invalid factory entity count") }
++    stakes:=make(map[Address]*big.Int)
++    for i:=uint64(0);i<count.Uint64();i++ {
++        if err:=ctx.Err();err!=nil { return result,err }
++        v,err:=read(policy.VaultFactory,"entity(uint256)",uintWord(i))
++        if err!=nil { return result,err }
++        vault:=wordAddress(v)
++        // Reject unrelated vaults before reading further dependencies.
++        collateral,err:=read(vault,"collateral()")
++        if err!=nil { return result,err }
++        if collateral!=addressWord(policy.CYD) { continue }
++        eligible:=true
++        for _,check:=range []struct{method string;expected Hash}{
++            {"version()",uintWord(policy.VaultVersion)},
++            {"epochDuration()",uintWord(1209600)},
++            {"burner()",addressWord(policy.Treasury)},
++        } {
++            actual,e:=read(vault,check.method)
++            if e!=nil { return result,e }
++            if actual!=check.expected { eligible=false;break }
++        }
++        if !eligible { continue }
++        d,err:=read(vault,"delegator()")
++        if err!=nil { return result,err }
++        s,err:=read(vault,"slasher()")
++        if err!=nil { return result,err }
++        if d==(Hash{}) || s==(Hash{}) { continue }
++        delegator,slasher:=wordAddress(d),wordAddress(s)
++        for _,check:=range []struct{to Address;method string;expected Hash;args []Hash}{
++            {policy.DelegatorFactory,"isEntity(address)",uintWord(1),[]Hash{d}},
++            {policy.SlasherFactory,"isEntity(address)",uintWord(1),[]Hash{s}},
++            {delegator,"TYPE()",uintWord(policy.DelegatorType),nil},
++            {slasher,"TYPE()",uintWord(policy.SlasherType),nil},
++            {delegator,"vault()",v,nil},
++            {slasher,"vault()",v,nil},
++            {delegator,"network()",addressWord(policy.Network),nil},
++        } {
++            actual,e:=read(check.to,check.method,check.args...)
++            if e!=nil { return result,e }
++            if actual!=check.expected { eligible=false;break }
++        }
++        if !eligible { continue }
++        op,err:=read(delegator,"operator()")
++        if err!=nil { return result,err }
++        operator:=wordAddress(op)
++        if operator==(Address{}) { continue }
++        registered,err:=read(policy.OperatorRegistry,"isEntity(address)",op)
++        if err!=nil { return result,err }
++        if registered!=uintWord(1) { continue }
++        weight,err:=read(delegator,"stakeAt(bytes32,address,uint48,bytes)",policy.Subnetwork,op,uintWord(before.Time),uintWord(128),Hash{})
++        if err!=nil { return result,err }
++        if stakes[operator]==nil { stakes[operator]=new(big.Int) }
++        stakes[operator].Add(stakes[operator],new(big.Int).SetBytes(weight[:]))
++    }
++    operators:=make([]Operator,0,len(stakes))
++    for op,weight:=range stakes { operators=append(operators,Operator{op,weight}) }
++    leaders,err:=DeriveSchedule(chainID,origin,epoch,round,anchor,randomness,operators)
++    if err!=nil { return result,err }
++    // Recheck finality's canonical anchor, not an RPC client's transient tip.
++    confirmed,err:=header(final.Number.Uint64())
++    if err!=nil { return result,err }
++    if confirmed.Hash()!=final.Hash() { return result,errors.New("parent finalized history changed") }
++    return ParentSchedule{anchor,beaconAnchor,snapshotNumber,before.Time,beaconNumber,round,operators,leaders},nil
++}
+diff --git a/arbos/curveyield/parent_test.go b/arbos/curveyield/parent_test.go
+new file mode 100644
+--- /dev/null
++++ b/arbos/curveyield/parent_test.go
+@@ -0,0 +1,87 @@
++// SPDX-License-Identifier: MIT
++package curveyield
++
++import (
++    "context"
++    "math/big"
++    "testing"
++
++    "github.com/ethereum/go-ethereum"
++    "github.com/ethereum/go-ethereum/common"
++    "github.com/ethereum/go-ethereum/core/types"
++    "github.com/ethereum/go-ethereum/crypto"
++)
++
++type parentFixture struct {
++    headers map[uint64]*types.Header
++    words map[string]Hash
++    chain uint64
++    final uint64
++}
++func (f *parentFixture) ChainID(context.Context)(*big.Int,error) { return new(big.Int).SetUint64(f.chain),nil }
++func (f *parentFixture) HeaderByNumber(_ context.Context,n *big.Int)(*types.Header,error) {
++    if n.Sign()<0 { return f.headers[f.final],nil }
++    return f.headers[n.Uint64()],nil
++}
++func fixtureKey(block common.Hash,to common.Address,data []byte) string { return string(block[:])+string(to[:])+string(data) }
++func (f *parentFixture) CallContractAtHash(_ context.Context,msg ethereum.CallMsg,h common.Hash)([]byte,error) {
++    w,ok:=f.words[fixtureKey(h,*msg.To,msg.Data)]
++    if !ok { return nil,nil }
++    return w[:],nil
++}
++func (f *parentFixture) put(h *types.Header,to Address,method string,result Hash,args ...Hash) {
++    data:=append([]byte(nil),crypto.Keccak256([]byte(method))[:4]...)
++    for _,arg:=range args { data=append(data,arg[:]...) }
++    f.words[fixtureKey(h.Hash(),common.Address(to),data)]=result
++}
++
++func TestParentSchedule(t *testing.T) {
++    origin:=quicknetGenesis+BeaconLeadSeconds
++    epoch:=uint64(3)
++    round,release,err:=BeaconRound(origin,epoch)
++    if err!=nil { t.Fatal(err) }
++    before:=&types.Header{Number:big.NewInt(10),Time:release-1,Difficulty:big.NewInt(0)}
++    after:=&types.Header{Number:big.NewInt(11),Time:release,ParentHash:before.Hash(),Difficulty:big.NewInt(0)}
++    beacon:=&types.Header{Number:big.NewInt(12),Time:release+1,ParentHash:after.Hash(),Difficulty:big.NewInt(0)}
++    f:=&parentFixture{headers:map[uint64]*types.Header{10:before,11:after,12:beacon},words:make(map[string]Hash),chain:42161,final:12}
++    p:=ParentPolicy{VaultFactory:addr(1),DelegatorFactory:addr(2),SlasherFactory:addr(3),OperatorRegistry:addr(4),CYD:addr(5),Treasury:addr(6),Network:addr(7),Quicknet:addr(8),VaultVersion:1,DelegatorType:3,SlasherType:0}
++    copy(p.Subnetwork[:20],p.Network[:])
++    var randomness Hash
++    randomness[0]=9
++    f.put(beacon,p.Quicknet,"roundRandomness(uint64)",randomness,uintWord(round))
++    f.put(before,p.VaultFactory,"totalEntities()",uintWord(3))
++    op:=addr(9)
++    for i:=uint64(0);i<3;i++ {
++        v,d,s:=addr(byte(20+i*3)),addr(byte(21+i*3)),addr(byte(22+i*3))
++        f.put(before,p.VaultFactory,"entity(uint256)",addressWord(v),uintWord(i))
++        if i==2 { f.put(before,v,"collateral()",addressWord(addr(99)));continue }
++        f.put(before,v,"collateral()",addressWord(p.CYD))
++        f.put(before,v,"version()",uintWord(1))
++        f.put(before,v,"epochDuration()",uintWord(1209600))
++        f.put(before,v,"burner()",addressWord(p.Treasury))
++        f.put(before,v,"delegator()",addressWord(d))
++        f.put(before,v,"slasher()",addressWord(s))
++        f.put(before,p.DelegatorFactory,"isEntity(address)",uintWord(1),addressWord(d))
++        f.put(before,p.SlasherFactory,"isEntity(address)",uintWord(1),addressWord(s))
++        f.put(before,d,"TYPE()",uintWord(3))
++        f.put(before,s,"TYPE()",uintWord(0))
++        f.put(before,d,"vault()",addressWord(v))
++        f.put(before,s,"vault()",addressWord(v))
++        f.put(before,d,"network()",addressWord(p.Network))
++        f.put(before,d,"operator()",addressWord(op))
++        f.put(before,p.OperatorRegistry,"isEntity(address)",uintWord(1),addressWord(op))
++        var weight Hash
++        stake(30000).FillBytes(weight[:])
++        f.put(before,d,"stakeAt(bytes32,address,uint48,bytes)",weight,p.Subnetwork,addressWord(op),uintWord(before.Time),uintWord(128),Hash{})
++    }
++    got,err:=LoadParentSchedule(context.Background(),f,p,7333,origin,epoch,10,12)
++    if err!=nil { t.Fatal(err) }
++    if got.Anchor!=Hash(before.Hash()) || got.Round!=round || len(got.Operators)!=1 || got.Operators[0].Stake.Cmp(stake(60000))!=0 { t.Fatal("snapshot aggregation mismatch") }
++    for _,leader:=range got.Leaders { if leader!=op { t.Fatal("incorrect selected operator") } }
++    f.final=11
++    if _,err:=LoadParentSchedule(context.Background(),f,p,7333,origin,epoch,10,12);err==nil { t.Fatal("unfinalized state accepted") }
++    f.final=12
++    if _,err:=LoadParentSchedule(context.Background(),f,p,7333,origin,epoch,11,12);err==nil { t.Fatal("post-beacon snapshot accepted") }
++    f.put(beacon,p.Quicknet,"roundRandomness(uint64)",Hash{},uintWord(round))
++    if _,err:=LoadParentSchedule(context.Background(),f,p,7333,origin,epoch,10,12);err==nil { t.Fatal("missing prescribed beacon accepted") }
++}
+diff --git a/arbos/curveyield/envelope.go b/arbos/curveyield/envelope.go
+new file mode 100644
+--- /dev/null
++++ b/arbos/curveyield/envelope.go
+@@ -0,0 +1,80 @@
++// Copyright 2026 CurveYield contributors.
++// SPDX-License-Identifier: MIT
++package curveyield
++
++import (
++    "errors"
++
++    "github.com/ethereum/go-ethereum/crypto"
++)
++
++// L2 payload kind 9 is unused in pinned Nitro parse_l2.go. The wrapper is
++// valid only on the custom consensus path, never on a legacy Nitro chain.
++// Existing batch segment encoding carries these bytes without modification.
++const (
++    SequencedEnvelopeKind byte = 9
++    envelopeHeaderSize = 1 + 65
++    // Pinned arbostypes.MaxL2MessageSize. The wrapper is part of that limit.
++    maxEnvelopeSize = 256 * 1024
++)
++
++// MessageContext is reconstructed from canonical state and message headers,
++// not supplied by the signed payload. A proof of the schedule's authority is
++// required before passing it here. The normal L1 poster stays unchanged.
++type MessageContext struct {
++    ChainID, Origin, Epoch, Position, Timestamp, ParentBlock, PreviousTimestamp uint64
++    Anchor, PreviousBlock Hash
++}
++
++func (c MessageContext) commitment(payload []byte) Commitment {
++    return Commitment{
++        ChainID:c.ChainID, Epoch:c.Epoch, Position:c.Position,
++        Timestamp:c.Timestamp, ParentBlock:c.ParentBlock, Anchor:c.Anchor,
++        PreviousBlock:c.PreviousBlock, Payload:Hash(crypto.Keccak256Hash(payload)),
++    }
++}
++
++func validEnvelopePayload(payload []byte) bool {
++    return len(payload)>0 && len(payload)<=maxEnvelopeSize-envelopeHeaderSize && payload[0]!=SequencedEnvelopeKind
++}
++
++// EncodeEnvelope uses the same digest as replay and the existing Nitro
++// signer callback shape (32-byte digest -> 65-byte ECDSA signature). No
++// redundant header fields or sender-controlled election inputs are encoded.
++func (s Schedule) EncodeEnvelope(c MessageContext, payload []byte, sign func([]byte)([]byte,error)) ([]byte,error) {
++    if !validEnvelopePayload(payload) || sign==nil {
++        return nil,errors.New("invalid normal sequencer payload")
++    }
++    if c.ChainID==0 || c.Anchor==(Hash{}) || c.Timestamp<=c.PreviousTimestamp {
++        return nil,errors.New("invalid canonical message context")
++    }
++    if _,err:=s.ProducerAt(c.Origin,c.Epoch,c.Timestamp);err!=nil { return nil,err }
++    commitment:=c.commitment(payload)
++    digest:=commitment.Digest()
++    signature,err:=sign(digest[:])
++    if err!=nil { return nil,err }
++    if _,err=s.verifySigner(commitment,signature,c.Origin,c.Epoch);err!=nil { return nil,err }
++    encoded:=make([]byte,envelopeHeaderSize+len(payload))
++    encoded[0]=SequencedEnvelopeKind
++    copy(encoded[1:envelopeHeaderSize],signature)
++    copy(encoded[envelopeHeaderSize:],payload)
++    return encoded,nil
++}
++
++// VerifyEnvelope reconstructs the signed commitment from the actual canonical
++// timestamp, parent block, position, previous block hash and payload. Feed and
++// replay must call this with identical independently validated state. Native
++// delayed-inbox messages are handled by the existing separate path.
++func (s Schedule) VerifyEnvelope(c MessageContext, encoded []byte) (Address,[]byte,error) {
++    if len(encoded)<=envelopeHeaderSize || len(encoded)>maxEnvelopeSize || encoded[0]!=SequencedEnvelopeKind {
++        return Address{},nil,errors.New("missing or invalid sequencer envelope")
++    }
++    payload:=encoded[envelopeHeaderSize:]
++    if !validEnvelopePayload(payload) {
++        return Address{},nil,errors.New("invalid sequenced payload")
++    }
++    commitment:=c.commitment(payload)
++    producer,err:=s.VerifyCommitment(commitment,encoded[1:envelopeHeaderSize],payload,c.ChainID,c.Origin,c.Epoch,c.Position,c.ParentBlock,c.PreviousTimestamp,c.Anchor,c.PreviousBlock)
++    if err!=nil { return Address{},nil,err }
++    return producer,payload,nil
++}
+diff --git a/arbos/curveyield/envelope_test.go b/arbos/curveyield/envelope_test.go
+new file mode 100644
+--- /dev/null
++++ b/arbos/curveyield/envelope_test.go
+@@ -0,0 +1,62 @@
++// SPDX-License-Identifier: MIT
++package curveyield
++
++import (
++    "bytes"
++    "testing"
++
++    "github.com/ethereum/go-ethereum/crypto"
++)
++
++func TestCanonicalEnvelope(t *testing.T) {
++    key,err:=crypto.ToECDSA(append(make([]byte,31),1))
++    if err!=nil { t.Fatal(err) }
++    op:=Address(crypto.PubkeyToAddress(key.PublicKey))
++    otherKey,err:=crypto.ToECDSA(append(make([]byte,31),2))
++    if err!=nil { t.Fatal(err) }
++    var s Schedule
++    for i:=range s { s[i]=op }
++    s[1]=Address(crypto.PubkeyToAddress(otherKey.PublicKey))
++    origin:=quicknetGenesis+BeaconLeadSeconds
++    var anchor,previous Hash
++    anchor[0]=1;previous[0]=2
++    c:=MessageContext{ChainID:7333,Origin:origin,Epoch:3,Position:42,Timestamp:origin+3*EpochSeconds,ParentBlock:101,PreviousTimestamp:origin+3*EpochSeconds-1,Anchor:anchor,PreviousBlock:previous}
++    payload:=[]byte{4,1,2,3}
++    sign:=func(d []byte)([]byte,error){return crypto.Sign(d,key)}
++    encoded,err:=s.EncodeEnvelope(c,payload,sign)
++    if err!=nil { t.Fatal(err) }
++    if len(encoded)!=len(payload)+66 { t.Fatal("unexpected envelope overhead") }
++    got,decoded,err:=s.VerifyEnvelope(c,encoded)
++    if err!=nil || got!=op || !bytes.Equal(payload,decoded) { t.Fatalf("roundtrip: %v",err) }
++    // Replaying the identical canonical payload produces the identical sender.
++    replay:=append([]byte(nil),encoded...)
++    got,decoded,err=s.VerifyEnvelope(c,replay)
++    if err!=nil || got!=op || !bytes.Equal(payload,decoded) { t.Fatalf("replay: %v",err) }
++    for _,mutate:=range []func(*MessageContext){
++        func(c *MessageContext){c.ChainID=7733},
++        func(c *MessageContext){c.Position++},
++        func(c *MessageContext){c.ParentBlock++},
++        func(c *MessageContext){c.Timestamp++},
++        func(c *MessageContext){c.Timestamp+=SlotSeconds},
++        func(c *MessageContext){c.PreviousTimestamp=c.Timestamp},
++        func(c *MessageContext){c.PreviousBlock[0]++},
++        func(c *MessageContext){c.Anchor[0]++},
++        func(c *MessageContext){c.Epoch++},
++    } {
++        changed:=c;mutate(&changed)
++        if _,_,err:=s.VerifyEnvelope(changed,replay);err==nil { t.Fatal("accepted different canonical context") }
++    }
++    replay[len(replay)-1]^=1
++    if _,_,err:=s.VerifyEnvelope(c,replay);err==nil { t.Fatal("accepted modified transaction bytes") }
++    if _,_,err:=s.VerifyEnvelope(c,payload);err==nil { t.Fatal("accepted unwrapped message") }
++    if _,_,err:=s.VerifyEnvelope(c,encoded[:65]);err==nil { t.Fatal("accepted truncated signature") }
++    if _,err:=s.EncodeEnvelope(c,encoded,sign);err==nil { t.Fatal("accepted nested envelope") }
++    if _,err:=s.EncodeEnvelope(c,nil,sign);err==nil { t.Fatal("accepted empty message") }
++    if _,err:=s.EncodeEnvelope(c,payload,func(d []byte)([]byte,error){return crypto.Sign(d,otherKey)});err==nil { t.Fatal("accepted unelected signer") }
++    largest:=make([]byte,maxEnvelopeSize-envelopeHeaderSize)
++    largest[0]=4
++    max,err:=s.EncodeEnvelope(c,largest,sign)
++    if err!=nil || len(max)!=maxEnvelopeSize { t.Fatalf("maximum message: %v",err) }
++    if _,_,err:=s.VerifyEnvelope(c,max);err!=nil { t.Fatal(err) }
++    if _,err:=s.EncodeEnvelope(c,append(largest,0),sign);err==nil { t.Fatal("accepted oversized message") }
++}
+diff --git a/arbos/curveyield/publication.go b/arbos/curveyield/publication.go
+new file mode 100644
+--- /dev/null
++++ b/arbos/curveyield/publication.go
+@@ -0,0 +1,159 @@
++// Copyright 2026 CurveYield contributors.
++// SPDX-License-Identifier: MIT
++package curveyield
++
++import (
++    "bytes"
++    "encoding/binary"
++    "errors"
++    "math/big"
++    "sort"
++
++    "github.com/ethereum/go-ethereum/common"
++    "github.com/ethereum/go-ethereum/crypto"
++)
++
++// SchedulePublicationKind is an unused L2 message kind in the pinned Nitro
++// parser. Only the canonical delayed inbox may carry a schedule publication.
++// The parent publisher must itself enforce snapshot and beacon verification.
++const SchedulePublicationKind byte = 10
++const publicationHeader = 1+3*8+2*32
++const operatorRecord = 20+32
++
++type Publication struct {
++    Epoch, Round, SnapshotTime uint64
++    Anchor, Randomness Hash
++    Operators []Operator
++}
++
++// EncodePublication uses fixed-width big-endian fields compatible with
++// Solidity abi.encodePacked. The receiver derives leaders rather than trusting
++// an independently supplied schedule. The sender must be the verified parent
++// contract; encoding data does not authorize its publication.
++func EncodePublication(p Publication) ([]byte,error) {
++    if len(p.Operators)==0 || len(p.Operators)>(maxEnvelopeSize-publicationHeader)/operatorRecord {
++        return nil,errors.New("invalid operator count")
++    }
++    ordered:=append([]Operator(nil),p.Operators...)
++    sort.Slice(ordered,func(i,j int)bool{return bytes.Compare(ordered[i].Address[:],ordered[j].Address[:])<0})
++    out:=make([]byte,publicationHeader+operatorRecord*len(ordered))
++    out[0]=SchedulePublicationKind
++    binary.BigEndian.PutUint64(out[1:9],p.Epoch)
++    binary.BigEndian.PutUint64(out[9:17],p.Round)
++    binary.BigEndian.PutUint64(out[17:25],p.SnapshotTime)
++    copy(out[25:57],p.Anchor[:])
++    copy(out[57:89],p.Randomness[:])
++    for i,op:=range ordered {
++        if op.Address==(Address{}) || op.Stake==nil || op.Stake.Sign()<=0 || op.Stake.BitLen()>256 || (i>0&&ordered[i-1].Address==op.Address) {
++            return nil,errors.New("invalid publication operator")
++        }
++        start:=publicationHeader+i*operatorRecord
++        copy(out[start:start+20],op.Address[:])
++        op.Stake.FillBytes(out[start+20:start+operatorRecord])
++    }
++    return out,nil
++}
++
++func decodePublication(data []byte) (Publication,error) {
++    var p Publication
++    if len(data)<publicationHeader+operatorRecord || len(data)>maxEnvelopeSize || data[0]!=SchedulePublicationKind || (len(data)-publicationHeader)%operatorRecord!=0 {
++        return p,errors.New("invalid schedule publication format")
++    }
++    p.Epoch=binary.BigEndian.Uint64(data[1:9])
++    p.Round=binary.BigEndian.Uint64(data[9:17])
++    p.SnapshotTime=binary.BigEndian.Uint64(data[17:25])
++    copy(p.Anchor[:],data[25:57]);copy(p.Randomness[:],data[57:89])
++    for start:=publicationHeader;start<len(data);start+=operatorRecord {
++        var op Address
++        copy(op[:],data[start:start+20])
++        weight:=new(big.Int).SetBytes(data[start+20:start+operatorRecord])
++        if op==(Address{}) || weight.Sign()==0 || (len(p.Operators)>0 && bytes.Compare(p.Operators[len(p.Operators)-1].Address[:],op[:])>=0) {
++            return Publication{},errors.New("noncanonical publication operators")
++        }
++        p.Operators=append(p.Operators,Operator{op,weight})
++    }
++    return p,nil
++}
++
++// ScheduleState is the existing Nitro storage.Storage Get/Set interface.
++// Callers use a dedicated ArbOS subspace and the enclosing StateDB journal
++// for atomicity and reorg rollback. No process-global or external RPC state.
++type ScheduleState interface {
++    Get(common.Hash)(common.Hash,error)
++    Set(common.Hash,common.Hash)error
++}
++
++type PublicationContext struct {
++    ChainID,Origin,ParentTimestamp uint64
++    // These fields are derived from canonical message metadata and the
++    // immutable genesis publisher configuration, never from the payload.
++    Publisher,Poster Address
++    Delayed bool
++}
++
++// Native ERC20Inbox applies this exact modulo-2^160 alias to the L1 sender.
++func publisherAlias(a Address) Address {
++    offset:=common.HexToAddress("0x1111000000000000000000000000000000001111")
++    sum:=new(big.Int).Add(new(big.Int).SetBytes(a[:]),new(big.Int).SetBytes(offset[:]))
++    return Address(common.BytesToAddress(sum.Bytes()))
++}
++
++func scheduleKey(epoch uint64,index byte) common.Hash {
++    var n [9]byte
++    binary.BigEndian.PutUint64(n[:8],epoch);n[8]=index
++    return crypto.Keccak256Hash([]byte("CurveYield/epoch-schedule/v1"),n[:])
++}
++
++// AcceptPublication stores a schedule only from the authenticated canonical
++// delayed-inbox sender. The caller must establish Delayed from the native
++// delayed-message counter, and Publisher from genesis (not a caller option).
++// A valid authenticated message is insufficient to prove parent finality on
++// its own; canonical parent finality and the publisher's verified facts remain
++// separate protocol obligations. No unsigned normal-batch activation path.
++func AcceptPublication(state ScheduleState,c PublicationContext,data []byte) error {
++    if c.ChainID==0 || c.Publisher==(Address{}) || !c.Delayed || c.Poster!=publisherAlias(c.Publisher) {
++        return errors.New("unauthenticated schedule publication")
++    }
++    p,err:=decodePublication(data)
++    if err!=nil { return err }
++    round,release,err:=BeaconRound(c.Origin,p.Epoch)
++    if err!=nil || p.Round!=round || p.SnapshotTime>=release || c.ParentTimestamp<release || c.ParentTimestamp>=c.Origin+p.Epoch*EpochSeconds {
++        return errors.New("publication outside prescribed election interval")
++    }
++    schedule,err:=DeriveSchedule(c.ChainID,c.Origin,p.Epoch,p.Round,p.Anchor,p.Randomness,p.Operators)
++    if err!=nil { return err }
++    // Anchor is the completion marker, written last; existing epochs cannot
++    // be overwritten. StateDB snapshot/revert wraps all writes at the caller.
++    marker:=scheduleKey(p.Epoch,0)
++    old,err:=state.Get(marker)
++    if err!=nil { return err }
++    if old!=(common.Hash{}) { return errors.New("epoch schedule already committed") }
++    // Pack 32 addresses into twenty storage words instead of 32 words.
++    var packed [SlotsPerEpoch*20]byte
++    for i,leader:=range schedule { copy(packed[i*20:(i+1)*20],leader[:]) }
++    for i:=0;i<len(packed)/32;i++ {
++        if err=state.Set(scheduleKey(p.Epoch,byte(i+1)),common.BytesToHash(packed[i*32:(i+1)*32]));err!=nil { return err }
++    }
++    return state.Set(marker,common.Hash(p.Anchor))
++}
++
++// ReadCommittedSchedule is deterministic in both native and WASM replay,
++// using only the previous canonical state. A missing epoch never elects a
++// fallback operator.
++func ReadCommittedSchedule(state ScheduleState,epoch uint64) (Hash,Schedule,error) {
++    var schedule Schedule
++    anchor,err:=state.Get(scheduleKey(epoch,0))
++    if err!=nil { return Hash{},schedule,err }
++    if anchor==(common.Hash{}) { return Hash{},schedule,errors.New("epoch schedule not committed") }
++    var packed [SlotsPerEpoch*20]byte
++    for i:=0;i<len(packed)/32;i++ {
++        word,e:=state.Get(scheduleKey(epoch,byte(i+1)))
++        if e!=nil { return Hash{},Schedule{},e }
++        copy(packed[i*32:(i+1)*32],word[:])
++    }
++    for i:=range schedule {
++        copy(schedule[i][:],packed[i*20:(i+1)*20])
++        if schedule[i]==(Address{}) { return Hash{},Schedule{},errors.New("invalid committed schedule") }
++    }
++    return Hash(anchor),schedule,nil
++}
+diff --git a/arbos/curveyield/publication_test.go b/arbos/curveyield/publication_test.go
+new file mode 100644
+--- /dev/null
++++ b/arbos/curveyield/publication_test.go
+@@ -0,0 +1,71 @@
++// SPDX-License-Identifier: MIT
++package curveyield
++
++import (
++    "bytes"
++    "testing"
++
++    "github.com/ethereum/go-ethereum/common"
++    "github.com/ethereum/go-ethereum/crypto"
++)
++
++type scheduleFixture map[common.Hash]common.Hash
++func (f scheduleFixture) Get(k common.Hash)(common.Hash,error){return f[k],nil}
++func (f scheduleFixture) Set(k,v common.Hash)error{f[k]=v;return nil}
++
++func TestSchedulePublication(t *testing.T) {
++    key,err:=crypto.ToECDSA(append(make([]byte,31),1))
++    if err!=nil { t.Fatal(err) }
++    op:=Address(crypto.PubkeyToAddress(key.PublicKey))
++    origin:=quicknetGenesis+BeaconLeadSeconds
++    epoch:=uint64(3)
++    round,release,err:=BeaconRound(origin,epoch)
++    if err!=nil { t.Fatal(err) }
++    var anchor,randomness Hash
++    anchor[0]=1;randomness[0]=2
++    p:=Publication{Epoch:epoch,Round:round,SnapshotTime:release-1,Anchor:anchor,Randomness:randomness,Operators:[]Operator{{addr(8),stake(49999)},{op,stake(50000)}}}
++    data,err:=EncodePublication(p)
++    if err!=nil { t.Fatal(err) }
++    p.Operators[0],p.Operators[1]=p.Operators[1],p.Operators[0]
++    reordered,err:=EncodePublication(p)
++    if err!=nil || !bytes.Equal(data,reordered) { t.Fatal("noncanonical ordering") }
++    c:=PublicationContext{ChainID:7333,Origin:origin,ParentTimestamp:release+1,Publisher:addr(9),Poster:publisherAlias(addr(9)),Delayed:true}
++    if c.Poster!=Address(common.HexToAddress("0x111100000000000000000000000000000000111a")) { t.Fatal("incorrect parent alias") }
++    store:=make(scheduleFixture)
++    if _,_,err:=ReadCommittedSchedule(store,epoch);err==nil { t.Fatal("uncommitted epoch read") }
++    for _,mutate:=range []func(*PublicationContext){
++        func(c *PublicationContext){c.Delayed=false},
++        func(c *PublicationContext){c.Poster=addr(9)},
++        func(c *PublicationContext){c.Poster=publisherAlias(addr(10))},
++        func(c *PublicationContext){c.Publisher=Address{}},
++        func(c *PublicationContext){c.ParentTimestamp=release-1},
++        func(c *PublicationContext){c.ParentTimestamp=origin+epoch*EpochSeconds},
++    }{
++        bad:=c;mutate(&bad)
++        if err:=AcceptPublication(store,bad,data);err==nil || len(store)!=0 { t.Fatal("accepted invalid publication") }
++    }
++    if err:=AcceptPublication(store,c,data[:len(data)-1]);err==nil || len(store)!=0 { t.Fatal("accepted truncated publication") }
++    if err:=AcceptPublication(store,c,data);err!=nil { t.Fatal(err) }
++    if len(store)!=21 { t.Fatal("unexpected storage count") }
++    got,schedule,err:=ReadCommittedSchedule(store,epoch)
++    if err!=nil || got!=anchor { t.Fatalf("committed schedule: %v",err) }
++    for _,leader:=range schedule { if leader!=op { t.Fatal("incorrect elected operator") } }
++    // Independent replay reconstructs the same committed state.
++    replay:=make(scheduleFixture)
++    if err:=AcceptPublication(replay,c,data);err!=nil { t.Fatal(err) }
++    for k,v:=range store { if replay[k]!=v { t.Fatal("replay divergence") } }
++    if err:=AcceptPublication(store,c,data);err==nil { t.Fatal("duplicate epoch accepted") }
++    p.Anchor[0]++
++    conflict,err:=EncodePublication(p)
++    if err!=nil { t.Fatal(err) }
++    if err:=AcceptPublication(store,c,conflict);err==nil { t.Fatal("committed epoch replaced") }
++    var previous Hash;previous[0]=3
++    mc:=MessageContext{ChainID:7333,Origin:origin,Epoch:epoch,Position:1,Timestamp:origin+epoch*EpochSeconds,ParentBlock:123,PreviousTimestamp:origin+epoch*EpochSeconds-1,Anchor:got,PreviousBlock:previous}
++    payload:=[]byte{4,1,2}
++    signed,err:=schedule.EncodeEnvelope(mc,payload,func(d []byte)([]byte,error){return crypto.Sign(d,key)})
++    if err!=nil { t.Fatal(err) }
++    _,rs,err:=ReadCommittedSchedule(replay,epoch)
++    if err!=nil { t.Fatal(err) }
++    producer,decoded,err:=rs.VerifyEnvelope(mc,signed)
++    if err!=nil || producer!=op || !bytes.Equal(payload,decoded) { t.Fatal("committed schedule could not authenticate payload") }
++}
