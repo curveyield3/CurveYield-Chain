@@ -1092,7 +1092,7 @@ jobs:
               git submodule status node/upstream >> evidence/toolchain.txt
               (
                 cd node/upstream
-                git submodule update --init --recursive go-ethereum contracts contracts-legacy safe-smart-account contracts-local/lib/openzeppelin-contracts contracts-local/src/precompiles brotli
+                git submodule update --init --recursive go-ethereum contracts contracts-legacy safe-smart-account contracts-local/lib/openzeppelin-contracts contracts-local/src/precompiles brotli crates/tools/wasmer crates/wasm-libraries/soft-float/SoftFloat
                 git submodule status --recursive
                 git apply --check --unidiff-zero ../../sequencer/patches/nitro-election-v8.patch
                 git apply --unidiff-zero ../../sequencer/patches/nitro-election-v8.patch
