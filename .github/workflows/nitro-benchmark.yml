@@ -1168,7 +1168,7 @@ jobs:
           path: evidence/
           retention-days: 14
   testnet-handoff-driver:
-    if: (github.event_name == 'workflow_dispatch' && inputs.profile == 'testnet-handoff-driver') || (github.event_name == 'push' && github.event.head_commit.message == 'Live testnet handoff: start v1')
+    if: (github.event_name == 'workflow_dispatch' && inputs.profile == 'testnet-handoff-driver') || (github.event_name == 'push' && github.event.head_commit.message == 'Live testnet handoff start v1')
     runs-on: ubuntu-latest
     timeout-minutes: 360
     concurrency:
