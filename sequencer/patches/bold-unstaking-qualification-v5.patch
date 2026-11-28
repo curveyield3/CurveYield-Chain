@@ -12,18 +12,25 @@ diff --git a/test/foundry/Rollup.t.sol b/test/foundry/Rollup.t.sol
  import "../../src/rollup/RollupAdminLogic.sol";
  import "../../src/rollup/RollupCreator.sol";
  
-@@ -26,7 +28,9 @@
+@@ -26,7 +28,16 @@
  import "@openzeppelin/contracts/proxy/transparent/TransparentUpgradeableProxy.sol";
  import "@openzeppelin/contracts-upgradeable/utils/Create2Upgradeable.sol";
  
 -contract RollupTest is Test {
 +interface ICYDForkFixture is IERC20 { function mint(address,uint256) external; }
 +
++// Foundry's fork EVM does not implement ArbOS precompiles. Only the two
++// host-detection/assertion-indexing methods needed by this payout fixture are modeled.
++contract CYDForkArbSys {
++    function arbOSVersion() external pure returns (uint256) { return 1; }
++    function arbBlockNumber() external view returns (uint256) { return block.number; }
++}
++
 +contract CYDStakingTemplateQualificationV1 is Test {
      using GlobalStateLib for GlobalState;
      using AssertionStateLib for AssertionState;
  
-@@ -43,7 +47,7 @@
+@@ -43,7 +54,7 @@
      address constant anyTrustFastConfirmer = address(300001);
  
      bytes32 constant WASM_MODULE_ROOT = keccak256("WASM_MODULE_ROOT");
@@ -32,7 +39,7 @@ diff --git a/test/foundry/Rollup.t.sol b/test/foundry/Rollup.t.sol
      uint256 constant MINI_STAKE_VALUE = 2;
      uint64 constant CONFIRM_PERIOD_BLOCKS = 100;
      uint256 constant MAX_DATA_SIZE = 117964;
-@@ -54,7 +58,14 @@
+@@ -54,7 +65,14 @@
  
      uint256 constant LAYERZERO_BLOCKEDGE_HEIGHT = 2 ** 5;
  
@@ -48,7 +55,7 @@ diff --git a/test/foundry/Rollup.t.sol b/test/foundry/Rollup.t.sol
      RollupProxy rollup;
      RollupUserLogic userRollup;
      RollupAdminLogic adminRollup;
-@@ -89,37 +100,48 @@
+@@ -89,37 +107,49 @@
          address validatorWalletCreator
      );
  
@@ -108,6 +115,7 @@ diff --git a/test/foundry/Rollup.t.sol b/test/foundry/Rollup.t.sol
 +
 +    function setUp() public {
 +        require(block.chainid==42161, "expected Arbitrum One fork");
++        vm.etch(address(100), type(CYDForkArbSys).runtimeCode);
 +        _deployBridgeTemplates();
 +        token=IERC20(_deployFixture("test/foundry/fixtures/CYDArtifact.json",abi.encode(address(this))));
 +        megaFreezer=_deployFixture("test/foundry/fixtures/MegaFreezerArtifact.json",
@@ -128,7 +136,7 @@ diff --git a/test/foundry/Rollup.t.sol b/test/foundry/Rollup.t.sol
          DeployHelper deployHelper = new DeployHelper();
          IUpgradeExecutor upgradeExecutorLogic = new UpgradeExecutorMock();
          RollupCreator rollupCreator = new RollupCreator(
-@@ -139,8 +161,7 @@
+@@ -139,8 +169,7 @@
              MachineStatus.FINISHED,
              bytes32(0)
          );
@@ -138,7 +146,7 @@ diff --git a/test/foundry/Rollup.t.sol b/test/foundry/Rollup.t.sol
  
          uint256[] memory miniStakeValues = new uint256[](5);
          miniStakeValues[0] = 1 ether;
-@@ -198,7 +219,7 @@
+@@ -198,7 +227,7 @@
              config: config,
              validators: new address[](0),
              maxDataSize: MAX_DATA_SIZE,
@@ -147,7 +155,7 @@ diff --git a/test/foundry/Rollup.t.sol b/test/foundry/Rollup.t.sol
              deployFactoriesToL2: false,
              maxFeePerGasForRetryables: 0,
              batchPosters: new address[](0),
-@@ -249,22 +270,22 @@
+@@ -249,22 +278,22 @@
          // TODO: determine if challengeManager should be permissionless at the stage
          token.approve(address(challengeManager), type(uint256).max);
  
@@ -176,7 +184,7 @@ diff --git a/test/foundry/Rollup.t.sol b/test/foundry/Rollup.t.sol
          vm.prank(validator3);
          token.approve(address(userRollup), type(uint256).max);
          vm.prank(validator3);
-@@ -1776,7 +1797,68 @@
+@@ -1776,7 +1805,68 @@
          });
      }
  
