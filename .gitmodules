@@ -25,3 +25,7 @@
 [submodule "contracts/nitro-contracts"]
 	path = contracts/nitro-contracts
 	url = https://github.com/OffchainLabs/nitro-contracts.git
+
+[submodule "contracts/lib/layerzero-v2"]
+	path = contracts/lib/layerzero-v2
+	url = https://github.com/LayerZero-Labs/LayerZero-v2.git

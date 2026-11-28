@@ -1062,7 +1062,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        component: ${{ startsWith(github.event.head_commit.message, 'Phase 1 contract build wCYDx') && fromJSON('["tokens"]') || fromJSON('["tokens","pricer","quicknet","symbiotic","yield-bridge"]') }}
+        component: ${{ startsWith(github.event.head_commit.message, 'Phase 1 contract build freezer') && fromJSON('["freezer"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build wCYDx') && fromJSON('["tokens"]') || fromJSON('["tokens","freezer","pricer","quicknet","symbiotic","yield-bridge"]') }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -1073,7 +1073,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '20'
-      - name: Compile pinned sources and qualify wCYDx on isolated parent fork
+      - name: Compile pinned sources and qualify selected contracts on isolated parent fork
         shell: bash
         env:
           COMPONENT: ${{ matrix.component }}
@@ -1094,6 +1094,18 @@ jobs:
                 block=528220085
                 printf 'chain=42161\nblock=%s\n' "$block" > ../evidence/wcydx-fork.txt
                 forge test --use 0.8.25 --evm-version cancun --skip WETH9.sol --match-path test/CurveYieldXTokenQualificationV1.t.sol --fork-url "$rpc" --fork-block-number "$block" -vv
+              ) 2>&1 | tee evidence/compile.log
+              ;;
+            freezer)
+              git submodule update --init contracts/lib/openzeppelin-contracts contracts/lib/layerzero-v2
+              git submodule status contracts/lib/openzeppelin-contracts contracts/lib/layerzero-v2 >> evidence/toolchain.txt
+              (
+                cd contracts
+                forge build src/PermanentFreezer.sol --use 0.8.25 --evm-version cancun --out out-modern --build-info --sizes
+                rpc=https://arb1.arbitrum.io/rpc
+                block=528220085
+                printf 'chain=42161\nblock=%s\n' "$block" > ../evidence/freezer-fork.txt
+                forge test --use 0.8.25 --evm-version cancun --skip WETH9.sol --match-path test/PermanentFreezerQualificationV1.t.sol --fork-url "$rpc" --fork-block-number "$block" -vv
               ) 2>&1 | tee evidence/compile.log
               ;;
             pricer)
