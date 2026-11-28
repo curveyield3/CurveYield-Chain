@@ -22,6 +22,7 @@ on:
       - 'bridge/patches/native-fee-runtime-v1.patch'
       - 'bridge/patches/ybb-litro-fixture-v3.patch'
       - 'bridge/patches/ybb-litro-fixture-v4.patch'
+      - 'bridge/patches/ybb-litro-fixture-v5.patch'
 permissions:
   contents: read
 jobs:
@@ -1071,7 +1072,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        component: ${{ startsWith(github.event.head_commit.message, 'Phase 1 contract build fees') && fromJSON('["fee-runtime"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build yield-bridge-runtime') && fromJSON('["yield-bridge-runtime"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build yield-bridge') && fromJSON('["yield-bridge"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build pricer') && fromJSON('["pricer"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build bold') && fromJSON('["bold"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build freezer') && fromJSON('["freezer"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build wCYDx') && fromJSON('["tokens"]') || fromJSON('["tokens","freezer","pricer","bold","yield-bridge"]') }}
+        component: ${{ startsWith(github.event.head_commit.message, 'Phase 1 contract build wrapped-runtime') && fromJSON('["wrapped-runtime"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build fees') && fromJSON('["fee-runtime"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build yield-bridge-runtime') && fromJSON('["yield-bridge-runtime"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build yield-bridge') && fromJSON('["yield-bridge"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build pricer') && fromJSON('["pricer"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build bold') && fromJSON('["bold"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build freezer') && fromJSON('["freezer"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build wCYDx') && fromJSON('["tokens"]') || fromJSON('["tokens","freezer","pricer","bold","yield-bridge"]') }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -1083,7 +1084,7 @@ jobs:
         with:
           node-version: '20'
       - name: Start upstream authorized custom-gas-token local L3
-        if: (matrix.component == 'yield-bridge-runtime' || matrix.component == 'fee-runtime')
+        if: (matrix.component == 'yield-bridge-runtime' || matrix.component == 'fee-runtime' || matrix.component == 'wrapped-runtime')
         id: ybb-local
         uses: OffchainLabs/arbitrum-litro@69d62d094d7450a4a3597d5ee71ccbfc511c7b88
         with:
@@ -1217,7 +1218,7 @@ jobs:
                 yarn hardhat test --no-compile test-e2e/ybbBridge.ts --grep 'allocates native execution fees'
               ) 2>&1 | tee evidence/compile.log
               ;;
-            yield-bridge-runtime)
+            yield-bridge-runtime|wrapped-runtime)
               git submodule update --init bridge/upstream
               git submodule status bridge/upstream >> evidence/toolchain.txt
               # Only local disposable L2/L3 endpoints. Never submit to a public parent.
@@ -1228,20 +1229,37 @@ jobs:
               test "$ARBITRUM_TESTNODE_VARIANT" = l3-custom-18
               export PARENT_WETH_OVERRIDE=$(jq -er '.l2Network.tokenBridge.childWeth | select(type=="string" and startswith("0x"))' "$ARBITRUM_TESTNODE_L1L2_NETWORK_PATH")
               printf 'parentWeth=%s\n' "$PARENT_WETH_OVERRIDE" | tee -a evidence/ybb-runtime.txt
+              fixture=../patches/ybb-litro-fixture-v4.patch
+              if [ "$COMPONENT" = wrapped-runtime ]; then
+                git submodule update --init contracts/lib/openzeppelin-contracts contracts/lib/layerzero-v2
+                (
+                  cd contracts
+                  forge build src/CurveYieldXToken.sol src/PermanentFreezer.sol --use 0.8.25 --evm-version cancun --out out-modern --build-info --sizes
+                  forge build src/WETH9.sol --use 0.5.17 --evm-version istanbul --out out-legacy --build-info --sizes
+                ) 2>&1 | tee evidence/wrapped-native-build.log
+                export WCYD_ARTIFACT="$PWD/contracts/out-legacy/WETH9.sol/WETH9.json"
+                export WCYDX_ARTIFACT="$PWD/contracts/out-modern/CurveYieldXToken.sol/CurveYieldXToken.json"
+                export FREEZER_CUSTODY_ARTIFACT="$PWD/contracts/out-modern/PermanentFreezer.sol/FreezerCustody.json"
+                fixture=../patches/ybb-litro-fixture-v5.patch
+              fi
               (
                 cd bridge/upstream
                 git apply --unidiff-zero --check ../patches/ybb-deployment-v2.patch
                 git apply --unidiff-zero ../patches/ybb-deployment-v2.patch
                 git diff -- scripts/deployment > ../../evidence/ybb-deployment.patch
-                git apply --unidiff-zero --check ../patches/ybb-litro-fixture-v4.patch
-                git apply --unidiff-zero ../patches/ybb-litro-fixture-v4.patch
+                git apply --unidiff-zero --check "$fixture"
+                git apply --unidiff-zero "$fixture"
                 # SDK 4.0.5 fixes BoLD assertion event ranges on an Arbitrum parent.
                 yarn add --dev --exact @arbitrum/sdk@4.0.5
                 node -e 'if (require("@arbitrum/sdk/package.json").version !== "4.0.5") process.exit(1)'
                 git diff -- package.json yarn.lock > ../../evidence/ybb-sdk-upgrade.patch
                 yarn build
                 yarn tsc --noEmit --skipLibCheck --strict --target es2018 --module commonjs --esModuleInterop --resolveJsonModule scripts/deployment/createTokenBridge.ts scripts/deployment/deployTokenBridgeCreator.ts
-                yarn hardhat test --no-compile test-e2e/ybbBridge.ts
+                if [ "$COMPONENT" = wrapped-runtime ]; then
+                  yarn hardhat test --no-compile test-e2e/ybbBridge.ts --grep 'integrates wrapped native gas token'
+                else
+                  yarn hardhat test --no-compile test-e2e/ybbBridge.ts
+                fi
               ) 2>&1 | tee evidence/compile.log
               ;;
             yield-bridge)
@@ -1264,7 +1282,7 @@ jobs:
               ;;
           esac
       - name: Collect local runtime diagnostics and stop
-        if: always() && (matrix.component == 'yield-bridge-runtime' || matrix.component == 'fee-runtime')
+        if: always() && (matrix.component == 'yield-bridge-runtime' || matrix.component == 'fee-runtime' || matrix.component == 'wrapped-runtime')
         run: |
           mkdir -p evidence
           docker logs --tail 500 curveyield-ybb-runtime > evidence/ybb-nitro.log 2>&1 || true
