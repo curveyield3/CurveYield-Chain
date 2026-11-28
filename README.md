@@ -17,8 +17,8 @@ The complete project plan, architecture, research, benchmark measurements, recov
 - [Active testnet chain info v2](node/chain-info-v2.json)
 - [Active observer configuration v2](node/observer-v2.json)
 - [Single-sequencer qualification overlay v2](node/sequencer-v2.json)
-- [Yield Bridge design v17](docs/yield-bridge-v17.md)
-- [Yield Bridge configuration v17](bridge/config-v17.json)
+- [Yield Bridge design v18](docs/yield-bridge-v18.md)
+- [Yield Bridge configuration v18](bridge/config-v18.json)
 - [Candidate RPC configuration](docs/parent-rpc-v2.yaml)
 
 ## Current milestone
@@ -58,3 +58,5 @@ Use the pinned Apache-2.0 native Arbitrum Yield Bridge integration at `bridge/up
 Yield-bearing parent WETH is required. Planned mainnet uses CurveYield (CYD), a standard mintable native gas token with a permanent one-billion-token issuance cap. Initial fee pricing is owner-adjustable, later sourced from an ETH/CYD pool; existing testnet remains ETH-based. The standard wrapped-native token is wCYD; the supplied XToken share representation is CurveYield Vault (wCYDx), backed by wCYD. ERC-4626 native backing integration remains pending.
 
 Tradable token design requires an immediate-transfer tax and public delayed untaxed settlement; native fee token must remain Nitro-compatible. Planned mainnet minimum execution gas price: 3,000 gwei CYD, with 70% treasury and 10% operating-cost allocation of execution revenue (remaining 20% proposed for bonded sequencer rewards; not confirmed), and separate dynamic parent data-cost recovery.
+
+Planned mainnet execution block interval: 1 second (maximum production rate); sequencer slot and epoch timing remain open.
