@@ -1076,7 +1076,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        component: ${{ startsWith(github.event.head_commit.message, 'Phase 1 contract build cyd-runtime') && fromJSON('["cyd-runtime"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build cyd-genesis') && fromJSON('["cyd-genesis"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build custom-gas-resources') && fromJSON('["custom-gas-resources"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build wrapped-runtime') && fromJSON('["wrapped-runtime"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build fee-payout') && fromJSON('["fee-payout"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build fees') && fromJSON('["fee-runtime"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build yield-precision') && fromJSON('["yield-precision"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build yield-bridge-runtime') && fromJSON('["yield-bridge-runtime"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build yield-surplus') && fromJSON('["yield-surplus"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build yield-bridge') && fromJSON('["yield-bridge"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build pricer') && fromJSON('["pricer"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build bold') && fromJSON('["bold"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build freezer') && fromJSON('["freezer"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build wCYDx') && fromJSON('["tokens"]') || fromJSON('["tokens","freezer","pricer","bold","yield-bridge"]') }}
+        component: ${{ startsWith(github.event.head_commit.message, 'Phase 1 contract build cyd-replay') && fromJSON('["cyd-replay"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build cyd-runtime') && fromJSON('["cyd-runtime"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build cyd-genesis') && fromJSON('["cyd-genesis"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build custom-gas-resources') && fromJSON('["custom-gas-resources"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build wrapped-runtime') && fromJSON('["wrapped-runtime"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build fee-payout') && fromJSON('["fee-payout"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build fees') && fromJSON('["fee-runtime"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build yield-precision') && fromJSON('["yield-precision"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build yield-bridge-runtime') && fromJSON('["yield-bridge-runtime"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build yield-surplus') && fromJSON('["yield-surplus"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build yield-bridge') && fromJSON('["yield-bridge"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build pricer') && fromJSON('["pricer"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build bold') && fromJSON('["bold"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build freezer') && fromJSON('["freezer"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build wCYDx') && fromJSON('["tokens"]') || fromJSON('["tokens","freezer","pricer","bold","yield-bridge"]') }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -1088,7 +1088,7 @@ jobs:
         with:
           node-version: '20'
       - name: Start upstream authorized custom-gas-token local L3
-        if: (matrix.component == 'yield-bridge-runtime' || matrix.component == 'yield-precision' || matrix.component == 'fee-runtime' || matrix.component == 'fee-payout' || matrix.component == 'wrapped-runtime' || matrix.component == 'custom-gas-resources' || matrix.component == 'cyd-genesis' || matrix.component == 'cyd-runtime')
+        if: (matrix.component == 'yield-bridge-runtime' || matrix.component == 'yield-precision' || matrix.component == 'fee-runtime' || matrix.component == 'fee-payout' || matrix.component == 'wrapped-runtime' || matrix.component == 'custom-gas-resources' || matrix.component == 'cyd-genesis' || matrix.component == 'cyd-runtime' || matrix.component == 'cyd-replay')
         id: ybb-local
         uses: OffchainLabs/arbitrum-litro@69d62d094d7450a4a3597d5ee71ccbfc511c7b88
         with:
@@ -1107,7 +1107,7 @@ jobs:
           mkdir -p evidence
           { git rev-parse HEAD; forge --version; node --version; } > evidence/toolchain.txt
           case "$COMPONENT" in
-            cyd-genesis|cyd-runtime)
+            cyd-genesis|cyd-runtime|cyd-replay)
               # Separate disposable rollup on Litro's local parent. Existing L3 unchanged.
               test "$ARBITRUM_TESTNODE_L2_RPC_URL" = http://127.0.0.1:8547
               test "$ARBITRUM_TESTNODE_VARIANT" = l3-custom-18
@@ -1213,7 +1213,7 @@ jobs:
               const result={parentChainId:412346,childChainId:333334,rollup:deployed.rollup,bridge:deployed.bridge,inbox:deployed.inbox,sequencerInbox:deployed['sequencer-inbox'],nativeToken:bridgeToken,stakeToken,feeTokenPricer:configuredPricer,cydDeploymentHash:cyd.hash,pricerDeploymentHash:pricer.hash,testRate:'1000000000000000000',wasmModuleRoot,scope:'disposable core deployment only; upstream unmodified BoLD templates, no child node startup or public deployment'};
               writeFileSync(resolve(process.env.CYD_EVIDENCE,'cyd-local-genesis.json'),JSON.stringify(result,null,2));
               console.log('CYD genesis deployment verified',JSON.stringify(result));
-              if (process.env.COMPONENT === 'cyd-runtime') {
+              if (['cyd-runtime','cyd-replay'].includes(process.env.COMPONENT)) {
                 const info=read(resolve(dir,'chain-info.json'));
                 info[0]['chain-id']=333334;
                 const nodeConfig={
@@ -1230,7 +1230,7 @@ jobs:
           JS
               ) 2>&1 | tee evidence/cyd-local-deployment.log
               test -s evidence/cyd-local-genesis.json
-              if [ "$COMPONENT" = cyd-runtime ]; then
+              if [ "$COMPONENT" = cyd-runtime ] || [ "$COMPONENT" = cyd-replay ]; then
                 image=offchainlabs/nitro-node:v3.12.4-960ca0a@sha256:bb490fc886460c57f8d10f0cd8df9fc2180ba790583f0c35d89302d954218017
                 docker run -d --name curveyield-cyd-child --network host --no-healthcheck --mount "type=bind,source=$CYD_LOCAL_DIR/cyd-node.private.json,target=/tmp/cyd-node.json,readonly" --entrypoint /usr/local/bin/nitro "$image" \
                   --conf.file=/tmp/cyd-node.json --validation.wasm.allowed-wasm-module-roots /home/user/nitro-legacy/machines,/home/user/target/machines \
@@ -1278,6 +1278,94 @@ jobs:
           JS
                 ) 2>&1 | tee evidence/cyd-native-credit.log
                 test -s evidence/cyd-native-credit.json
+                if [ "$COMPONENT" = cyd-replay ]; then
+                  (
+                    cd "$litro/packages/core"
+                    node --input-type=module <<'JS'
+              import { readFileSync, writeFileSync } from 'node:fs';
+              import { resolve } from 'node:path';
+              import { createPublicClient, createWalletClient, http, parseAbi, parseEther } from 'viem';
+              import { privateKeyToAccount } from 'viem/accounts';
+              import { accounts } from './dist/accounts.js';
+              import { publicClient } from './dist/rpc.js';
+              const rpc='http://127.0.0.1:8649';
+              const l3=createPublicClient({transport:http(rpc)});
+              const parent=publicClient('http://127.0.0.1:8547');
+              if(await l3.getChainId()!==333334||await parent.getChainId()!==412346)throw Error('Wrong local chains');
+              const g=JSON.parse(readFileSync(resolve(process.env.CYD_EVIDENCE,'cyd-local-genesis.json'),'utf8'));
+              const account=privateKeyToAccount(accounts.funnel.privateKey);
+              const wallet=createWalletClient({account,transport:http(rpc)});
+              const recipient='0x000000000000000000000000000000000000dEaD';
+              const value=parseEther('0.1');
+              const beforeSender=await l3.getBalance({address:account.address});
+              const beforeRecipient=await l3.getBalance({address:recipient});
+              const hash=await wallet.sendTransaction({to:recipient,value,chain:null});
+              const receipt=await l3.waitForTransactionReceipt({hash});
+              if(receipt.status!=='success')throw Error('Local native transfer failed');
+              const afterSender=await l3.getBalance({address:account.address,blockNumber:receipt.blockNumber});
+              const afterRecipient=await l3.getBalance({address:recipient,blockNumber:receipt.blockNumber});
+              const fee=receipt.gasUsed*receipt.effectiveGasPrice;
+              if(beforeSender-afterSender!==value+fee||afterRecipient-beforeRecipient!==value||fee<=0n)throw Error('Native CYD transfer accounting mismatch');
+              const block=await l3.getBlock({blockNumber:receipt.blockNumber});
+              let batch;
+              for(let i=0;i<90;i++){
+                try {
+                  batch=await l3.readContract({address:'0x00000000000000000000000000000000000000C8',abi:parseAbi(['function findBatchContainingBlock(uint64) view returns (uint64)']),functionName:'findBatchContainingBlock',args:[receipt.blockNumber]});
+                  break;
+                }catch{}
+                await new Promise(r=>setTimeout(r,2000));
+              }
+              if(batch===undefined)throw Error('Native transfer batch not published');
+              const record={chainId:333334,hash,blockNumber:receipt.blockNumber,blockHash:block.hash,stateRoot:block.stateRoot,receiptsRoot:block.receiptsRoot,transactionsRoot:block.transactionsRoot,recipient,sender:account.address,value,fee,gasUsed:receipt.gasUsed,recipientBalance:afterRecipient,senderBalance:afterSender,batch};
+              const json=JSON.stringify(record,(_,v)=>typeof v==='bigint'?v.toString():v,2);
+              writeFileSync(resolve(process.env.CYD_EVIDENCE,'cyd-published-transfer.json'),json);
+              console.log('CYD published transfer verified',json);
+          JS
+                  ) 2>&1 | tee evidence/cyd-transfer.log
+                  docker stop -t 20 curveyield-cyd-child
+                  docker run -d --name curveyield-cyd-replay --network host --no-healthcheck --mount "type=bind,source=$CYD_LOCAL_DIR/cyd-node.private.json,target=/tmp/cyd-node.json,readonly" --entrypoint /bin/sh "$image" -ec '
+                    mkdir -p /tmp/cyd-replay-global /tmp/cyd-replay-chain
+                    test -z "$(ls -A /tmp/cyd-replay-global)"
+                    test -z "$(ls -A /tmp/cyd-replay-chain)"
+                    echo EMPTY_DATABASE_CONFIRMED
+                    exec /usr/local/bin/nitro "$@"
+                  ' sh --conf.file=/tmp/cyd-node.json \
+                    --validation.wasm.allowed-wasm-module-roots /home/user/nitro-legacy/machines,/home/user/target/machines \
+                    --persistent.global-config=/tmp/cyd-replay-global --persistent.chain=/tmp/cyd-replay-chain \
+                    --init.url= --init.latest= --node.sequencer=false --node.delayed-sequencer.enable=false \
+                    --execution.sequencer.enable=false --execution.forwarding-target=null --node.batch-poster.enable=false \
+                    --node.staker.enable=false --node.feed.input.url= --node.feed.input.secondary-url= --node.feed.output.enable=false \
+                    --http.port=8657 --ws.port=8658 --auth.port=8659
+                  (
+                    cd "$litro/packages/core"
+                    node --input-type=module <<'JS'
+              import { readFileSync, writeFileSync } from 'node:fs';
+              import { resolve } from 'node:path';
+              import { createPublicClient,http } from 'viem';
+              const record=JSON.parse(readFileSync(resolve(process.env.CYD_EVIDENCE,'cyd-published-transfer.json'),'utf8'));
+              const replay=createPublicClient({transport:http('http://127.0.0.1:8657',{retryCount:0,timeout:5000})});
+              let receipt;
+              for(let i=0;i<100;i++){
+                try { receipt=await replay.getTransactionReceipt({hash:record.hash}); break; } catch {}
+                await new Promise(r=>setTimeout(r,2000));
+              }
+              if(!receipt||receipt.status!=='success'||await replay.getChainId()!==333334)throw Error('Fresh observer did not recover native transfer');
+              const blockNumber=BigInt(record.blockNumber);
+              const block=await replay.getBlock({blockNumber});
+              for(const key of ['hash','stateRoot','receiptsRoot','transactionsRoot']){
+                if(block[key]!==record[key==='hash'?'blockHash':key])throw Error('Replay root mismatch '+key);
+              }
+              if(receipt.blockHash!==record.blockHash||receipt.gasUsed!==BigInt(record.gasUsed))throw Error('Replay receipt mismatch');
+              for(const key of ['sender','recipient']){
+                if(await replay.getBalance({address:record[key],blockNumber})!==BigInt(record[key+'Balance']))throw Error('Replay balance mismatch '+key);
+              }
+              const proof={...record,independentReplay:true,matchingRoots:true,matchingBalances:true,matchingReceipt:true};
+              writeFileSync(resolve(process.env.CYD_EVIDENCE,'cyd-replay-verification.json'),JSON.stringify(proof,null,2));
+              console.log('CYD independent replay verified',JSON.stringify(proof));
+          JS
+                  ) 2>&1 | tee evidence/cyd-replay.log
+                  test -s evidence/cyd-replay-verification.json
+                fi
               fi
               ;;
             custom-gas-resources)
@@ -1510,9 +1598,13 @@ jobs:
               ;;
           esac
       - name: Collect local runtime diagnostics and stop
-        if: always() && (matrix.component == 'yield-bridge-runtime' || matrix.component == 'yield-precision' || matrix.component == 'fee-runtime' || matrix.component == 'fee-payout' || matrix.component == 'wrapped-runtime' || matrix.component == 'custom-gas-resources' || matrix.component == 'cyd-genesis' || matrix.component == 'cyd-runtime')
+        if: always() && (matrix.component == 'yield-bridge-runtime' || matrix.component == 'yield-precision' || matrix.component == 'fee-runtime' || matrix.component == 'fee-payout' || matrix.component == 'wrapped-runtime' || matrix.component == 'custom-gas-resources' || matrix.component == 'cyd-genesis' || matrix.component == 'cyd-runtime' || matrix.component == 'cyd-replay')
         run: |
           mkdir -p evidence
+          if docker inspect curveyield-cyd-replay >/dev/null 2>&1; then
+            docker logs --tail 300 curveyield-cyd-replay > evidence/cyd-replay-node.log 2>&1 || true
+            docker rm -f curveyield-cyd-replay || true
+          fi
           if docker inspect curveyield-cyd-child >/dev/null 2>&1; then
             docker logs --tail 300 curveyield-cyd-child > evidence/cyd-child.log 2>&1 || true
             docker rm -f curveyield-cyd-child || true
