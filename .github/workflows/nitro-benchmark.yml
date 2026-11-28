@@ -6,7 +6,7 @@ on:
       profile:
         description: Benchmark profile
         type: choice
-        options: [testnet-sequencer, testnet-rpc-paced, testnet-watchtower, testnet-observer, edge, public-rpc, rpc, handover, replay, isolated, constrained, baseline]
+        options: [phase1-contracts, testnet-sequencer, testnet-rpc-paced, testnet-watchtower, testnet-observer, edge, public-rpc, rpc, handover, replay, isolated, constrained, baseline]
         default: testnet-rpc-paced
   push:
     paths:
@@ -731,7 +731,7 @@ jobs:
           path: evidence/
           retention-days: 14
   testnet-observer:
-    if: github.event_name == 'push' || inputs.profile == 'testnet-rpc-paced' || inputs.profile == 'testnet-observer' || inputs.profile == 'testnet-watchtower' || inputs.profile == 'testnet-sequencer'
+    if: (github.event_name == 'push' && !startsWith(github.event.head_commit.message, 'Phase 1 contract build')) || inputs.profile == 'testnet-rpc-paced' || inputs.profile == 'testnet-observer' || inputs.profile == 'testnet-watchtower' || inputs.profile == 'testnet-sequencer'
     concurrency:
       group: curveyield-7733-public-qualification
       cancel-in-progress: false
@@ -1053,3 +1053,88 @@ jobs:
           name: nitro-v28-testnet-qualification
           path: evidence/
           retention-days: 14
+  phase1-contracts:
+    if: (github.event_name == 'push' && startsWith(github.event.head_commit.message, 'Phase 1 contract build')) || (github.event_name == 'workflow_dispatch' && inputs.profile == 'phase1-contracts')
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        component: [tokens, pricer, quicknet, symbiotic, yield-bridge]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: foundry-rs/foundry-toolchain@v1
+        with:
+          version: stable
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Compile pinned production sources (no test execution)
+        shell: bash
+        env:
+          COMPONENT: ${{ matrix.component }}
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          { git rev-parse HEAD; forge --version; node --version; } > evidence/toolchain.txt
+          case "$COMPONENT" in
+            tokens)
+              git submodule update --init contracts/lib/openzeppelin-contracts
+              git submodule status contracts/lib/openzeppelin-contracts >> evidence/toolchain.txt
+              (
+                cd contracts
+                forge build src/CurveYield.sol src/CurveYieldXToken.sol --use 0.8.25 --evm-version cancun --out out-modern --build-info --sizes
+                forge build src/WETH9.sol --use 0.5.17 --evm-version istanbul --out out-legacy --build-info --sizes
+              ) 2>&1 | tee evidence/compile.log
+              ;;
+            pricer)
+              git submodule update --init --recursive contracts/nitro-contracts
+              git submodule status contracts/nitro-contracts >> evidence/toolchain.txt
+              (
+                cd contracts/nitro-contracts
+                yarn install --frozen-lockfile
+                FOUNDRY_SKIP='[]' forge build test/foundry/fee-token-pricers/OwnerAdjustableExchangeRatePricer.sol --build-info
+              ) 2>&1 | tee evidence/compile.log
+              ;;
+            quicknet)
+              git submodule update --init sequencer/drand-bls-solidity
+              git submodule status sequencer/drand-bls-solidity >> evidence/toolchain.txt
+              (
+                cd sequencer/drand-bls-solidity
+                forge build src/demos/QuicknetRegistry.sol --use 0.8.30 --evm-version prague --build-info --sizes
+              ) 2>&1 | tee evidence/compile.log
+              ;;
+            symbiotic)
+              git submodule update --init --recursive sequencer/symbiotic-core
+              git submodule status --recursive sequencer/symbiotic-core >> evidence/toolchain.txt
+              (
+                cd sequencer/symbiotic-core
+                forge build --skip test --skip script --build-info
+              ) 2>&1 | tee evidence/compile.log
+              ;;
+            yield-bridge)
+              git submodule update --init --recursive bridge/upstream
+              git submodule status bridge/upstream >> evidence/toolchain.txt
+              (
+                cd bridge/upstream
+                yarn install --frozen-lockfile
+                yarn build
+              ) 2>&1 | tee evidence/compile.log
+              ;;
+          esac
+      - name: Upload compilation evidence and artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: phase1-${{ matrix.component }}-${{ github.run_id }}
+          path: |
+            evidence/
+            contracts/out-modern/
+            contracts/out-legacy/
+            contracts/nitro-contracts/out/
+            sequencer/drand-bls-solidity/out/
+            sequencer/symbiotic-core/out/
+            bridge/upstream/build/contracts/
+          retention-days: 30

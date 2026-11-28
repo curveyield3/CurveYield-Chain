@@ -8,6 +8,7 @@ The complete project plan, architecture, research, benchmark measurements, recov
 
 - [Master plan and architecture](docs/master-plan-v22.md)
 - [Mainnet deployment roadmap v1](docs/mainnet-deployment-roadmap-v1.md)
+- [Phase 1 contract assembly v1](docs/phase1-contract-assembly-v1.md)
 - [Infrastructure research and cost estimates](docs/research-v1.md)
 - [Verified benchmark history, v1–v6](docs/benchmarks-v1.md)
 - [Multi-provider RPC and Cloudflare design](docs/rpc-architecture-v1.md)

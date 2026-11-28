@@ -5,6 +5,7 @@ Consolidated project record, 2026-11-27.
 | Document | Purpose |
 |---|---|
 | [Master plan and architecture](master-plan-v22.md) | Agreed direction, decisions, architecture and sequential milestone ledger |
+| [Phase 1 contract assembly v1](phase1-contract-assembly-v1.md) | Candidate sources and compilation scope; not yet qualified |
 | [Mainnet deployment roadmap v1](mainnet-deployment-roadmap-v1.md) | Seven implementation, qualification, infrastructure and deployment phases from v24 design to mainnet |
 | [Infrastructure research](research-v1.md) | Nitro requirements, tuning hypotheses, free compute, persistence and cost estimates |
 | [Verified benchmark history](benchmarks-v1.md) | Complete original benchmark record, failure diagnoses, measured results and evidence links |
