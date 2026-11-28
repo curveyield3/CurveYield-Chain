@@ -19,8 +19,8 @@ The complete project plan, architecture, research, benchmark measurements, recov
 - [Active testnet chain info v2](node/chain-info-v2.json)
 - [Active observer configuration v2](node/observer-v2.json)
 - [Single-sequencer qualification overlay v2](node/sequencer-v2.json)
-- [Yield Bridge design v24](docs/yield-bridge-v24.md)
-- [Yield Bridge configuration v24](bridge/config-v24.json)
+- [Yield Bridge design v25](docs/yield-bridge-v25.md)
+- [Yield Bridge configuration v25](bridge/config-v25.json)
 - [Candidate RPC configuration](docs/parent-rpc-v2.yaml)
 
 ## Current milestone
@@ -59,10 +59,12 @@ Use the pinned Apache-2.0 native Arbitrum Yield Bridge integration at `bridge/up
 
 Yield-bearing parent WETH is required. Planned mainnet uses CurveYield (CYD), a standard mintable native gas token with a permanent one-billion-token issuance cap. Initial fee pricing is owner-adjustable, later sourced from an ETH/CYD pool; existing testnet remains ETH-based. The standard wrapped-native token is wCYD; the supplied XToken share representation is CurveYield Vault (wCYDx), backed by wCYD. ERC-4626 native backing integration remains pending.
 
-Tradable token design requires an immediate-transfer tax and public delayed untaxed settlement; native fee token must remain Nitro-compatible. Planned mainnet minimum execution gas price: 3,000 gwei CYD, with 70% treasury and 10% operating-cost allocation of execution revenue (20% for active bonded sequencer rewards), and separate dynamic parent data-cost recovery.
+Tradable token design requires an immediate-transfer tax and public delayed untaxed settlement; native fee token must remain Nitro-compatible. Planned mainnet minimum execution gas price: 3,000 gwei CYD, with 35% treasury, 35% permanent freezer, 10% operating costs and 20% active bonded sequencer rewards, and separate dynamic parent data-cost recovery.
 
 Planned mainnet execution block interval: 1 second (maximum production rate); sequencer slots: 12 seconds; election epoch: 32 slots (384 seconds), confirmed launch design; runtime qualification pending.
 
 Confirmed minimum sequencer bond: 50,000 CYD on Arbitrum One; enforcement and collateral integration pending.
 
-Sequencer launch policy finalized in v24: Drand Quicknet, 14-day Symbiotic collateral epoch, 10% proven equivocation penalty, 70/10/20 execution fee split; runtime and parent canonical enforcement integration pending.
+Sequencer launch policy finalized in v24, fee allocation amended in v25: Drand Quicknet, 14-day Symbiotic collateral epoch, 10% proven equivocation penalty, 35/35/10/20 execution fee split (treasury/freezer/operations/sequencers); runtime and parent canonical enforcement integration pending.
+
+Permanent freezer v25: 35% of net execution fees routed to an irreversible parent CYD sink, with supply and price-derived valuation reads; source and runtime integration pending.
