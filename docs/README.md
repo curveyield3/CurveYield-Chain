@@ -5,6 +5,7 @@ Consolidated project record, 2026-11-27.
 | Document | Purpose |
 |---|---|
 | [Master plan and architecture](master-plan-v22.md) | Agreed direction, decisions, architecture and sequential milestone ledger |
+| [Mainnet deployment roadmap v1](mainnet-deployment-roadmap-v1.md) | Seven implementation, qualification, infrastructure and deployment phases from v24 design to mainnet |
 | [Infrastructure research](research-v1.md) | Nitro requirements, tuning hypotheses, free compute, persistence and cost estimates |
 | [Verified benchmark history](benchmarks-v1.md) | Complete original benchmark record, failure diagnoses, measured results and evidence links |
 | [RPC and Cloudflare architecture](rpc-architecture-v1.md) | BlockPI-first parent routing, stable public RPC and qualification criteria |
