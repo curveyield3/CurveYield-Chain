@@ -7,7 +7,7 @@ EVM-compatible optimistic L3 development using upstream Arbitrum Nitro / Orbit. 
 The complete project plan, architecture, research, benchmark measurements, recovery evidence and pending milestones are maintained in [docs/](docs/README.md).
 
 - [Master plan and architecture](docs/master-plan-v22.md)
-- [Mainnet deployment roadmap v46](docs/mainnet-deployment-roadmap-v46.md)
+- [Mainnet deployment roadmap v47](docs/mainnet-deployment-roadmap-v47.md)
 - [Phase 1 contract assembly v8](docs/phase1-contract-assembly-v8.md) — historical build and component qualification evidence; election work retired from launch
 - [Infrastructure research and cost estimates](docs/research-v1.md)
 - [Verified benchmark history, v1–v6](docs/benchmarks-v1.md)
@@ -20,8 +20,8 @@ The complete project plan, architecture, research, benchmark measurements, recov
 - [Active observer configuration v2](node/observer-v2.json)
 - [Single-sequencer qualification overlay v2](node/sequencer-v2.json)
 - [Launch design v39](docs/yield-bridge-v39.md)
-- [Launch configuration v64](bridge/config-v64.json)
-- [Production infrastructure v3](docs/production-infrastructure-v3.md)
+- [Launch configuration v65](bridge/config-v65.json)
+- [Production infrastructure v4](docs/production-infrastructure-v4.md)
 - [Candidate RPC configuration](docs/parent-rpc-v2.yaml)
 
 ## Current milestone
@@ -62,7 +62,7 @@ Use the pinned Apache-2.0 native Arbitrum Yield Bridge integration at `bridge/up
 
 Yield-bearing parent WETH is required. Planned mainnet uses CurveYield (CYD), a standard mintable native gas token with a permanent one-billion-token issuance cap. Initial fee pricing is owner-adjustable, later sourced from an ETH/CYD pool; existing testnet remains ETH-based. The standard wrapped-native token is wCYD; the supplied XToken share representation is CurveYield Vault (wCYDx), backed by wCYD. ERC-4626 native backing integration remains pending.
 
-Tradable token design requires an immediate-transfer tax and public delayed untaxed settlement; native fee token must remain Nitro-compatible. Planned mainnet minimum execution gas price: 3,000 gwei CYD, with unchanged 35% treasury, 35% permanent freezer, 10% operating costs and 20% authorized sequencer rewards, and separate dynamic parent data-cost recovery. The upstream fee distributor and existing freezer settlement contract compile. Actual CYD fee routing, exact allocation and canonical withdrawal initiation passed ([run 46181345060](https://github.com/curveyield3/CurveYield-Chain/actions/runs/46181345060)); actual CYD finalized parent receipt is blocked by the observed validator genesis block lookup mismatch ([run 46181674503](https://github.com/curveyield3/CurveYield-Chain/actions/runs/46181674503)). Actual freezer settlement, revenue allocation via a simple fee router, buy-and-freeze routes and cross-chain reporting are deferred until after deployment by user directive; none is a launch gate. Preserve the approved economic policy and existing evidence. No temporary recipients selected. Private authorized BoLD validator functionality remains in scope. Public validator integration and further disposable-parent qualification are discontinued. Initial startup infrastructure is the immediate priority: finite overlapping GitHub Actions node runs against the actual deployed chain, not permanent hosting. Dispatch successors at 270 minutes and complete handover by 300 minutes of each running job; timing recorded, automation pending. Permanent infrastructure is deferred until sustained operation.
+Tradable token design requires an immediate-transfer tax and public delayed untaxed settlement; native fee token must remain Nitro-compatible. Planned mainnet minimum execution gas price: 3,000 gwei CYD, with unchanged 35% treasury, 35% permanent freezer, 10% operating costs and 20% authorized sequencer rewards, and separate dynamic parent data-cost recovery. The upstream fee distributor and existing freezer settlement contract compile. Actual CYD fee routing, exact allocation and canonical withdrawal initiation passed ([run 46181345060](https://github.com/curveyield3/CurveYield-Chain/actions/runs/46181345060)); actual CYD finalized parent receipt is blocked by the observed validator genesis block lookup mismatch ([run 46181674503](https://github.com/curveyield3/CurveYield-Chain/actions/runs/46181674503)). Actual freezer settlement, revenue allocation via a simple fee router, buy-and-freeze routes and cross-chain reporting are deferred until after deployment by user directive; none is a launch gate. Preserve the approved economic policy and existing evidence. No temporary recipients selected. Private authorized BoLD validator functionality remains in scope. Public validator integration and further disposable-parent qualification are discontinued. Initial startup infrastructure is the immediate priority: finite overlapping GitHub Actions node runs against the actual deployed chain, not permanent hosting. Dispatch successors at 270 minutes and target handover by 300 minutes of each running job; missing the target does not terminate the campaign. Measure actual synchronization and handover to inform future timing. Automation pending. Permanent infrastructure is deferred until sustained operation.
 
 **Mainnet launch policy v39:** Standard operator-authorized upstream Nitro sequencing; no public sequencer admission, bonded sequencer requirement, Drand, Symbiotic, leader election, election epoch or sequencer slashing. Retain the one-second maximum execution block rate, native delayed inbox, parent batch publication and BoLD validator. Do not apply the experimental election patches. Historical code and evidence remain preserved. Continue yield-bearing bridge and remaining standard mainnet integration.
 
