@@ -7,7 +7,7 @@ EVM-compatible optimistic L3 development using upstream Arbitrum Nitro / Orbit. 
 The complete project plan, architecture, research, benchmark measurements, recovery evidence and pending milestones are maintained in [docs/](docs/README.md).
 
 - [Master plan and architecture](docs/master-plan-v22.md)
-- [Mainnet deployment roadmap v21](docs/mainnet-deployment-roadmap-v21.md)
+- [Mainnet deployment roadmap v22](docs/mainnet-deployment-roadmap-v22.md)
 - [Phase 1 contract assembly v8](docs/phase1-contract-assembly-v8.md) — historical build and component qualification evidence; election work retired from launch
 - [Infrastructure research and cost estimates](docs/research-v1.md)
 - [Verified benchmark history, v1–v6](docs/benchmarks-v1.md)
@@ -20,7 +20,7 @@ The complete project plan, architecture, research, benchmark measurements, recov
 - [Active observer configuration v2](node/observer-v2.json)
 - [Single-sequencer qualification overlay v2](node/sequencer-v2.json)
 - [Launch design v36](docs/yield-bridge-v36.md)
-- [Launch configuration v39](bridge/config-v39.json)
+- [Launch configuration v40](bridge/config-v40.json)
 - [Candidate RPC configuration](docs/parent-rpc-v2.yaml)
 
 ## Current milestone
@@ -61,7 +61,7 @@ Use the pinned Apache-2.0 native Arbitrum Yield Bridge integration at `bridge/up
 
 Yield-bearing parent WETH is required. Planned mainnet uses CurveYield (CYD), a standard mintable native gas token with a permanent one-billion-token issuance cap. Initial fee pricing is owner-adjustable, later sourced from an ETH/CYD pool; existing testnet remains ETH-based. The standard wrapped-native token is wCYD; the supplied XToken share representation is CurveYield Vault (wCYDx), backed by wCYD. ERC-4626 native backing integration remains pending.
 
-Tradable token design requires an immediate-transfer tax and public delayed untaxed settlement; native fee token must remain Nitro-compatible. Planned mainnet minimum execution gas price: 3,000 gwei CYD, with unchanged 35% treasury, 35% permanent freezer, 10% operating costs and 20% authorized sequencer rewards, and separate dynamic parent data-cost recovery. Non-election-dependent fee settlement remains outstanding.
+Tradable token design requires an immediate-transfer tax and public delayed untaxed settlement; native fee token must remain Nitro-compatible. Planned mainnet minimum execution gas price: 3,000 gwei CYD, with unchanged 35% treasury, 35% permanent freezer, 10% operating costs and 20% authorized sequencer rewards, and separate dynamic parent data-cost recovery. The upstream fee distributor and existing freezer settlement contract compile; end-to-end non-election-dependent fee settlement remains outstanding ([run 46157484916](https://github.com/curveyield3/CurveYield-Chain/actions/runs/46157484916)).
 
 **Mainnet launch policy v36:** Standard operator-authorized upstream Nitro sequencing; no public sequencer admission, bonded sequencer requirement, Drand, Symbiotic, leader election, election epoch or sequencer slashing. Retain the one-second maximum execution block rate, native delayed inbox, parent batch publication and BoLD validator. Do not apply the experimental election patches. Historical code and evidence remain preserved. Continue yield-bearing bridge and remaining standard mainnet integration.
 
