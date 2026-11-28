@@ -18,6 +18,7 @@ on:
       - 'contracts/test/PermanentFreezerQualificationV1.t.sol'
       - 'sequencer/tests/CYDFeePricerQualificationV1.t.sol'
       - 'bridge/patches/ybb-deployment-v1.patch'
+      - 'bridge/patches/ybb-litro-fixture-v1.patch'
 permissions:
   contents: read
 jobs:
@@ -1067,7 +1068,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        component: ${{ startsWith(github.event.head_commit.message, 'Phase 1 contract build yield-bridge') && fromJSON('["yield-bridge"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build pricer') && fromJSON('["pricer"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build bold') && fromJSON('["bold"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build freezer') && fromJSON('["freezer"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build wCYDx') && fromJSON('["tokens"]') || fromJSON('["tokens","freezer","pricer","bold","yield-bridge"]') }}
+        component: ${{ startsWith(github.event.head_commit.message, 'Phase 1 contract build yield-bridge-runtime') && fromJSON('["yield-bridge-runtime"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build yield-bridge') && fromJSON('["yield-bridge"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build pricer') && fromJSON('["pricer"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build bold') && fromJSON('["bold"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build freezer') && fromJSON('["freezer"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build wCYDx') && fromJSON('["tokens"]') || fromJSON('["tokens","freezer","pricer","bold","yield-bridge"]') }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -1078,6 +1079,17 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '20'
+      - name: Start upstream authorized custom-gas-token local L3
+        if: matrix.component == 'yield-bridge-runtime'
+        id: ybb-local
+        uses: OffchainLabs/arbitrum-litro@69d62d094d7450a4a3597d5ee71ccbfc511c7b88
+        with:
+          version: v0.6.9
+          l3-enabled: true
+          fee-token-decimals: 18
+          nitro-contracts-version: v3.2
+          startup-timeout-seconds: 240
+          container-name: curveyield-ybb-runtime
       - name: Compile pinned sources and qualify selected contracts on isolated parent fork
         shell: bash
         env:
@@ -1164,6 +1176,26 @@ jobs:
                 FOUNDRY_PROFILE=test forge test --hardfork cancun --optimize --optimizer-runs 20 --code-size-limit 200000 --match-path test/foundry/Rollup.t.sol --match-test '^testCYD' --fork-url https://arb1.arbitrum.io/rpc --fork-block-number "$FORK_BLOCK" -vvvv
               ) 2>&1 | tee evidence/compile.log
               ;;
+            yield-bridge-runtime)
+              git submodule update --init bridge/upstream
+              git submodule status bridge/upstream >> evidence/toolchain.txt
+              # Only local disposable L2/L3 endpoints. Never submit to a public parent.
+              test "$ARBITRUM_TESTNODE_L2_RPC_URL" = "http://127.0.0.1:8547"
+              test "$ARBITRUM_TESTNODE_L3_RPC_URL" = "http://127.0.0.1:3347"
+              export ROLLUP_ADDRESS=$(jq -er '[.. | objects | .ethBridge? | select(type=="object") | .rollup? | select(type=="string")] | unique | if length==1 then .[0] else error("expected one child rollup") end' "$ARBITRUM_TESTNODE_L2L3_NETWORK_PATH")
+              printf 'rollup=%s\nvariant=%s\n' "$ROLLUP_ADDRESS" "$ARBITRUM_TESTNODE_VARIANT" | tee evidence/ybb-runtime.txt
+              test "$ARBITRUM_TESTNODE_VARIANT" = l3-custom-18
+              (
+                cd bridge/upstream
+                git apply --check ../patches/ybb-deployment-v1.patch
+                git apply ../patches/ybb-deployment-v1.patch
+                git apply --unidiff-zero --check ../patches/ybb-litro-fixture-v1.patch
+                git apply --unidiff-zero ../patches/ybb-litro-fixture-v1.patch
+                yarn install --frozen-lockfile
+                yarn build
+                yarn hardhat test --no-compile test-e2e/ybbBridge.ts
+              ) 2>&1 | tee evidence/compile.log
+              ;;
             yield-bridge)
               git submodule update --init bridge/upstream
               git submodule status bridge/upstream >> evidence/toolchain.txt
@@ -1183,6 +1215,12 @@ jobs:
               ) 2>&1 | tee evidence/compile.log
               ;;
           esac
+      - name: Collect local runtime diagnostics and stop
+        if: always() && matrix.component == 'yield-bridge-runtime'
+        run: |
+          mkdir -p evidence
+          docker logs --tail 500 curveyield-ybb-runtime > evidence/ybb-nitro.log 2>&1 || true
+          docker rm -f curveyield-ybb-runtime || true
       - name: Upload compilation evidence and artifacts
         if: always()
         uses: actions/upload-artifact@v4
