@@ -38,11 +38,25 @@ def put(name, obj):
         publish(name+"-"+str(STAGE),obj)
     return obj
 def get(name): return json.loads((E/(name+".json")).read_text())
+_parent_next=0.0
 def rpc(url, method, params=()):
+    global _parent_next
     q=urllib.request.Request(url,data=json.dumps({"jsonrpc":"2.0","id":1,"method":method,"params":params}).encode(),headers={"Content-Type":"application/json"})
-    with urllib.request.urlopen(q,timeout=25) as res: out=json.load(res)
-    if "result" not in out: raise RuntimeError(method+" RPC error: "+str(out.get("error",{}).get("code","unknown")))
-    return out["result"]
+    for attempt in range(7):
+        if url==PARENT:
+            time.sleep(max(0,_parent_next-time.monotonic()))
+            _parent_next=time.monotonic()+1.0
+        try:
+            with urllib.request.urlopen(q,timeout=25) as res: out=json.load(res)
+            if "result" not in out: raise RuntimeError(method+" RPC error: "+str(out.get("error",{}).get("code","unknown")))
+            return out["result"]
+        except urllib.error.HTTPError as e:
+            if url!=PARENT or e.code!=429 or attempt==6: raise
+            try: retry_after=float(e.headers.get("Retry-After","0"))
+            except ValueError: retry_after=0
+            delay=max(retry_after,2**(attempt+1))
+            print(f"Parent RPC {method}: HTTP 429; respecting retry delay {delay}s",flush=True)
+            _parent_next=max(_parent_next,time.monotonic()+delay)
 def num(url,method,params=()): return int(rpc(url,method,params),16)
 def selector(sig): return keccak(text=sig)[:4].hex()
 def gh(*args):
@@ -78,6 +92,8 @@ def publish(name,obj):
             try:
                 existing=json.loads(gh("api","-X","GET",path,"-f","ref="+BRANCH))
                 if base64.b64decode(existing["content"])==base64.b64decode(payload): return
+                prior=json.loads(base64.b64decode(existing["content"]))
+                if name=="wallet-address" and prior["campaign"]==CAMPAIGN and prior["repository"]==REPO and prior["data"]==obj: return
                 raise SystemExit("Immutable campaign evidence already exists: "+name)
             except subprocess.CalledProcessError:
                 if attempt==2: raise
@@ -154,6 +170,16 @@ def wallet_init():
     put("wallet-address",{"campaign":CAMPAIGN,"address":acct.address,"parentChainId":421614,"requiredParentBalanceWei":str(FUND),"depositWei":str(DEPOSIT)})
 def fund():
     acct=wallet(); chaincheck(PARENT,421614)
+    # A retry in the same campaign must never create a second deposit.
+    existing=relay_read(DRIVER_REPO,"deposit")
+    if existing:
+        _,d=existing
+        assert d["sender"].lower()==acct.address.lower() and int(d["valueWei"])==DEPOSIT
+        r=rpc(PARENT,"eth_getTransactionReceipt",[d["tx"]])
+        assert r and r["status"]=="0x1" and r["from"].lower()==acct.address.lower() and r["to"].lower()==INBOX.lower()
+        (E/"deposit.json").write_text(json.dumps(d,indent=2)+"\n")
+        print("Reusing verified campaign deposit "+d["tx"],flush=True)
+        return
     def balance():
         b=num(PARENT,"eth_getBalance",[acct.address,"latest"])
         return b if b>=FUND else None

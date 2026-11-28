@@ -1,5 +1,5 @@
 # v2 — finite live testnet node; driver in Contract-Automation
-name: CurveYield live testnet node v2
+name: CurveYield live testnet node v3
 on:
   workflow_dispatch:
     inputs:
@@ -27,7 +27,7 @@ on:
   push:
     paths:
       - '.github/workflows/nitro-testnet-handoff.yml'
-      - 'node/testnet-handoff-v4.py'
+      - 'node/testnet-handoff-v5.py'
 permissions:
   contents: read
 jobs:
