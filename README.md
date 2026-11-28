@@ -7,7 +7,7 @@ EVM-compatible optimistic L3 development using upstream Arbitrum Nitro / Orbit. 
 The complete project plan, architecture, research, benchmark measurements, recovery evidence and pending milestones are maintained in [docs/](docs/README.md).
 
 - [Master plan and architecture](docs/master-plan-v22.md)
-- [Mainnet deployment roadmap v6](docs/mainnet-deployment-roadmap-v6.md)
+- [Mainnet deployment roadmap v7](docs/mainnet-deployment-roadmap-v7.md)
 - [Phase 1 contract assembly v3](docs/phase1-contract-assembly-v3.md) — successful builds; fee attribution and qualification outstanding
 - [Infrastructure research and cost estimates](docs/research-v1.md)
 - [Verified benchmark history, v1–v6](docs/benchmarks-v1.md)
@@ -19,8 +19,8 @@ The complete project plan, architecture, research, benchmark measurements, recov
 - [Active testnet chain info v2](node/chain-info-v2.json)
 - [Active observer configuration v2](node/observer-v2.json)
 - [Single-sequencer qualification overlay v2](node/sequencer-v2.json)
-- [Yield Bridge design v29](docs/yield-bridge-v29.md)
-- [Yield Bridge configuration v29](bridge/config-v29.json)
+- [Yield Bridge design v30](docs/yield-bridge-v30.md)
+- [Yield Bridge configuration v30](bridge/config-v30.json)
 - [Candidate RPC configuration](docs/parent-rpc-v2.yaml)
 
 ## Current milestone
@@ -67,4 +67,4 @@ Confirmed minimum sequencer bond: 50,000 CYD on Arbitrum One; enforcement and co
 
 Sequencer launch policy finalized in v24, fee allocation amended in v25: Drand Quicknet, 14-day Symbiotic collateral epoch, 10% proven equivocation penalty, 35/35/10/20 execution fee split (treasury/freezer/operations/sequencers); runtime and parent canonical enforcement integration pending.
 
-Permanent freezer v29: local CYD and transfer-tax vault-share sinks, actual wCYDx share burns preserved, home MegaFreezer on Arbitrum One, LayerZero V2 authenticated snapshots and configurable price reads; implementation pending.
+Permanent freezer v30: local CYD and vault-share sinks, home MegaFreezer, authenticated LayerZero reporting; wCYDx transfer tax and burn capped at 0.125% each, withdrawal fee capped at 3.5% split equally between actual burn and freezer, withdrawal whitelist; implementation pending.
