@@ -1142,6 +1142,7 @@ jobs:
                 FOUNDRY_SKIP='[]' forge build test/foundry/fee-token-pricers/OwnerAdjustableExchangeRatePricer.sol --build-info --sizes
                 mkdir -p ../../evidence/production-artifacts
                 cp out/OwnerAdjustableExchangeRatePricer.sol/OwnerAdjustableExchangeRatePricer.json ../../evidence/production-artifacts/OwnerAdjustableExchangeRatePricer.json
+                sha256sum ../../evidence/production-artifacts/OwnerAdjustableExchangeRatePricer.json | tee ../../evidence/pricer-production.sha256
                 cp ../../sequencer/tests/CYDFeePricerQualificationV1.t.sol test/foundry/
                 rpc=https://arb1.arbitrum.io/rpc
                 block=$(cast block-number --rpc-url "$rpc")
@@ -1149,6 +1150,7 @@ jobs:
                 cast block "$block" --rpc-url "$rpc" --json > ../../evidence/pricer-fork-block.json
                 echo "Pricer parent fork block: $block"
                 FOUNDRY_PROFILE=test forge test --hardfork cancun --optimize --optimizer-runs 20 --code-size-limit 200000 --match-path test/foundry/CYDFeePricerQualificationV1.t.sol --match-test '^testCYDPricer' --fork-url "$rpc" --fork-block-number "$block" -vvv
+                sha256sum -c ../../evidence/pricer-production.sha256
               ) 2>&1 | tee evidence/compile.log
               ;;
             bold)
