@@ -1,12 +1,12 @@
-# v27 — Phase 0.0 bounded local development benchmark
-name: Nitro resource qualification v27
+# v28 — Phase 0.0 bounded Nitro qualification
+name: Nitro resource qualification v28
 on:
   workflow_dispatch:
     inputs:
       profile:
         description: Benchmark profile
         type: choice
-        options: [testnet-rpc-paced, testnet-watchtower, testnet-observer, edge, public-rpc, rpc, handover, replay, isolated, constrained, baseline]
+        options: [testnet-sequencer, testnet-rpc-paced, testnet-watchtower, testnet-observer, edge, public-rpc, rpc, handover, replay, isolated, constrained, baseline]
         default: testnet-rpc-paced
   push:
     paths:
@@ -731,9 +731,12 @@ jobs:
           path: evidence/
           retention-days: 14
   testnet-observer:
-    if: github.event_name == 'push' || inputs.profile == 'testnet-rpc-paced' || inputs.profile == 'testnet-observer' || inputs.profile == 'testnet-watchtower'
+    if: github.event_name == 'push' || inputs.profile == 'testnet-rpc-paced' || inputs.profile == 'testnet-observer' || inputs.profile == 'testnet-watchtower' || inputs.profile == 'testnet-sequencer'
+    concurrency:
+      group: curveyield-7733-public-qualification
+      cancel-in-progress: false
     runs-on: ubuntu-latest
-    timeout-minutes: 12
+    timeout-minutes: 22
     steps:
       - uses: actions/checkout@v4
       - name: Start bounded local Tenderly request pacer
@@ -826,8 +829,162 @@ jobs:
           assert len(rows)>=8 and min(gaps)>=0.99
           print(json.dumps({"requests":len(calls),"upstreamAttempts":len(rows),"minStartGapSeconds":min(gaps),"elapsedSeconds":time.monotonic()-started,"rateLimitedAttempts":sum(x["limited"] for x in rows),"finalizedParentBlock":int(results[2]["number"],16),"replacementBlock":333243714,"replacementFinalized":int(results[2]["number"],16)>=333243714},indent=2))
           PY
+
+      - name: Verify provisioned client credential and mTLS
+        if: (github.event_name == 'push' && github.event.head_commit.message == 'Qualify active CurveYield testnet sequencer v28') || inputs.profile == 'testnet-sequencer'
+        env:
+          CLIENT_CERT: ${{ secrets.NITRO_TESTNET_CLIENT_CERT }}
+          CLIENT_KEY: ${{ secrets.NITRO_TESTNET_CLIENT_KEY }}
+        run: |
+          set -euo pipefail
+          umask 077
+          mkdir -p evidence
+          cert_dir="$RUNNER_TEMP/nitro-client"
+          install -d -m 700 "$cert_dir"
+          test -n "$CLIENT_CERT" && test -n "$CLIENT_KEY"
+          printf '%s\n' "$CLIENT_CERT" > "$cert_dir/nitro-client-cert.pem"
+          printf '%s\n' "$CLIENT_KEY" > "$cert_dir/nitro-client-key.pem"
+          unset CLIENT_CERT CLIENT_KEY
+          openssl x509 -in "$cert_dir/nitro-client-cert.pem" -noout -checkend 3600
+          cert_pub=$(openssl x509 -in "$cert_dir/nitro-client-cert.pem" -pubkey -noout | openssl dgst -sha256)
+          key_pub=$(openssl pkey -in "$cert_dir/nitro-client-key.pem" -pubout | openssl dgst -sha256)
+          test "$cert_pub" = "$key_pub"
+          # Read-only unsupported method proves application-level certificate authentication.
+          code=$(curl --silent --show-error --proto '=https' --tlsv1.2 --max-time 25 --cert "$cert_dir/nitro-client-cert.pem" --key "$cert_dir/nitro-client-key.pem" --header 'Content-Type: application/json' --data '{"jsonrpc":"2.0","id":28,"method":"eth_chainId","params":[]}' --output "$RUNNER_TEMP/nitro-mtls.json" --write-out '%{http_code}' 'https://nitro-signer.curveyield.org/api/v1/nitro/testnet-signer')
+          printf 'Authenticated endpoint HTTP %s\n' "$code"
+          test "$code" = 200
+          jq -e '.jsonrpc == "2.0" and .id == 28 and .error.code == -32601 and (has("result") | not)' "$RUNNER_TEMP/nitro-mtls.json" >/dev/null
+          printf '{"mtls":true,"serverVerification":true,"clientKeyMatches":true,"signedTransactionRequested":false}\n' > evidence/mtls.json
+          # Runner directory is private; bind only these two files read-only for the container UID.
+          chmod 0444 "$cert_dir/nitro-client-cert.pem" "$cert_dir/nitro-client-key.pem"
+      - name: Qualify bounded active testnet sequencing and independent replay
+        if: (github.event_name == 'push' && github.event.head_commit.message == 'Qualify active CurveYield testnet sequencer v28') || inputs.profile == 'testnet-sequencer'
+        run: |
+          set -euo pipefail
+          cert_dir="$RUNNER_TEMP/nitro-client"
+          trap 'rm -f "$cert_dir/nitro-client-cert.pem" "$cert_dir/nitro-client-key.pem"' EXIT
+          docker pull offchainlabs/nitro-node:v3.12.4-960ca0a@sha256:bb490fc886460c57f8d10f0cd8df9fc2180ba790583f0c35d89302d954218017
+          docker build -t cy-testnet-observer node
+          python3 - <<'PY'
+          import json, os, pathlib, subprocess, time, urllib.request
+          evidence=pathlib.Path("evidence")
+          parent="http://127.0.0.1:4008"
+          child="http://127.0.0.1:8449"
+          inbox="0x805c8444873fcb16389c8e6306b14f36388f00ed"
+          poster="0xbf1fab164d8ae70e7f62580bb7dccd6dd25aa968"
+          owner="0x064256591313eeb86a84a5cbcc4c6460791b96dd"
+          deposit="0xbf685fdbcb4d5b1aafd79a4b49b3c93e3798f6c210d9a990e1a6dd7a274e9b21"
+          genesis_hash="0x536a8c2d185c200629f6e1fa367daae8cc75992536c7d2bbe148e602d37c547c"
+          genesis_root="0x6cc4e553accc4903d45f8e5b6b724481229dcf54e16c538c9b44787dc0332138"
+          def rpc(url,method,params=None):
+              q=urllib.request.Request(url,data=json.dumps({"jsonrpc":"2.0","id":1,"method":method,"params":params or []}).encode(),headers={"Content-Type":"application/json"})
+              with urllib.request.urlopen(q,timeout=30) as res: v=json.load(res)
+              if "result" not in v: raise RuntimeError(method+" RPC error")
+              return v["result"]
+          def count():
+              return int(rpc(parent,"eth_call",[{"to":inbox,"data":"0x06f13056"},"latest"]),16)
+          def store(name,value):
+              (evidence/name).write_text(json.dumps(value,indent=2)+"\n")
+          def running(name):
+              return subprocess.check_output(["docker","inspect","--format","{{.State.Running}}",name],text=True).strip()=="true"
+          def wait(label,seconds,check,name=None):
+              deadline=time.monotonic()+seconds
+              attempt=0
+              while time.monotonic()<deadline:
+                  if name and not running(name): raise RuntimeError(name+" stopped")
+                  try:
+                      value=check()
+                      if value is not None: return value
+                  except (OSError,KeyError,ValueError,RuntimeError) as e:
+                      if attempt%4==0: print(label+": "+type(e).__name__,flush=True)
+                  attempt+=1
+                  if attempt%4==0: print(label+": pending",flush=True)
+                  time.sleep(5)
+              raise RuntimeError(label+" deadline exceeded")
+          assert int(rpc(parent,"eth_chainId"),16)==421614
+          receipt=rpc(parent,"eth_getTransactionReceipt",[deposit])
+          assert receipt["status"]=="0x1" and receipt["to"].lower()=="0x26066d29596c33aed28cf175f735b7d4df2a5afb"
+          dep_block=int(receipt["blockNumber"],16)
+          assert dep_block==333271280
+          safe=int(rpc(parent,"eth_getBlockByNumber",["safe",False])["number"],16)
+          assert safe>=dep_block, "Existing deposit not parent-safe"
+          baseline=count()
+          assert baseline==1, "Batch already published; do not start another posting trial"
+          balance=int(rpc(parent,"eth_getBalance",[poster,"latest"]),16)
+          assert balance>0 and balance<=10**15
+          start_block=int(rpc(parent,"eth_blockNumber"),16)
+          store("parent-preflight.json",{"deposit":deposit,"depositBlock":dep_block,"safe":safe,"batchCount":baseline,"posterBalanceWei":str(balance),"startBlock":start_block})
+          print("Active parent, existing deposit and genesis-only batch count verified",flush=True)
+          certdir=pathlib.Path(os.environ["RUNNER_TEMP"])/"nitro-client"
+          root=pathlib.Path.cwd()
+          base=["docker","run","-d","--memory","2g","--memory-swap","2g","--cpus","1","--network","host"]
+          def verify_genesis():
+              if int(rpc(child,"eth_chainId"),16)!=7733: raise RuntimeError("Incorrect child chain")
+              g=rpc(child,"eth_getBlockByNumber",["0x0",False])
+              if g["hash"].lower()!=genesis_hash or g["stateRoot"].lower()!=genesis_root: raise RuntimeError("Incorrect genesis identity")
+              return g
+          def snapshot():
+              h=int(rpc(child,"eth_blockNumber"),16)
+              if h<1: return None
+              b=rpc(child,"eth_getBlockByNumber",[hex(h),False])
+              amount=int(rpc(child,"eth_getBalance",[owner,hex(h)]),16)
+              initial=int(rpc(child,"eth_getBalance",[owner,"0x0"]),16)
+              if amount-initial!=10**13: return None
+              return {"number":h,"hash":b["hash"],"stateRoot":b["stateRoot"],"recipient":owner,"balanceWei":str(amount),"genesisBalanceWei":str(initial)}
+          subprocess.run(base+["--name","cy-testnet-sequencer","--mount",f"type=bind,source={root}/node/sequencer-v2.json,target=/etc/curveyield/sequencer.json,readonly","--mount",f"type=bind,source={certdir}/nitro-client-cert.pem,target=/run/secrets/nitro-client-cert.pem,readonly","--mount",f"type=bind,source={certdir}/nitro-client-key.pem,target=/run/secrets/nitro-client-key.pem,readonly","cy-testnet-observer","--conf.file=/etc/curveyield/nitro.json,/etc/curveyield/sequencer.json","--node.batch-poster.enable=true"],check=True)
+          try:
+              store("sequencer-genesis.json",wait("Sequencer readiness",210,verify_genesis,"cy-testnet-sequencer"))
+              reference=wait("Existing deposit credited",240,snapshot,"cy-testnet-sequencer")
+              store("sequencer-reference.json",reference)
+              def published():
+                  n=count()
+                  if n>baseline: return n
+              published_count=wait("First batch publication",360,published,"cy-testnet-sequencer")
+              store("parent-batch-count.json",{"before":baseline,"after":published_count})
+              print("First batch observed; stopping sequencer before independent replay",flush=True)
+          finally:
+              subprocess.run(["docker","stop","--time","15","cy-testnet-sequencer"],check=False)
+          def batch_receipt():
+              end=int(rpc(parent,"eth_blockNumber"),16)
+              # Search only the bounded trial interval and indexed first post-genesis batch.
+              topic="0x"+format(baseline,"064x")
+              for lo in range(start_block,end+1,500):
+                  logs=rpc(parent,"eth_getLogs",[{"address":inbox,"fromBlock":hex(lo),"toBlock":hex(min(lo+499,end)),"topics":[None,topic]}])
+                  for log in logs:
+                      tx=rpc(parent,"eth_getTransactionReceipt",[log["transactionHash"]])
+                      if tx["status"]=="0x1" and tx["from"].lower()==poster and tx["to"].lower()==inbox:
+                          return {"transactionHash":tx["transactionHash"],"blockNumber":int(tx["blockNumber"],16),"status":tx["status"],"poster":poster,"batchIndex":baseline}
+          store("parent-publication.json",wait("Publication receipt",90,batch_receipt))
+          subprocess.run(base+["--name","cy-testnet-replay","cy-testnet-observer","--conf.file=/etc/curveyield/nitro.json","--parent-chain.connection.url="+parent,"--http.addr=127.0.0.1"],check=True)
+          try:
+              store("observer-genesis.json",wait("Observer readiness",210,verify_genesis,"cy-testnet-replay"))
+              def replay():
+                  h=reference["number"]
+                  if int(rpc(child,"eth_blockNumber"),16)<h: return None
+                  b=rpc(child,"eth_getBlockByNumber",[hex(h),False])
+                  amount=str(int(rpc(child,"eth_getBalance",[owner,hex(h)]),16))
+                  assert b["hash"]==reference["hash"] and b["stateRoot"]==reference["stateRoot"] and amount==reference["balanceWei"], "Independent replay mismatch"
+                  return {"number":h,"hash":b["hash"],"stateRoot":b["stateRoot"],"balanceWei":amount,"matches":True}
+              result=wait("Independent replay",360,replay,"cy-testnet-replay")
+              store("independent-replay.json",result)
+              print(json.dumps(result),flush=True)
+          finally:
+              subprocess.run(["docker","stop","--time","15","cy-testnet-replay"],check=False)
+          PY
+      - name: Preserve bounded sequencer diagnostics and remove runtime credentials
+        if: always() && ((github.event_name == 'push' && github.event.head_commit.message == 'Qualify active CurveYield testnet sequencer v28') || inputs.profile == 'testnet-sequencer')
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          for node in cy-testnet-sequencer cy-testnet-replay; do
+            docker logs --tail 300 "$node" 2>&1 | sed -E 's/0x[0-9a-fA-F]{160,}/[long-hex-redacted]/g' > "evidence/$node.log" || true
+            docker inspect --format '{{json .State}}' "$node" > "evidence/$node-state.json" 2>/dev/null || true
+            docker rm -f "$node" >/dev/null 2>&1 || true
+          done
+          rm -f "$RUNNER_TEMP/nitro-client/nitro-client-cert.pem" "$RUNNER_TEMP/nitro-client/nitro-client-key.pem" "$RUNNER_TEMP/nitro-mtls.json"
+
       - name: Boot official Nitro observer or Watchtower from empty local state
-        if: github.event_name == 'push' || inputs.profile == 'testnet-observer' || inputs.profile == 'testnet-watchtower'
+        if: (github.event_name == 'push' && github.event.head_commit.message != 'Qualify active CurveYield testnet sequencer v28') || inputs.profile == 'testnet-observer' || inputs.profile == 'testnet-watchtower'
         env:
           WATCHTOWER: ${{ github.event_name == 'push' || inputs.profile == 'testnet-watchtower' }}
           PARENT_RPC: http://127.0.0.1:4008
@@ -863,7 +1020,7 @@ jobs:
           else: raise SystemExit("Public-parent observer not ready")
           PY
       - name: Observe public-parent idle resources
-        if: github.event_name == 'push' || inputs.profile == 'testnet-observer' || inputs.profile == 'testnet-watchtower'
+        if: (github.event_name == 'push' && github.event.head_commit.message != 'Qualify active CurveYield testnet sequencer v28') || inputs.profile == 'testnet-observer' || inputs.profile == 'testnet-watchtower'
         run: |
           set -euo pipefail
           for i in $(seq 1 7); do
@@ -873,7 +1030,7 @@ jobs:
             if [ "$i" -lt 7 ]; then sleep 10; fi
           done
       - name: Verify no-wallet Watchtower mode
-        if: github.event_name == 'push' || inputs.profile == 'testnet-watchtower'
+        if: (github.event_name == 'push' && github.event.head_commit.message != 'Qualify active CurveYield testnet sequencer v28') || inputs.profile == 'testnet-watchtower'
         run: |
           set -euo pipefail
           docker logs cy-testnet-observer 2>&1 | tee evidence/watchtower.log
@@ -893,6 +1050,6 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: nitro-v27-testnet-paced-rpc
+          name: nitro-v28-testnet-qualification
           path: evidence/
           retention-days: 14
