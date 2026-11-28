@@ -31,7 +31,8 @@
           "method": "eth_signTransaction",
           "client-cert": "/run/secrets/nitro-client-cert.pem",
           "client-private-key": "/run/secrets/nitro-client-key.pem",
-          "insecure-skip-verify": false
+          "insecure-skip-verify": false,
+          "url": "https://nitro-signer.curveyield.org/api/v1/nitro/testnet-signer"
         }
       }
     },
