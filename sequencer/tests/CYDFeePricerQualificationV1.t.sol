@@ -43,8 +43,9 @@ contract CYDFeePricerQualificationV1 is SequencerInboxTest {
         assertEq(address(inbox.feeTokenPricer()), address(pricer));
 
         bytes memory data = hex"80567890";
+        bytes32 messageDataHash = RAND.Bytes32();
         vm.prank(dummyInbox);
-        bridge.enqueueDelayedMessage(3, address(140), RAND.Bytes32(), 0);
+        bridge.enqueueDelayedMessage(3, address(140), messageDataHash, 0);
         uint256 subCount = bridge.sequencerReportedSubMessageCount();
         uint256 sequence = bridge.sequencerMessageCount();
         uint256 delayed = bridge.delayedMessageCount();
