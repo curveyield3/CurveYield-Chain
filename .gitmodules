@@ -5,3 +5,11 @@
 [submodule "sequencer/symbiotic-core"]
 	path = sequencer/symbiotic-core
 	url = https://github.com/symbioticfi/core.git
+
+[submodule "sequencer/ethereum-consensus-specs"]
+	path = sequencer/ethereum-consensus-specs
+	url = https://github.com/ethereum/consensus-specs.git
+
+[submodule "node/upstream"]
+	path = node/upstream
+	url = https://github.com/OffchainLabs/nitro.git
