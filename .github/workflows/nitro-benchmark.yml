@@ -1140,6 +1140,8 @@ jobs:
                 cd contracts/nitro-contracts
                 yarn install --frozen-lockfile
                 FOUNDRY_SKIP='[]' forge build test/foundry/fee-token-pricers/OwnerAdjustableExchangeRatePricer.sol --build-info --sizes
+                mkdir -p ../../evidence/production-artifacts
+                cp out/OwnerAdjustableExchangeRatePricer.sol/OwnerAdjustableExchangeRatePricer.json ../../evidence/production-artifacts/OwnerAdjustableExchangeRatePricer.json
                 cp ../../sequencer/tests/CYDFeePricerQualificationV1.t.sol test/foundry/
                 rpc=https://arb1.arbitrum.io/rpc
                 block=$(cast block-number --rpc-url "$rpc")
