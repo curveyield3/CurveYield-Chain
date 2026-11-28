@@ -1101,6 +1101,9 @@ jobs:
                 go test -count=1 -v ./arbos/curveyield
                 go build ./arbos/curveyield
                 git submodule update --init --recursive contracts contracts-legacy safe-smart-account
+                # Upstream legacy Yul compiles successfully but Solar cannot lint Yul object syntax.
+                # Scope the workaround to the legacy Yul compiler profile only.
+                sed -i 's/FOUNDRY_PROFILE=yul forge build --skip/FOUNDRY_PROFILE=yul forge build --no-lint --skip/' contracts-legacy/package.json
                 make target/machines/latest/replay.wasm
                 cp target/machines/latest/replay.wasm ../../evidence/replay.wasm
               ) 2>&1 | tee evidence/compile.log
