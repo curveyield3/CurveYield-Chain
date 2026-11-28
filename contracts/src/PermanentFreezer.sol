@@ -241,3 +241,29 @@ contract NativeFeeFreezerSettlement {
         return IArbSysWithdrawal(address(100)).withdrawEth{value: amount}(parentFreezer);
     }
 }
+
+
+/// @dev Exact withdrawEth ABI from Nitro's pinned ArbSys interface.
+interface INativeFeeArbSys {
+    function withdrawEth(address destination) external payable returns (uint256);
+}
+
+/// @notice Child native fee receiver. Its entire balance can only be sent to
+/// the immutable parent MegaFreezer through the canonical Nitro withdrawal.
+/// @dev Pending withdrawals are not frozen balances; account on parent receipt.
+contract NativeFeeFreezerSettlement {
+    address public immutable parentFreezer;
+
+    constructor(address parentFreezer_) {
+        if (parentFreezer_ == address(0)) revert();
+        parentFreezer = parentFreezer_;
+    }
+
+    receive() external payable {}
+
+    function settle() external returns (uint256) {
+        uint256 amount = address(this).balance;
+        if (amount == 0) revert();
+        return INativeFeeArbSys(address(100)).withdrawEth{value: amount}(parentFreezer);
+    }
+}

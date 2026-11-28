@@ -11,6 +11,7 @@ interface VmFreezer {
     function deal(address,uint256) external;
     function expectRevert() external;
     function etch(address,bytes calldata) external;
+    function etch(address,bytes calldata) external;
 }
 
 contract ScalarOracleFixture {
@@ -185,5 +186,54 @@ contract PermanentFreezerQualificationV1 {
         vm.prank(address(0xB0B));
         require(transit.settle()==1 && arb.amount()==0.01 ether && arb.destination()==address(home));
         require(address(transit).balance==0);
+    }
+}
+
+
+/// @dev Fork EVM lacks ArbOS. Model only the native withdrawal call boundary.
+/// This deliberately does not represent successful parent outbox execution.
+contract NativeFeeArbSysFixture {
+    address public destination;
+    uint256 public value;
+    uint256 public count;
+    bool public fail;
+
+    function setFail(bool v) external { fail=v; }
+
+    function withdrawEth(address to) external payable returns (uint256) {
+        require(!fail);
+        destination=to;
+        value=msg.value;
+        return ++count;
+    }
+}
+
+contract NativeFeeFreezerSettlementQualificationV1 {
+    VmFreezer private constant vm=VmFreezer(address(uint160(uint256(keccak256("hevm cheat code")))));
+
+    function testSettlement() public {
+        require(block.chainid==42161);
+        // Isolate the missing precompile behavior from the production contract.
+        vm.etch(address(100),type(NativeFeeArbSysFixture).runtimeCode);
+        NativeFeeArbSysFixture arb=NativeFeeArbSysFixture(address(100));
+        NativeFeeFreezerSettlement sink=new NativeFeeFreezerSettlement(address(0xBEEF));
+        require(sink.parentFreezer()==address(0xBEEF));
+        // Simulate direct balance credits by ArbOS.
+        vm.deal(address(sink),35 ether);
+        vm.prank(address(0xCAFE));
+        require(sink.settle()==1);
+        require(address(sink).balance==0 && arb.destination()==address(0xBEEF) && arb.value()==35 ether);
+        vm.expectRevert(); sink.settle();
+        vm.deal(address(this),2 ether);
+        (bool ok,)=address(sink).call{value:2 ether}("");
+        require(ok);
+        arb.setFail(true);
+        vm.expectRevert(); sink.settle();
+        require(address(sink).balance==2 ether && arb.count()==1);
+        arb.setFail(false);
+        vm.prank(address(0xCAFE));
+        require(sink.settle()==2);
+        require(address(sink).balance==0 && arb.destination()==address(0xBEEF) && arb.value()==2 ether);
+        vm.expectRevert(); new NativeFeeFreezerSettlement(address(0));
     }
 }
