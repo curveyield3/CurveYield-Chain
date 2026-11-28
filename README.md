@@ -7,8 +7,8 @@ EVM-compatible optimistic L3 development using upstream Arbitrum Nitro / Orbit. 
 The complete project plan, architecture, research, benchmark measurements, recovery evidence and pending milestones are maintained in [docs/](docs/README.md).
 
 - [Master plan and architecture](docs/master-plan-v22.md)
-- [Mainnet deployment roadmap v17](docs/mainnet-deployment-roadmap-v17.md)
-- [Phase 1 contract assembly v8](docs/phase1-contract-assembly-v8.md) — successful builds and 21 provisional Solidity tests and ten isolated election test groups, v8 native build and v15 replay build; remaining Phase 1 integration outstanding
+- [Mainnet deployment roadmap v18](docs/mainnet-deployment-roadmap-v18.md)
+- [Phase 1 contract assembly v8](docs/phase1-contract-assembly-v8.md) — historical build and component qualification evidence; election work retired from launch
 - [Infrastructure research and cost estimates](docs/research-v1.md)
 - [Verified benchmark history, v1–v6](docs/benchmarks-v1.md)
 - [Multi-provider RPC and Cloudflare design](docs/rpc-architecture-v1.md)
@@ -19,23 +19,25 @@ The complete project plan, architecture, research, benchmark measurements, recov
 - [Active testnet chain info v2](node/chain-info-v2.json)
 - [Active observer configuration v2](node/observer-v2.json)
 - [Single-sequencer qualification overlay v2](node/sequencer-v2.json)
-- [Yield Bridge design v35](docs/yield-bridge-v35.md)
-- [Yield Bridge configuration v35](bridge/config-v35.json)
+- [Launch design v36](docs/yield-bridge-v36.md)
+- [Launch configuration v36](bridge/config-v36.json)
 - [Candidate RPC configuration](docs/parent-rpc-v2.yaml)
 
 ## Current milestone
 
-Six of nine qualification stages completed: local baseline, resource measurement, constrained startup, isolated L3, empty-database recovery and controlled sequencer replacement. The isolated development L3 passed a brief idle/transfer test with 256 MiB and 0.1 vCPU. Published-state recovery and replacement sequencing are verified locally, not yet on a public parent.
+Six of nine qualification stages completed: local baseline, resource measurement, constrained startup, isolated L3, empty-database recovery and controlled sequencer replacement. The isolated development L3 passed a brief idle/transfer test with 256 MiB and 0.1 vCPU. Published-state recovery passed locally and on the public testnet; controlled replacement was qualified locally.
 
 Stage 0.0.7: local eRPC fallback, batch publication and native replay verified; read-only public parent probes passed within scope. Private BlockPI/other account qualification, archive state availability and quota measurement remain open. Authenticated provider setup is explicitly deferred by user.
 
-Stage 0.0.8: permanent testnet RPC edge verified offline; origin not connected. Stage 0.0.9: Active testnet v2: chain ID 7733 on Arbitrum Sepolia, parent deployment block 333243714, rollup 0x5ae53523bf38044375de1be2d97bbcbe1fc79790, 0.01 WETH initial validator bond. Mainnet ID 7333 on Arbitrum One, not deployed. Original Sepolia v1 and 7333 v3 are historical. Current testnet deployment is parent-finalized as of finalized block 333244023. Paced Tenderly RPC qualification and short no-wallet Watchtower startup passed ([run 46071346350](https://github.com/curveyield3/CurveYield-Chain/actions/runs/46071346350)). Publication, active staking, live origin and persistent hosting remain pending.
+Stage 0.0.8: permanent testnet RPC edge verified offline; origin not connected. Stage 0.0.9: Active testnet v2: chain ID 7733 on Arbitrum Sepolia, parent deployment block 333243714, rollup 0x5ae53523bf38044375de1be2d97bbcbe1fc79790, 0.01 WETH initial validator bond. Mainnet ID 7333 on Arbitrum One, not deployed. Original Sepolia v1 and 7333 v3 are historical. Current testnet deployment is parent-finalized as of finalized block 333244023. Paced Tenderly RPC qualification and short no-wallet Watchtower startup passed ([run 46071346350](https://github.com/curveyield3/CurveYield-Chain/actions/runs/46071346350)). Authenticated signing, batch publication and independent replay subsequently passed in [run 46087750119](https://github.com/curveyield3/CurveYield-Chain/actions/runs/46087750119). Active staking, live origin and persistent hosting remain pending.
 
 Local development chain ID 333333 unchanged. **Testnet chain ID 7733** (Arbitrum Sepolia; v2 deployed). **Mainnet chain ID 7333** (planned Arbitrum One; not deployed).
 
 [Benchmark workflow](.github/workflows/nitro-benchmark.yml)
 
 ## Public testnet sequencing qualification
+
+**Current result:** [run 46087750119](https://github.com/curveyield3/CurveYield-Chain/actions/runs/46087750119) passed authenticated signing, batch publication and independent replay. The earlier pending statements below are historical, not outstanding requirements.
 
 As of 2026-11-28 00:02 UTC, the active 7733 rollup has a dedicated batch poster, signer 2 (`0xbf1fab164d8ae70e7f62580bb7dccd6dd25aa968`). Authorization and funding were confirmed by depth and direct state reads; the existing poster remains authorized. Blockchain Operations Hub v35 is deployed (version `ca54ceaa-0bd2-4190-8fd3-a691d5b6b2ac`). It accepts Nitro's redundant EIP-1559 gasPrice when equal to maxFeePerGas, preserves existing authorization, and exposes the dedicated certificate-authenticated endpoint at `https://nitro-signer.curveyield.org/api/v1/nitro/testnet-signer`. DNS and the exact Worker route are verified. No end-to-end signing has been demonstrated.
 
@@ -59,12 +61,8 @@ Use the pinned Apache-2.0 native Arbitrum Yield Bridge integration at `bridge/up
 
 Yield-bearing parent WETH is required. Planned mainnet uses CurveYield (CYD), a standard mintable native gas token with a permanent one-billion-token issuance cap. Initial fee pricing is owner-adjustable, later sourced from an ETH/CYD pool; existing testnet remains ETH-based. The standard wrapped-native token is wCYD; the supplied XToken share representation is CurveYield Vault (wCYDx), backed by wCYD. ERC-4626 native backing integration remains pending.
 
-Tradable token design requires an immediate-transfer tax and public delayed untaxed settlement; native fee token must remain Nitro-compatible. Planned mainnet minimum execution gas price: 3,000 gwei CYD, with 35% treasury, 35% permanent freezer, 10% operating costs and 20% active bonded sequencer rewards, and separate dynamic parent data-cost recovery.
+Tradable token design requires an immediate-transfer tax and public delayed untaxed settlement; native fee token must remain Nitro-compatible. Planned mainnet minimum execution gas price: 3,000 gwei CYD, with unchanged 35% treasury, 35% permanent freezer, 10% operating costs and 20% authorized sequencer rewards, and separate dynamic parent data-cost recovery. Non-election-dependent fee settlement remains outstanding.
 
-Planned mainnet execution block interval: 1 second (maximum production rate); sequencer slots: 12 seconds; election epoch: 32 slots (384 seconds), confirmed launch design; runtime qualification pending.
-
-Confirmed minimum sequencer bond: 50,000 CYD on Arbitrum One; enforcement and collateral integration pending.
-
-Sequencer launch policy finalized in v24, fee allocation amended in v25: Drand Quicknet, 14-day Symbiotic collateral epoch, 10% proven equivocation penalty, 35/35/10/20 execution fee split (treasury/freezer/operations/sequencers); runtime and parent canonical enforcement integration pending.
+**Mainnet launch policy v36:** Standard operator-authorized upstream Nitro sequencing; no public sequencer admission, bonded sequencer requirement, Drand, Symbiotic, leader election, election epoch or sequencer slashing. Retain the one-second maximum execution block rate, native delayed inbox, parent batch publication and BoLD validator. Do not apply the experimental election patches. Historical code and evidence remain preserved. Continue yield-bearing bridge and remaining standard mainnet integration.
 
 Permanent freezer v35: one existing wCYDx feeRecipient configured to the local freezer for all transferred taxes; 0.125% transfer tax and burn caps, 3.5% total withdrawal fee cap with equal actual burn/transfer split, withdrawal whitelist based on current share-holding wallet at execution; home MegaFreezer and LayerZero reporting; 0.5% of all returned CYD staking collateral goes to the home MegaFreezer; vault and net LayerZero bridge revenue buy-and-freeze; cross-chain productive wCYDx liquidity network direction; implementation pending.
