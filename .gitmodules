@@ -1,3 +1,7 @@
 [submodule "bridge/upstream"]
 	path = bridge/upstream
 	url = https://github.com/OffchainLabs/token-bridge-contracts.git
+
+[submodule "sequencer/symbiotic-core"]
+	path = sequencer/symbiotic-core
+	url = https://github.com/symbioticfi/core.git
