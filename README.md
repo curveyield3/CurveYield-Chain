@@ -16,7 +16,7 @@ The complete project plan, architecture, research, benchmark measurements, recov
 - [Active testnet deployment v2](docs/testnet-deployment-v2.json)
 - [Active testnet chain info v2](node/chain-info-v2.json)
 - [Active observer configuration v2](node/observer-v2.json)
-- [Single-sequencer qualification overlay v1](node/sequencer-v1.json)
+- [Single-sequencer qualification overlay v2](node/sequencer-v2.json)
 - [Yield Bridge design v4](docs/yield-bridge-v4.md)
 - [Yield Bridge configuration v4](bridge/config-v4.json)
 - [Candidate RPC configuration](docs/parent-rpc-v2.yaml)
@@ -35,9 +35,19 @@ Local development chain ID 333333 unchanged. **Testnet chain ID 7733** (Arbitrum
 
 ## Public testnet sequencing qualification
 
-Read-only parent checks at 2026-11-27 22:06 UTC verified finalized block 333247706, SequencerInbox batchCount=1, Bridge delayedMessageCount=1 and the existing owner/authorized poster 0x064256591313eeb86a84a5cbcc4c6460791b96dd. Parent balance observed at 22:07 UTC: 0.053520727962724001 ETH. There is no post-genesis batch on the active rollup. The signing hub exposes only that signer's public address and gated transaction operations, not a Nitro-compatible signing endpoint. The prior v17 temporary-wallet funding submission was blocked and is not retried.
+As of 2026-11-28 00:02 UTC, the active 7733 rollup has a dedicated batch poster, signer 2 (`0xbf1fab164d8ae70e7f62580bb7dccd6dd25aa968`). Authorization and funding were confirmed by depth and direct state reads; the existing poster remains authorized. Blockchain Operations Hub v35 is deployed (version `ca54ceaa-0bd2-4190-8fd3-a691d5b6b2ac`). It accepts Nitro's redundant EIP-1559 gasPrice when equal to maxFeePerGas, preserves existing authorization, and exposes the dedicated certificate-authenticated endpoint at `https://nitro-signer.curveyield.org/api/v1/nitro/testnet-signer`. DNS and the exact Worker route are verified. No end-to-end signing has been demonstrated.
 
-The sequencer overlay is composed after observer-v2.json using Nitro's native layered config files; keep the existing one-request-per-second parent pacer on loopback port 4008. It enables sequencing, delayed-message processing with normal merge finality, and batch posting, while keeping the RPC on loopback and the validator off. The 30s batch delay is for bounded qualification, not a production economics setting. The single-sequencer coordinator override is for one exclusive testnet instance only. No keys are stored in the repository. A securely provisioned, authorized, funded batch-poster wallet or compatible external signer is required before starting the posting runtime. See [official signer documentation](https://developer.arbitrum.io/launch-arbitrum-chain/integrations/bp-kms-signing-services). Do not export the owner key or reuse the old rollup's deposit. No runtime validation of this overlay, new workflow run, funding transaction or publication is claimed. Next: provision the operational signer through an authorized method, adapt the existing bounded workflow, submit a small active-rollup native deposit once, wait for parent safety, publish a batch and compare a fresh observer's exact block hash, state root and balance against the sequencer at that height.
+| Operation | Parent block | Receipt | Test ETH value | Actual fee (wei) |
+|---|---:|---|---:|---:|
+| [Authorize signer 2](https://sepolia.arbiscan.io/tx/0x06a03533b83a7ebd9a5707e1e52e87f04bc1111b553bcb80af87778b1225f72a) | 333271165 | Success | 0 | 2775120000000 |
+| [Fund signer 2](https://sepolia.arbiscan.io/tx/0xd1409614c8475b7e30a4da64c302fc0386efa19b6507f7817527463dcb9e00da) | 333271222 | Success | 0.001 | 698840000000 |
+| [Initial native deposit](https://sepolia.arbiscan.io/tx/0xbf685fdbcb4d5b1aafd79a4b49b3c93e3798f6c210d9a990e1a6dd7a274e9b21) | 333271280 | Success | 0.00001 | 2109560000000 |
+
+Signer 2 balance is 0.001 test ETH. Delayed-message count increased from 1 to 2; batch count remains 1. At verification the parent safe and finalized blocks were 333269028 and 333268038 respectively, below the deposit block. Do not duplicate the deposit. Historical rollups and temporary operators remain untouched.
+
+Use [sequencer-v2.json](node/sequencer-v2.json) with observer-v2.json. It includes the dedicated signer URL and address, one pending transaction, calldata-only batch posting and the existing one-request-per-second parent pacer. Posting is disabled until the authenticated runtime is ready. The 30s delay and single-instance coordinator override are for bounded qualification only; retain normal merge finality. The existing per-transaction gas ceiling is 0.001 test ETH.
+
+Outstanding: Cloudflare client-certificate issuance/hostname association, the Worker secret `NITRO_TESTNET_CLIENT_CERT_SHA256`, and secure mounting of the client certificate/private key on the node. The existing connector has no certificate-management action; no certificate has been provisioned or fingerprint verified. Do not export wallet keys, bypass authentication, or use signer 2 concurrently for unrelated transactions. Once authenticated signing is verified, adapt the existing bounded benchmark workflow, enable posting for the qualified runtime, wait for parent safety, verify publication and independently replay state at the same height. No new workflow run, batch publication, active staking, or live node origin has been claimed.
 
 ## Yield Bridge
 
