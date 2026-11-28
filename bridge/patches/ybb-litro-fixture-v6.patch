@@ -1,0 +1,383 @@
+diff --git a/scripts/local-deployment/localDeploymentLib.ts b/scripts/local-deployment/localDeploymentLib.ts
+--- a/scripts/local-deployment/localDeploymentLib.ts
++++ b/scripts/local-deployment/localDeploymentLib.ts
+@@ -222,16 +222,0 @@
+-  /// get parent chain info
+-  const container = execSync(
+-    'docker ps --filter "name=sequencer" --format "{{.Names}}"'
+-  )
+-    .toString()
+-    .trim()
+-  const l2DeploymentData = execSync(
+-    `docker exec ${container} cat /config/deployment.json`
+-  ).toString()
+-  const l2Data = JSON.parse(l2DeploymentData) as {
+-    bridge: string
+-    inbox: string
+-    ['sequencer-inbox']: string
+-    rollup: string
+-  }
+-
+diff --git a/test-e2e/ybbBridge.ts b/test-e2e/ybbBridge.ts
+--- a/test-e2e/ybbBridge.ts
++++ b/test-e2e/ybbBridge.ts
+@@ -26,1 +26,3 @@
+-  MasterVaultFactory__factory,
++  MasterVaultFactory__factory,
++  MasterVault__factory,
++  TestWETH9__factory,
+@@ -87,1 +89,19 @@
+-    const { l2Network } = await setupTokenBridgeInLocalEnv({ isYbb: true })
++    // The Litro custom-fee-token snapshot funds its existing funnel account,
++    // not the upstream YBB deployment wallet. Fund the latter before bridge creation.
++    if (process.env.ROLLUP_ADDRESS) {
++      const rollup = new ethers.Contract(
++        process.env.ROLLUP_ADDRESS,
++        ['function inbox() view returns (address)'],
++        parentProvider
++      )
++      const feeToken = await getFeeToken(await rollup.inbox(), parentProvider)
++      if (feeToken !== ethers.constants.AddressZero) {
++        const token = ERC20__factory.connect(feeToken, testDevL1Wallet)
++        await (await token.transfer(
++          deployerL1Wallet.address,
++          ethers.utils.parseUnits('10000', await token.decimals())
++        )).wait()
++      }
++    }
++
++    const { l2Network } = await setupTokenBridgeInLocalEnv({ isYbb: true })
+@@ -411,75 +431,88 @@
+-  it('can withdraw token via default gateway', async function () {
+-    if (nativeToken) {
+-      await depositNativeToL2()
+-    }
+-
+-    const token = await (
+-      await new TestERC20__factory(userL1Wallet).deploy()
+-    ).deployed()
+-    await (await token.mint()).wait()
+-
+-    await (
+-      await token.approve(
+-        _l2Network.tokenBridge.parentErc20Gateway,
+-        DEPOSIT_AMOUNT
+-      )
+-    ).wait()
+-
+-    const gatewayAddress = _l2Network.tokenBridge.parentErc20Gateway
+-    const { router } = await deposit({
+-      tokenAddress: token.address,
+-      gatewayAddress,
+-      amount: DEPOSIT_AMOUNT,
+-    })
+-
+-    const { vaultAddress, vaultToken } = await getVaultReferences(
+-      gatewayAddress,
+-      token.address
+-    )
+-    const l2TokenAddress = await router.calculateL2TokenAddress(token.address)
+-    const l2Token = ERC20__factory.connect(l2TokenAddress, childProvider)
+-
+-    const userSharesBefore = await vaultToken.balanceOf(userL1Wallet.address)
+-    const userL2TokenBalanceBefore = await l2Token.balanceOf(
+-      userL2Wallet.address
+-    )
+-    const gatewaySharesBefore = await vaultToken.balanceOf(gatewayAddress)
+-    const l2TokenSupplyBefore = await l2Token.totalSupply()
+-
+-    const withdrawalAmount = WITHDRAWAL_AMOUNT
+-    const l2Router = L2GatewayRouter__factory.connect(
+-      _l2Network.tokenBridge.childGatewayRouter,
+-      userL2Wallet
+-    )
+-    const withdrawTx = await l2Router[
+-      'outboundTransfer(address,address,uint256,bytes)'
+-    ](token.address, userL1Wallet.address, withdrawalAmount, '0x')
+-    const withdrawReceipt = await withdrawTx.wait()
+-    const l2Receipt = new ChildTransactionReceipt(withdrawReceipt)
+-
+-    const messages = await l2Receipt.getChildToParentMessages(userL1Wallet)
+-    const l2ToL1Msg = messages[0]
+-    await l2ToL1Msg.waitUntilReadyToExecute(childProvider, 1000)
+-    await (await l2ToL1Msg.execute(childProvider)).wait()
+-
+-    expect(
+-      (await vaultToken.balanceOf(userL1Wallet.address)).sub(userSharesBefore)
+-    ).to.be.eq(withdrawalAmount)
+-
+-    expect(
+-      userL2TokenBalanceBefore.sub(
+-        await l2Token.balanceOf(userL2Wallet.address)
+-      )
+-    ).to.be.eq(withdrawalAmount)
+-
+-    expect(
+-      gatewaySharesBefore.sub(await vaultToken.balanceOf(gatewayAddress))
+-    ).to.be.eq(withdrawalAmount)
+-
+-    expect(await token.balanceOf(vaultAddress)).to.be.eq(DEPOSIT_AMOUNT)
+-
+-    expect(l2TokenSupplyBefore.sub(await l2Token.totalSupply())).to.be.eq(
+-      withdrawalAmount
+-    )
+-  })
+-
++  it('can withdraw WETH via default gateway and redeem underlying', async function () {
++    if (nativeToken) {
++      await depositNativeToL2()
++    }
++
++    const token = TestWETH9__factory.connect(process.env.PARENT_WETH_OVERRIDE!, userL1Wallet)
++    const depositAmount = ethers.utils.parseEther('0.12')
++    const withdrawalAmount = ethers.utils.parseEther('0.05')
++    await (await token.deposit({ value: depositAmount })).wait()
++
++    await (
++      await token.approve(
++        _l2Network.tokenBridge.parentErc20Gateway,
++        depositAmount
++      )
++    ).wait()
++
++    const gatewayAddress = _l2Network.tokenBridge.parentErc20Gateway
++    const { router } = await deposit({
++      tokenAddress: token.address,
++      gatewayAddress,
++      amount: depositAmount,
++    })
++
++    const { vaultAddress, vaultToken } = await getVaultReferences(
++      gatewayAddress,
++      token.address
++    )
++    const l2TokenAddress = await router.calculateL2TokenAddress(token.address)
++    const l2Token = ERC20__factory.connect(l2TokenAddress, childProvider)
++    expect(await router.getGateway(token.address)).to.eq(gatewayAddress)
++    expect(await L2GatewayRouter__factory.connect(_l2Network.tokenBridge.childGatewayRouter, childProvider).getGateway(token.address)).to.eq(_l2Network.tokenBridge.childErc20Gateway)
++    expect(_l2Network.tokenBridge.parentWethGateway).to.eq(ethers.constants.AddressZero)
++    expect(_l2Network.tokenBridge.childWethGateway).to.eq(ethers.constants.AddressZero)
++    const vault = MasterVault__factory.connect(vaultAddress, userL1Wallet)
++    expect(await vault.asset()).to.eq(token.address)
++    expect(await vault.targetAllocationWad()).to.eq(0)
++
++    const userSharesBefore = await vaultToken.balanceOf(userL1Wallet.address)
++    const userL2TokenBalanceBefore = await l2Token.balanceOf(
++      userL2Wallet.address
++    )
++    const gatewaySharesBefore = await vaultToken.balanceOf(gatewayAddress)
++    const l2TokenSupplyBefore = await l2Token.totalSupply()
++
++    const l2Router = L2GatewayRouter__factory.connect(
++      _l2Network.tokenBridge.childGatewayRouter,
++      userL2Wallet
++    )
++    const withdrawTx = await l2Router[
++      'outboundTransfer(address,address,uint256,bytes)'
++    ](token.address, userL1Wallet.address, withdrawalAmount, '0x')
++    const withdrawReceipt = await withdrawTx.wait()
++    const l2Receipt = new ChildTransactionReceipt(withdrawReceipt)
++
++    const messages = await l2Receipt.getChildToParentMessages(userL1Wallet)
++    const l2ToL1Msg = messages[0]
++    await l2ToL1Msg.waitUntilReadyToExecute(childProvider, 1000)
++    await (await l2ToL1Msg.execute(childProvider)).wait()
++
++    expect(
++      (await vaultToken.balanceOf(userL1Wallet.address)).sub(userSharesBefore)
++    ).to.be.eq(withdrawalAmount)
++
++    expect(
++      userL2TokenBalanceBefore.sub(
++        await l2Token.balanceOf(userL2Wallet.address)
++      )
++    ).to.be.eq(withdrawalAmount)
++
++    expect(
++      gatewaySharesBefore.sub(await vaultToken.balanceOf(gatewayAddress))
++    ).to.be.eq(withdrawalAmount)
++
++    expect(await token.balanceOf(vaultAddress)).to.be.eq(depositAmount)
++
++    expect(l2TokenSupplyBefore.sub(await l2Token.totalSupply())).to.be.eq(
++      withdrawalAmount
++    )
++
++    const underlyingBefore = await token.balanceOf(userL1Wallet.address)
++    await expect(vault.redeem(withdrawalAmount, withdrawalAmount.add(1))).to.be.reverted
++    await (await vault.redeem(withdrawalAmount, withdrawalAmount)).wait()
++    expect((await token.balanceOf(userL1Wallet.address)).sub(underlyingBefore)).to.eq(withdrawalAmount)
++    expect(await vault.balanceOf(userL1Wallet.address)).to.eq(userSharesBefore)
++    expect(await token.balanceOf(vaultAddress)).to.eq(depositAmount.sub(withdrawalAmount))
++  })
++
+@@ -557,1 +590,155 @@
+-  })
++
++    const vault = MasterVault__factory.connect(vaultAddress, userL1Wallet)
++    const underlyingBefore = await customL1Token.balanceOf(userL1Wallet.address)
++    await (await vault.redeem(withdrawalAmount, withdrawalAmount)).wait()
++    expect((await customL1Token.balanceOf(userL1Wallet.address)).sub(underlyingBefore)).to.eq(withdrawalAmount)
++    expect(await vault.balanceOf(userL1Wallet.address)).to.eq(userSharesBefore)
++    expect(await customL1Token.balanceOf(vaultAddress)).to.eq(DEPOSIT_AMOUNT - withdrawalAmount)
++  })
++
++  it('can withdraw the native gas token via the canonical outbox', async function () {
++    expect(nativeToken).not.to.be.undefined
++    const amount = ethers.utils.parseEther('0.1')
++    const parentBefore = await nativeToken!.balanceOf(userL1Wallet.address)
++    const arbSys = new ethers.Contract('0x0000000000000000000000000000000000000064', ['function withdrawEth(address destination) payable returns (uint256)'], userL2Wallet)
++    const receipt = new ChildTransactionReceipt(await (await arbSys.withdrawEth(userL1Wallet.address, { value: amount })).wait())
++    const [message] = await receipt.getChildToParentMessages(userL1Wallet)
++    await message.waitUntilReadyToExecute(childProvider, 1000)
++    await (await message.execute(childProvider)).wait()
++    expect((await nativeToken!.balanceOf(userL1Wallet.address)).sub(parentBefore)).to.eq(amount)
++  })
++
++  it('observes native parent-cost reimbursement from a real spending report', async function () {
++    this.timeout(120000)
++    const inbox = new ethers.Contract(_l2Network.ethBridge.sequencerInbox, [
++      'function feeTokenPricer() view returns (address)',
++      'event InboxMessageDelivered(uint256 indexed messageNum, bytes data)'
++    ], parentProvider)
++    const pricer = new ethers.Contract(await inbox.feeTokenPricer(), ['function getExchangeRate() view returns (uint256)'], parentProvider)
++    const rate = await pricer.getExchangeRate()
++    expect(rate).to.eq(ethers.constants.WeiPerEther)
++    const gasInfo = new ethers.Contract('0x000000000000000000000000000000000000006c', [
++      'function getLastL1PricingUpdateTime() view returns (uint64)',
++      'function getL1FeesAvailable() view returns (uint256)'
++    ], childProvider)
++    const aggregator = new ethers.Contract('0x000000000000000000000000000000000000006d', ['function getFeeCollector(address) view returns (address)'], childProvider)
++    const startParent = await parentProvider.getBlockNumber()
++    const startChild = await childProvider.getBlockNumber()
++    const lastUpdate = await gasInfo.getLastL1PricingUpdateTime({ blockTag: startChild })
++    const tx = await userL2Wallet.sendTransaction({ to: userL2Wallet.address, value: 0 })
++    const receipt = await tx.wait()
++    const raw = await childProvider.send('eth_getTransactionReceipt', [receipt.transactionHash])
++    expect(BigNumber.from(raw.gasUsedForL1)).to.be.gt(0)
++    const deadline = Date.now() + 90000
++    while (Date.now() < deadline) {
++      const latest = await parentProvider.getBlockNumber()
++      if (latest > startParent) {
++        const reports = await inbox.queryFilter(inbox.filters.InboxMessageDelivered(), startParent + 1, latest)
++        const updated = await gasInfo.getLastL1PricingUpdateTime()
++        for (const report of reports) {
++          const data = report.args!.data
++          const timestamp = BigNumber.from(ethers.utils.hexDataSlice(data, 0, 32))
++          if (timestamp.lte(lastUpdate) || updated.lt(timestamp)) continue
++          const poster = ethers.utils.getAddress(ethers.utils.hexDataSlice(data, 32, 52))
++          const block = await parentProvider.getBlock(report.blockNumber)
++          const reportedPrice = BigNumber.from(ethers.utils.hexDataSlice(data, 116, 148))
++          expect(reportedPrice).to.eq(block.baseFeePerGas!.mul(rate).div(ethers.constants.WeiPerEther))
++          expect(reportedPrice).to.be.gt(0)
++          const collector = await aggregator.getFeeCollector(poster)
++          const before = await childProvider.getBalance(collector, startChild)
++          const after = await childProvider.getBalance(collector)
++          if (after.lte(before)) continue
++          expect(collector).not.to.eq(userL2Wallet.address)
++          console.log('parent-cost reimbursement', JSON.stringify({ parentBlock: report.blockNumber, message: report.args!.messageNum.toString(), poster, collector, rate: rate.toString(), reportedPrice: reportedPrice.toString(), reportTimestamp: timestamp.toString(), childUpdate: updated.toString(), collectorIncrease: after.sub(before).toString(), availableFees: (await gasInfo.getL1FeesAvailable()).toString() }))
++          return
++        }
++      }
++      await new Promise(resolve => setTimeout(resolve, 1000))
++    }
++    throw new Error('No new processed spending report with positive native collector balance change')
++  })
++
++  it('integrates wrapped native gas token, vault and permanent custody', async function () {
++    this.timeout(120000)
++    const deploy = async (path: string, args: any[] = []) => {
++      const artifact = require(path)
++      const contract = await new ethers.ContractFactory(artifact.abi, artifact.bytecode.object, deployerL2Wallet).deploy(...args)
++      await contract.deployed()
++      return contract
++    }
++    const e = ethers.utils.parseEther
++    const w = await deploy(process.env.WCYD_ARTIFACT!)
++    const x = await deploy(process.env.WCYDX_ARTIFACT!, [w.address, 'CurveYield Vault', 'wCYDx', deployerL2Wallet.address, deployerL2Wallet.address, e('0.01'), 2, 4])
++    const freezer = await deploy(process.env.FREEZER_CUSTODY_ARTIFACT!, [w.address, x.address, true])
++    await (await x.setFeeRecipient(freezer.address)).wait()
++    await (await x.setFees(125, 125, 3500)).wait()
++    expect(await x.feeRecipient()).to.eq(freezer.address)
++    expect(await x.asset()).to.eq(w.address)
++    expect(await freezer.countNativeCYD()).to.eq(true)
++    expect(await w.symbol()).to.eq('wCYD')
++    await (await w.connect(userL2Wallet).deposit({ value: e('2') })).wait()
++    expect(await w.balanceOf(userL2Wallet.address)).to.eq(e('2'))
++    expect(await childProvider.getBalance(w.address)).to.eq(e('2'))
++    await (await w.connect(userL2Wallet).approve(x.address, e('1.5'))).wait()
++    await (await x.connect(userL2Wallet).deposit(e('1.5'), userL2Wallet.address)).wait()
++    expect(await x.totalAssets()).to.eq(e('1.5'))
++    expect(await x.totalSupply()).to.eq(e('1.5'))
++    await (await x.connect(userL2Wallet).transfer(deployerL2Wallet.address, e('0.4'))).wait()
++    expect(await x.balanceOf(freezer.address)).to.eq(e('0.0005'))
++    expect(await x.balanceOf(deployerL2Wallet.address)).to.eq(e('0.399'))
++    expect(await x.totalSupply()).to.eq(e('1.4995'))
++    expect(await x.totalAssets()).to.eq(e('1.5'))
++    expect(await x.convertToAssets(e('1'))).to.be.gt(e('1'))
++    const shares = e('0.2')
++    const expected = await x.previewRedeemFor(shares, userL2Wallet.address)
++    const wrappedBefore = await w.balanceOf(userL2Wallet.address)
++    const freezerBefore = await x.balanceOf(freezer.address)
++    const supplyBefore = await x.totalSupply()
++    await (await x.connect(userL2Wallet).redeem(shares, userL2Wallet.address, userL2Wallet.address)).wait()
++    expect((await w.balanceOf(userL2Wallet.address)).sub(wrappedBefore)).to.eq(expected)
++    expect((await x.balanceOf(freezer.address)).sub(freezerBefore)).to.eq(e('0.0035'))
++    expect(supplyBefore.sub(await x.totalSupply())).to.eq(e('0.1965'))
++    await (await x.connect(userL2Wallet).requestExemption(userL2Wallet.address, deployerL2Wallet.address, { value: e('0.01') })).wait()
++    const balances = await freezer.localBalances()
++    expect(balances.direct).to.eq(e('0.01'))
++    expect(balances.shares).to.eq(await x.balanceOf(freezer.address))
++    expect(balances.vaultBacking).to.eq(await x.convertToAssets(balances.shares))
++    const nativeBefore = await childProvider.getBalance(userL2Wallet.address)
++    const unwrap = await (await w.connect(userL2Wallet).withdraw(e('0.1'))).wait()
++    expect(await childProvider.getBalance(userL2Wallet.address)).to.eq(nativeBefore.add(e('0.1')).sub(unwrap.gasUsed.mul(unwrap.effectiveGasPrice)))
++    expect(await w.totalSupply()).to.eq(await childProvider.getBalance(w.address))
++    console.log('wrapped native custody', JSON.stringify({ wrapped: w.address, vault: x.address, freezer: freezer.address, direct: balances.direct.toString(), shares: balances.shares.toString(), backing: balances.vaultBacking.toString() }))
++  })
++
++  it('settles native freezer receipts through the canonical outbox', async function () {
++    this.timeout(120000)
++    expect(nativeToken).not.to.be.undefined
++    const custodyArtifact = require(process.env.FREEZER_CUSTODY_ARTIFACT!)
++    const settlementArtifact = require(process.env.FREEZER_SETTLEMENT_ARTIFACT!)
++    const home = await new ethers.ContractFactory(custodyArtifact.abi, custodyArtifact.bytecode.object, deployerL1Wallet).deploy(nativeToken!.address, ethers.constants.AddressZero, false)
++    await home.deployed()
++    const settlement = await new ethers.ContractFactory(settlementArtifact.abi, settlementArtifact.bytecode.object, deployerL2Wallet).deploy(home.address)
++    await settlement.deployed()
++    expect(await settlement.parentFreezer()).to.eq(home.address)
++    expect(await home.cyd()).to.eq(nativeToken!.address)
++    expect(await home.countNativeCYD()).to.eq(false)
++    await expect(settlement.connect(userL2Wallet).settle()).to.be.reverted
++    const amount = ethers.utils.parseEther('0.1')
++    await (await userL2Wallet.sendTransaction({ to: settlement.address, value: amount })).wait()
++    await (await deployerL2Wallet.sendTransaction({ to: settlement.address, value: amount })).wait()
++    expect(await childProvider.getBalance(settlement.address)).to.eq(amount.mul(2))
++    expect((await home.localBalances()).direct).to.eq(0)
++    const receipt = new ChildTransactionReceipt(await (await settlement.connect(userL2Wallet).settle()).wait())
++    expect(await childProvider.getBalance(settlement.address)).to.eq(0)
++    expect((await home.localBalances()).direct).to.eq(0)
++    const [message] = await receipt.getChildToParentMessages(userL1Wallet)
++    await message.waitUntilReadyToExecute(childProvider, 1000)
++    await (await message.execute(childProvider)).wait()
++    expect(await nativeToken!.balanceOf(home.address)).to.eq(amount.mul(2))
++    const balances = await home.localBalances()
++    expect(balances.direct).to.eq(amount.mul(2))
++    expect(balances.shares).to.eq(0)
++    expect(balances.vaultBacking).to.eq(0)
++    await expect(settlement.connect(userL2Wallet).settle()).to.be.reverted
++    console.log('canonical freezer receipt', JSON.stringify({ settlement: settlement.address, home: home.address, finalizedTokenBalance: balances.direct.toString() }))
++  })
+@@ -601,1 +788,1 @@
+-  amount: number
++  amount: number | BigNumber
+@@ -815,1 +1002,3 @@
+-  const depositTx = await inbox.depositERC20(amountToDeposit)
++  const parentBefore = await nativeToken!.balanceOf(userL1Wallet.address)
++  const childBefore = await childProvider.getBalance(userL2Wallet.address)
++  const depositTx = await inbox.depositERC20(amountToDeposit)
+@@ -820,1 +1009,3 @@
+-  await depositRec.waitForChildTransactionReceipt(childProvider)
++  await depositRec.waitForChildTransactionReceipt(childProvider)
++  expect(parentBefore.sub(await nativeToken!.balanceOf(userL1Wallet.address))).to.eq(amountToDeposit)
++  expect((await childProvider.getBalance(userL2Wallet.address)).sub(childBefore)).to.eq(amountToDeposit)
