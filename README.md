@@ -17,8 +17,8 @@ The complete project plan, architecture, research, benchmark measurements, recov
 - [Active testnet chain info v2](node/chain-info-v2.json)
 - [Active observer configuration v2](node/observer-v2.json)
 - [Single-sequencer qualification overlay v2](node/sequencer-v2.json)
-- [Yield Bridge design v6](docs/yield-bridge-v6.md)
-- [Yield Bridge configuration v6](bridge/config-v6.json)
+- [Yield Bridge design v7](docs/yield-bridge-v7.md)
+- [Yield Bridge configuration v7](bridge/config-v7.json)
 - [Candidate RPC configuration](docs/parent-rpc-v2.yaml)
 
 ## Current milestone
@@ -55,6 +55,6 @@ Outstanding: Cloudflare client-certificate issuance/hostname association, the Wo
 
 Use the pinned Apache-2.0 native Arbitrum Yield Bridge integration at `bridge/upstream`. Initialize the source with `git submodule update --init --recursive bridge/upstream`. Configuration and design are versioned; no token bridge deployment or strategy allocation is yet claimed.
 
-Yield-bearing parent WETH is required. Planned mainnet uses CurveYield (CYD), a standard mintable native gas token with a permanent one-trillion-token issuance cap. Initial fee pricing is owner-adjustable, later sourced from an ETH/CYD pool; existing testnet remains ETH-based. The standard wrapped-native token is wCYD; the supplied XToken share representation is wCYDx, backed by wCYD. ERC-4626 native backing integration remains pending.
+Yield-bearing parent WETH is required. Planned mainnet uses CurveYield (CYD), a standard mintable native gas token with a permanent one-trillion-token issuance cap. Initial fee pricing is owner-adjustable, later sourced from an ETH/CYD pool; existing testnet remains ETH-based. The standard wrapped-native token is wCYD; the supplied XToken share representation is CurveYield Vault (wCYDx), backed by wCYD. ERC-4626 native backing integration remains pending.
 
 Tradable token design requires an immediate-transfer tax and public delayed untaxed settlement; native fee token must remain Nitro-compatible.
