@@ -1,7 +1,7 @@
 diff --git a/scripts/local-deployment/localDeploymentLib.ts b/scripts/local-deployment/localDeploymentLib.ts
 --- a/scripts/local-deployment/localDeploymentLib.ts
 +++ b/scripts/local-deployment/localDeploymentLib.ts
-@@ -127,0 +129,23 @@
+@@ -127,0 +128,23 @@
 +  // Use the real exported deployment entrypoints in the local qualification.
 +  if (opts?.isYbb && rollupAddress) {
 +    Object.assign(process.env, {
@@ -25,7 +25,7 @@ diff --git a/scripts/local-deployment/localDeploymentLib.ts b/scripts/local-depl
 +    return { l2Network, l1TokenBridgeCreatorAddress: l1TokenBridgeCreator.address, retryableSenderAddress: retryableSender.address }
 +  }
 +
-@@ -222,16 +246,0 @@
+@@ -222,16 +245,0 @@
 -  /// get parent chain info
 -  const container = execSync(
 -    'docker ps --filter "name=sequencer" --format "{{.Names}}"'
