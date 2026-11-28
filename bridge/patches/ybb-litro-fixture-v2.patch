@@ -1,0 +1,43 @@
+diff --git a/scripts/local-deployment/localDeploymentLib.ts b/scripts/local-deployment/localDeploymentLib.ts
+--- a/scripts/local-deployment/localDeploymentLib.ts
++++ b/scripts/local-deployment/localDeploymentLib.ts
+@@ -222,16 +222,0 @@
+-  /// get parent chain info
+-  const container = execSync(
+-    'docker ps --filter "name=sequencer" --format "{{.Names}}"'
+-  )
+-    .toString()
+-    .trim()
+-  const l2DeploymentData = execSync(
+-    `docker exec ${container} cat /config/deployment.json`
+-  ).toString()
+-  const l2Data = JSON.parse(l2DeploymentData) as {
+-    bridge: string
+-    inbox: string
+-    ['sequencer-inbox']: string
+-    rollup: string
+-  }
+-
+diff --git a/test-e2e/ybbBridge.ts b/test-e2e/ybbBridge.ts
+--- a/test-e2e/ybbBridge.ts
++++ b/test-e2e/ybbBridge.ts
+@@ -87,1 +87,19 @@
++    // The Litro custom-fee-token snapshot funds its existing funnel account,
++    // not the upstream YBB deployment wallet. Fund the latter before bridge creation.
++    if (process.env.ROLLUP_ADDRESS) {
++      const rollup = new ethers.Contract(
++        process.env.ROLLUP_ADDRESS,
++        ['function inbox() view returns (address)'],
++        parentProvider
++      )
++      const feeToken = await getFeeToken(await rollup.inbox(), parentProvider)
++      if (feeToken !== ethers.constants.AddressZero) {
++        const token = ERC20__factory.connect(feeToken, testDevL1Wallet)
++        await (await token.transfer(
++          deployerL1Wallet.address,
++          ethers.utils.parseUnits('10000', await token.decimals())
++        )).wait()
++      }
++    }
++
+     const { l2Network } = await setupTokenBridgeInLocalEnv({ isYbb: true })
