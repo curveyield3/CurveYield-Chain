@@ -1221,7 +1221,7 @@ jobs:
                   'parent-chain':{connection:{url:rpc}},
                   http:{addr:'127.0.0.1',port:8649,vhosts:['localhost','127.0.0.1'],api:['eth','net','web3']},
                   node:{sequencer:true,'delayed-sequencer':{enable:true,'use-merge-finality':false,'finalize-distance':0},
-                    'batch-poster':{enable:true,'max-delay':'5s','poll-interval':'1s','post-4844-blobs':false,'parent-chain-wallet':{'private-key':accounts.l3sequencer.privateKey}},
+                    'batch-poster':{enable:true,'max-delay':'5s','poll-interval':'1s','post-4844-blobs':false,'parent-chain-wallet':{'private-key':accounts.l3sequencer.privateKey.replace(/^0x/,'')}},
                     staker:{enable:false},feed:{output:{enable:false}},dangerous:{'no-sequencer-coordinator':true}},
                   execution:{'forwarding-target':'null',sequencer:{enable:true,'max-block-speed':'1s'}}
                 };
