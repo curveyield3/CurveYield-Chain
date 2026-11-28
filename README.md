@@ -7,7 +7,7 @@ EVM-compatible optimistic L3 development using upstream Arbitrum Nitro / Orbit. 
 The complete project plan, architecture, research, benchmark measurements, recovery evidence and pending milestones are maintained in [docs/](docs/README.md).
 
 - [Master plan and architecture](docs/master-plan-v22.md)
-- [Mainnet deployment roadmap v19](docs/mainnet-deployment-roadmap-v19.md)
+- [Mainnet deployment roadmap v20](docs/mainnet-deployment-roadmap-v20.md)
 - [Phase 1 contract assembly v8](docs/phase1-contract-assembly-v8.md) — historical build and component qualification evidence; election work retired from launch
 - [Infrastructure research and cost estimates](docs/research-v1.md)
 - [Verified benchmark history, v1–v6](docs/benchmarks-v1.md)
@@ -20,7 +20,7 @@ The complete project plan, architecture, research, benchmark measurements, recov
 - [Active observer configuration v2](node/observer-v2.json)
 - [Single-sequencer qualification overlay v2](node/sequencer-v2.json)
 - [Launch design v36](docs/yield-bridge-v36.md)
-- [Launch configuration v37](bridge/config-v37.json)
+- [Launch configuration v38](bridge/config-v38.json)
 - [Candidate RPC configuration](docs/parent-rpc-v2.yaml)
 
 ## Current milestone
