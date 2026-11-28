@@ -1,0 +1,67 @@
+{
+  "chain": {
+    "id": 7333,
+    "info-files": [
+      "/etc/curveyield/chain-info.json"
+    ]
+  },
+  "parent-chain": {
+    "connection": {
+      "url": "http://127.0.0.1:4000/parent/evm/42161"
+    }
+  },
+  "http": {
+    "addr": "127.0.0.1",
+    "port": 8449,
+    "vhosts": [
+      "localhost",
+      "127.0.0.1"
+    ],
+    "api": [
+      "eth",
+      "net",
+      "web3"
+    ]
+  },
+  "persistent": {
+    "chain": "/var/lib/curveyield/nitro"
+  },
+  "node": {
+    "sequencer": true,
+    "delayed-sequencer": {
+      "enable": true,
+      "use-merge-finality": true
+    },
+    "batch-poster": {
+      "enable": false,
+      "max-calldata-batch-size": 90000,
+      "max-delay": "30s",
+      "poll-interval": "5s",
+      "post-4844-blobs": false,
+      "data-poster": {
+        "max-mempool-transactions": 1
+      }
+    },
+    "staker": {
+      "enable": false,
+      "strategy": "makeNodes",
+      "disable-challenge": false
+    },
+    "feed": {
+      "output": {
+        "enable": false
+      }
+    },
+    "dangerous": {
+      "no-sequencer-coordinator": true
+    }
+  },
+  "execution": {
+    "forwarding-target": "",
+    "sequencer": {
+      "enable": true,
+      "max-block-speed": "1s",
+      "max-tx-data-size": 85000
+    }
+  }
+}
