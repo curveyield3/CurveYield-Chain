@@ -1091,9 +1091,9 @@ jobs:
                 forge build src/WETH9.sol --use 0.5.17 --evm-version istanbul --out out-legacy --build-info --sizes
                 # Parent-chain development fork only; CYD mainnet child 7333 is not deployed.
                 rpc=https://arb1.arbitrum.io/rpc
-                block=$(cast block-number --rpc-url "$rpc")
+                block=528220085
                 printf 'chain=42161\nblock=%s\n' "$block" > ../evidence/wcydx-fork.txt
-                FOUNDRY_FS_PERMISSIONS='[{"access":"read","path":"./out-legacy"}]' forge test --use 0.8.25 --evm-version cancun --skip WETH9.sol --match-path test/CurveYieldXTokenQualificationV1.t.sol --fork-url "$rpc" --fork-block-number "$block" -vv
+                forge test --use 0.8.25 --evm-version cancun --skip WETH9.sol --match-path test/CurveYieldXTokenQualificationV1.t.sol --fork-url "$rpc" --fork-block-number "$block" -vv
               ) 2>&1 | tee evidence/compile.log
               ;;
             pricer)
