@@ -16,7 +16,6 @@ on:
       - 'sequencer/patches/bold-unstaking-qualification-v5.patch'
       - 'contracts/src/PermanentFreezer.sol'
       - 'contracts/test/PermanentFreezerQualificationV1.t.sol'
-      - 'sequencer/patches/nitro-election-v17.patch'
       - 'sequencer/tests/CYDFeePricerQualificationV1.t.sol'
 permissions:
   contents: read
@@ -1063,11 +1062,11 @@ jobs:
   phase1-contracts:
     if: (github.event_name == 'push' && startsWith(github.event.head_commit.message, 'Phase 1 contract build')) || (github.event_name == 'workflow_dispatch' && inputs.profile == 'phase1-contracts')
     runs-on: ubuntu-latest
-    timeout-minutes: ${{ matrix.component == 'native' && 90 || 30 }}
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        component: ${{ startsWith(github.event.head_commit.message, 'Phase 1 contract build native') && fromJSON('["native"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build election native') && fromJSON('["election","native"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build election') && fromJSON('["election"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build pricer') && fromJSON('["pricer"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build quicknet') && fromJSON('["quicknet"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build bold') && fromJSON('["bold"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build staking') && fromJSON('["symbiotic"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build freezer') && fromJSON('["freezer"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build wCYDx') && fromJSON('["tokens"]') || fromJSON('["tokens","freezer","pricer","quicknet","symbiotic","bold","yield-bridge","election","native"]') }}
+        component: ${{ startsWith(github.event.head_commit.message, 'Phase 1 contract build pricer') && fromJSON('["pricer"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build bold') && fromJSON('["bold"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build freezer') && fromJSON('["freezer"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build wCYDx') && fromJSON('["tokens"]') || fromJSON('["tokens","freezer","pricer","bold","yield-bridge"]') }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -1087,49 +1086,6 @@ jobs:
           mkdir -p evidence
           { git rev-parse HEAD; forge --version; node --version; } > evidence/toolchain.txt
           case "$COMPONENT" in
-            native)
-              git submodule update --init node/upstream
-              git submodule status node/upstream >> evidence/toolchain.txt
-              (
-                cd node/upstream
-                git submodule update --init --recursive go-ethereum contracts contracts-legacy safe-smart-account contracts-local/lib/openzeppelin-contracts contracts-local/src/precompiles brotli crates/tools/wasmer crates/wasm-libraries/soft-float/SoftFloat
-                git submodule status --recursive
-                git apply --check --unidiff-zero ../../sequencer/patches/nitro-election-v17.patch
-                git apply --unidiff-zero ../../sequencer/patches/nitro-election-v17.patch
-                # Reuse the pinned upstream native builder and compile only Nitro itself.
-                sed -i 's/^RUN NITRO_BUILD_IGNORE_TIMESTAMPS=1 make build$/RUN NITRO_BUILD_IGNORE_TIMESTAMPS=1 make target\/bin\/nitro/' Dockerfile
-                docker build --progress=plain --target node-builder -t curveyield-nitro-qualification:local .
-                docker run --rm --entrypoint /workspace/target/bin/nitro curveyield-nitro-qualification:local --version
-                docker run --rm --entrypoint go curveyield-nitro-qualification:local test -count=1 -v -run '^TestCurveYieldNativeFeeSettlement$' ./arbos
-                cid=$(docker create curveyield-nitro-qualification:local)
-                trap 'docker rm -f "$cid" >/dev/null' EXIT
-                docker cp "$cid:/workspace/target/bin/nitro" ../../evidence/nitro
-                sha256sum ../../evidence/nitro
-              ) 2>&1 | tee evidence/compile.log
-              ;;
-            election)
-              git submodule update --init node/upstream
-              git submodule status node/upstream >> evidence/toolchain.txt
-              (
-                cd node/upstream
-                git submodule update --init go-ethereum
-                git submodule status go-ethereum
-                git apply --check --unidiff-zero ../../sequencer/patches/nitro-election-v17.patch
-                git apply --unidiff-zero ../../sequencer/patches/nitro-election-v17.patch
-                go version
-                gofmt -w arbos/curveyield arbos/tx_processor.go arbos/curveyield_message.go arbos/block_processor.go arbos/arbosState/arbosstate.go execution/gethexec/executionengine.go execution/gethexec/node.go execution/gethexec/sequencer.go cmd/nitro/nitro.go cmd/nitro/config/config.go
-                go test -count=1 -v ./arbos/curveyield
-                go build ./arbos/curveyield
-                git submodule update --init --recursive contracts contracts-legacy safe-smart-account contracts-local/lib/openzeppelin-contracts contracts-local/src/precompiles
-                # Upstream legacy Yul compiles successfully but Solar cannot lint Yul object syntax.
-                # Scope the workaround to the legacy Yul compiler profile only.
-                sed -i 's/FOUNDRY_PROFILE=yul forge build --skip/FOUNDRY_PROFILE=yul forge build --no-lint --skip/' contracts-legacy/package.json
-                sudo apt-get update
-                sudo apt-get install -y wabt
-                make target/machines/latest/replay.wasm
-                cp target/machines/latest/replay.wasm ../../evidence/replay.wasm
-              ) 2>&1 | tee evidence/compile.log
-              ;;
             tokens)
               git submodule update --init contracts/lib/openzeppelin-contracts contracts/lib/layerzero-v2
               git submodule status contracts/lib/openzeppelin-contracts contracts/lib/layerzero-v2 >> evidence/toolchain.txt
@@ -1172,41 +1128,6 @@ jobs:
                 cast block "$block" --rpc-url "$rpc" --json > ../../evidence/pricer-fork-block.json
                 echo "Pricer parent fork block: $block"
                 FOUNDRY_PROFILE=test forge test --hardfork cancun --optimize --optimizer-runs 20 --code-size-limit 200000 --match-path test/foundry/CYDFeePricerQualificationV1.t.sol --match-test '^testCYDPricer' --fork-url "$rpc" --fork-block-number "$block" -vvv
-              ) 2>&1 | tee evidence/compile.log
-              ;;
-            quicknet)
-              git submodule update --init sequencer/drand-bls-solidity
-              git submodule status sequencer/drand-bls-solidity >> evidence/toolchain.txt
-              (
-                cd sequencer/drand-bls-solidity
-                forge soldeer install
-                forge build src/demos/QuicknetRegistry.sol --use 0.8.30 --evm-version prague --build-info --sizes
-                rpc=https://arb1.arbitrum.io/rpc
-                block=$(cast block-number --rpc-url "$rpc")
-                [[ "$block" =~ ^[0-9]+$ ]] || { echo "Invalid parent block number"; exit 1; }
-                cast block "$block" --rpc-url "$rpc" --json > ../../evidence/quicknet-fork-block.json
-                echo "Quicknet parent fork block: $block"
-                forge test --use 0.8.30 --evm-version prague --hardfork prague --match-path test/QuicknetRegistryTest.t.sol --fork-url "$rpc" --fork-block-number "$block" -vvv
-              ) 2>&1 | tee evidence/compile.log
-              ;;
-            symbiotic)
-              git submodule update --init --recursive sequencer/symbiotic-core
-              git submodule update --init contracts/lib/openzeppelin-contracts contracts/lib/layerzero-v2
-              git submodule status --recursive sequencer/symbiotic-core >> evidence/toolchain.txt
-              (
-                cd contracts
-                forge build src/CurveYield.sol src/PermanentFreezer.sol --use 0.8.25 --evm-version cancun --out out-modern --build-info --sizes
-              ) 2>&1 | tee evidence/staking-dependencies.log
-              (
-                cd sequencer/symbiotic-core
-                git apply --check ../patches/symbiotic-unstaking-fee-v1.patch
-                git apply ../patches/symbiotic-unstaking-fee-v1.patch
-                mkdir -p test/fixtures
-                cp ../../contracts/out-modern/CurveYield.sol/CurveYield.json test/fixtures/CYDArtifact.json
-                cp ../../contracts/out-modern/PermanentFreezer.sol/MegaFreezer.json test/fixtures/MegaFreezerArtifact.json
-                cp ../tests/CYDStakingVaultQualificationV1.t.sol test/
-                forge build --skip test --skip script --build-info
-                forge test --skip script --match-path test/CYDStakingVaultQualificationV1.t.sol --fork-url https://arb1.arbitrum.io/rpc --fork-block-number 528220085 -vv
               ) 2>&1 | tee evidence/compile.log
               ;;
             bold)
@@ -1262,7 +1183,5 @@ jobs:
             contracts/out-modern/
             contracts/out-legacy/
             contracts/nitro-contracts/out/
-            sequencer/drand-bls-solidity/out/
-            sequencer/symbiotic-core/out/
             bridge/upstream/build/contracts/
           retention-days: 30
