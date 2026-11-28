@@ -1323,7 +1323,8 @@ jobs:
                 cast block "$block" --rpc-url "$rpc" --json > ../../evidence/ybb-parent-fork-block.json
                 if [ "$COMPONENT" = yield-surplus ]; then
                   # Existing upstream positive accounting cases; no production strategy activation.
-                  forge test --match-path test-foundry/libraries/vault/mutation/MasterVaultFees.t.sol --match-test '^(test_totalProfit_correctMath|test_distributePerformanceFee_(zeroProfit_noEvent|transfersIdleProfit|allProfitInSubVault|allProfitIdle_noSubVaultWithdraw|noSubVaultWithdrawCall|noTransferCallWhenIdleZero|withdrawsFromSubVault|partialWhenSubVaultIlliquid))$' --fork-url "$rpc" --fork-block-number "$block" -vv
+                  forge test --match-path test-foundry/libraries/vault/mutation/MasterVaultFees.t.sol --match-test '^(test_totalProfit_correctMath|test_distributePerformanceFee_(zeroProfit_noEvent|transfersIdleProfit|allProfitInSubVault|allProfitIdle_noSubVaultWithdraw|noSubVaultWithdrawCall|noTransferCallWhenIdleZero|withdrawsFromSubVault|partialWhenSubVaultIlliquid))' --fork-url "$rpc" --fork-block-number "$block" -vv | tee ../../evidence/ybb-surplus-tests.log
+                  grep -F '9 passed; 0 failed; 0 skipped' ../../evidence/ybb-surplus-tests.log
                 else
                   forge test --match-path test-foundry/L1OrbitYbbERC20Gateway.t.sol --fork-url "$rpc" --fork-block-number "$block" -vv
                 fi
