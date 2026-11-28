@@ -7,8 +7,8 @@ EVM-compatible optimistic L3 development using upstream Arbitrum Nitro / Orbit. 
 The complete project plan, architecture, research, benchmark measurements, recovery evidence and pending milestones are maintained in [docs/](docs/README.md).
 
 - [Master plan and architecture](docs/master-plan-v22.md)
-- [Mainnet deployment roadmap v15](docs/mainnet-deployment-roadmap-v15.md)
-- [Phase 1 contract assembly v6](docs/phase1-contract-assembly-v6.md) — successful builds and 17 provisional parent-fork tests; remaining Phase 1 integration outstanding
+- [Mainnet deployment roadmap v16](docs/mainnet-deployment-roadmap-v16.md)
+- [Phase 1 contract assembly v7](docs/phase1-contract-assembly-v7.md) — successful builds and 21 provisional Solidity tests and seven isolated election test groups; remaining Phase 1 integration outstanding
 - [Infrastructure research and cost estimates](docs/research-v1.md)
 - [Verified benchmark history, v1–v6](docs/benchmarks-v1.md)
 - [Multi-provider RPC and Cloudflare design](docs/rpc-architecture-v1.md)
