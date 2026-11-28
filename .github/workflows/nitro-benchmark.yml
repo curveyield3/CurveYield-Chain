@@ -1166,7 +1166,11 @@ jobs:
                 forge build src/rollup/CYDRollupUserLogic.sol src/challengeV2/CYDEdgeChallengeManager.sol --build-info --sizes
                 cp out/CYDRollupUserLogic.sol/CYDRollupUserLogic.json test/foundry/fixtures/CYDRollupUserLogic.json
                 cp out/CYDEdgeChallengeManager.sol/CYDEdgeChallengeManager.json test/foundry/fixtures/CYDEdgeChallengeManager.json
-                FOUNDRY_PROFILE=test forge test --optimize --optimizer-runs 20 --match-path test/foundry/Rollup.t.sol --match-test '^testCYD' --fork-url https://arb1.arbitrum.io/rpc --fork-block-number 528220085 -vvvv
+                mkdir -p ../../evidence/production-artifacts
+                cp test/foundry/fixtures/CYDRollupUserLogic.json test/foundry/fixtures/CYDEdgeChallengeManager.json ../../evidence/production-artifacts/
+                # The inherited upstream test harness itself is > 85 KB; only the local test EVM
+                # raises its size limit. Production artifacts are measured above under normal limits.
+                FOUNDRY_PROFILE=test forge test --optimize --optimizer-runs 20 --code-size-limit 200000 --match-path test/foundry/Rollup.t.sol --match-test '^testCYD' --fork-url https://arb1.arbitrum.io/rpc --fork-block-number 528220085 -vvvv
               ) 2>&1 | tee evidence/compile.log
               ;;
             yield-bridge)
