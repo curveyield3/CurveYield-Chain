@@ -18,7 +18,7 @@ on:
       - 'contracts/test/PermanentFreezerQualificationV1.t.sol'
       - 'sequencer/tests/CYDFeePricerQualificationV1.t.sol'
       - 'bridge/patches/ybb-deployment-v1.patch'
-      - 'bridge/patches/ybb-litro-fixture-v2.patch'
+      - 'bridge/patches/ybb-litro-fixture-v3.patch'
 permissions:
   contents: read
 jobs:
@@ -1185,12 +1185,14 @@ jobs:
               export ROLLUP_ADDRESS=$(jq -er '[.. | objects | .ethBridge? | select(type=="object") | .rollup? | select(type=="string")] | unique | if length==1 then .[0] else error("expected one child rollup") end' "$ARBITRUM_TESTNODE_L2L3_NETWORK_PATH")
               printf 'rollup=%s\nvariant=%s\n' "$ROLLUP_ADDRESS" "$ARBITRUM_TESTNODE_VARIANT" | tee evidence/ybb-runtime.txt
               test "$ARBITRUM_TESTNODE_VARIANT" = l3-custom-18
+              export PARENT_WETH_OVERRIDE=$(jq -er '.l2Network.tokenBridge.childWeth | select(type=="string" and startswith("0x"))' "$ARBITRUM_TESTNODE_L1L2_NETWORK_PATH")
+              printf 'parentWeth=%s\n' "$PARENT_WETH_OVERRIDE" | tee -a evidence/ybb-runtime.txt
               (
                 cd bridge/upstream
                 git apply --check ../patches/ybb-deployment-v1.patch
                 git apply ../patches/ybb-deployment-v1.patch
-                git apply --unidiff-zero --check ../patches/ybb-litro-fixture-v2.patch
-                git apply --unidiff-zero ../patches/ybb-litro-fixture-v2.patch
+                git apply --unidiff-zero --check ../patches/ybb-litro-fixture-v3.patch
+                git apply --unidiff-zero ../patches/ybb-litro-fixture-v3.patch
                 # SDK 4.0.5 fixes BoLD assertion event ranges on an Arbitrum parent.
                 yarn add --dev --exact @arbitrum/sdk@4.0.5
                 node -e 'if (require("@arbitrum/sdk/package.json").version !== "4.0.5") process.exit(1)'
