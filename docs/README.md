@@ -5,8 +5,8 @@ Consolidated project record, 2026-11-27.
 | Document | Purpose |
 |---|---|
 | [Master plan and architecture](master-plan-v22.md) | Agreed direction, decisions, architecture and sequential milestone ledger |
-| [Phase 1 contract assembly v5](phase1-contract-assembly-v5.md) | Verified compilation, 16 provisional fork tests, ABI and configuration review; Phase 1 not closed |
-| [Mainnet deployment roadmap v14](mainnet-deployment-roadmap-v14.md) | Seven implementation, qualification, infrastructure and deployment phases from v35 design to mainnet |
+| [Phase 1 contract assembly v6](phase1-contract-assembly-v6.md) | Verified compilation, 17 provisional fork tests, ABI and configuration review; Phase 1 not closed |
+| [Mainnet deployment roadmap v15](mainnet-deployment-roadmap-v15.md) | Seven implementation, qualification, infrastructure and deployment phases from v35 design to mainnet |
 | [Infrastructure research](research-v1.md) | Nitro requirements, tuning hypotheses, free compute, persistence and cost estimates |
 | [Verified benchmark history](benchmarks-v1.md) | Complete original benchmark record, failure diagnoses, measured results and evidence links |
 | [RPC and Cloudflare architecture](rpc-architecture-v1.md) | BlockPI-first parent routing, stable public RPC and qualification criteria |
