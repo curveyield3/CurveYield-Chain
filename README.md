@@ -17,8 +17,8 @@ The complete project plan, architecture, research, benchmark measurements, recov
 - [Active testnet chain info v2](node/chain-info-v2.json)
 - [Active observer configuration v2](node/observer-v2.json)
 - [Single-sequencer qualification overlay v2](node/sequencer-v2.json)
-- [Yield Bridge design v22](docs/yield-bridge-v22.md)
-- [Yield Bridge configuration v22](bridge/config-v22.json)
+- [Yield Bridge design v23](docs/yield-bridge-v23.md)
+- [Yield Bridge configuration v23](bridge/config-v23.json)
 - [Candidate RPC configuration](docs/parent-rpc-v2.yaml)
 
 ## Current milestone

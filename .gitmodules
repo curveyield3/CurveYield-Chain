@@ -13,3 +13,7 @@
 [submodule "node/upstream"]
 	path = node/upstream
 	url = https://github.com/OffchainLabs/nitro.git
+
+[submodule "sequencer/drand-bls-solidity"]
+	path = sequencer/drand-bls-solidity
+	url = https://github.com/randa-mu/bls-solidity.git
