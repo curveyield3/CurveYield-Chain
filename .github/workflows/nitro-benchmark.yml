@@ -1091,6 +1091,8 @@ jobs:
               git submodule status node/upstream >> evidence/toolchain.txt
               (
                 cd node/upstream
+                git submodule update --init go-ethereum
+                git submodule status go-ethereum
                 git apply --check ../../sequencer/patches/nitro-election-v1.patch
                 git apply ../../sequencer/patches/nitro-election-v1.patch
                 go version

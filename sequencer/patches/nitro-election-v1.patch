@@ -2,7 +2,7 @@ diff --git a/arbos/curveyield/election.go b/arbos/curveyield/election.go
 new file mode 100644
 --- /dev/null
 +++ b/arbos/curveyield/election.go
-@@ -0,0 +1,142 @@
+@@ -0,0 +1,183 @@
 +// Copyright 2026 CurveYield contributors.
 +// SPDX-License-Identifier: MIT
 +
@@ -17,6 +17,8 @@ new file mode 100644
 +	"errors"
 +	"math/big"
 +	"sort"
++
++	"github.com/ethereum/go-ethereum/crypto"
 +)
 +
 +const (
@@ -145,17 +147,58 @@ new file mode 100644
 +	t.Sub(t,s)
 +	return Revenue{t,f,o,s},nil
 +}
++// Commitment binds one signed sequencer message to a canonical position.
++// The parent anchor and schedule are obtained from canonical state by callers,
++// never from the untrusted message. A commitment is not itself a finality proof.
++type Commitment struct {
++	ChainID, Epoch, Position, Timestamp, ParentBlock uint64
++	Anchor, PreviousBlock, Payload Hash
++}
++
++func (c Commitment) Digest() Hash {
++	var numbers [40]byte
++	put64(numbers[0:8], c.ChainID)
++	put64(numbers[8:16], c.Epoch)
++	put64(numbers[16:24], c.Position)
++	put64(numbers[24:32], c.Timestamp)
++	put64(numbers[32:40], c.ParentBlock)
++	return Hash(crypto.Keccak256Hash([]byte("CurveYield/canonical-sequencer/v1"), numbers[:], c.Anchor[:], c.PreviousBlock[:], c.Payload[:]))
++}
++
++// VerifyCommitment is shared by feed and replay validation. All contextual
++// arguments must come from the same independently verified canonical state.
++// The caller must provide the exact payload, not a hash asserted by its sender.
++func (s Schedule) VerifyCommitment(c Commitment, signature, payload []byte, chainID, origin, epoch, position, parentBlock uint64, anchor, previous Hash) (Address, error) {
++	if chainID == 0 || anchor == (Hash{}) || c.ChainID != chainID || c.Epoch != epoch ||
++		c.Position != position || c.ParentBlock != parentBlock || c.Anchor != anchor ||
++		c.PreviousBlock != previous || c.Payload != Hash(crypto.Keccak256Hash(payload)) {
++		return Address{}, errors.New("commitment does not match canonical context")
++	}
++	expected, err := s.ProducerAt(origin, epoch, c.Timestamp)
++	if err != nil { return Address{}, err }
++	if len(signature) != 65 || !crypto.ValidateSignatureValues(signature[64], new(big.Int).SetBytes(signature[:32]), new(big.Int).SetBytes(signature[32:64]), true) {
++		return Address{}, errors.New("invalid canonical signature")
++	}
++	digest := c.Digest()
++	key, err := crypto.SigToPub(digest[:], signature)
++	if err != nil || Address(crypto.PubkeyToAddress(*key)) != expected {
++		return Address{}, errors.New("signature is not from elected operator")
++	}
++	return expected, nil
++}
 diff --git a/arbos/curveyield/election_test.go b/arbos/curveyield/election_test.go
 new file mode 100644
 --- /dev/null
 +++ b/arbos/curveyield/election_test.go
-@@ -0,0 +1,55 @@
+@@ -0,0 +1,101 @@
 +// SPDX-License-Identifier: MIT
 +package curveyield
 +
 +import (
 +	"math/big"
 +	"testing"
++
++	"github.com/ethereum/go-ethereum/crypto"
 +)
 +
 +func addr(n byte) Address { var a Address; a[19]=n; return a }
@@ -204,4 +247,48 @@ new file mode 100644
 +		if n.Int64()==10000 && (r.Treasury.Int64()!=3500 || r.Freezer.Int64()!=3500 || r.Operations.Int64()!=1000 || r.Sequencer.Int64()!=2000) { t.Fatal("wrong percentages") }
 +	}
 +	if _,err:=SplitRevenue(big.NewInt(-1));err==nil { t.Fatal("accepted negative revenue") }
++}
++func TestCommitment(t *testing.T) {
++	key,err:=crypto.GenerateKey()
++	if err!=nil { t.Fatal(err) }
++	operator:=Address(crypto.PubkeyToAddress(key.PublicKey))
++	other,err:=crypto.GenerateKey()
++	if err!=nil { t.Fatal(err) }
++	var schedule Schedule
++	for i:=range schedule { schedule[i]=operator }
++	origin:=quicknetGenesis+BeaconLeadSeconds
++	var anchor,prev Hash
++	anchor[0]=1
++	prev[0]=2
++	payload:=[]byte("canonical transaction bytes")
++	c:=Commitment{ChainID:7333,Epoch:3,Position:19,Timestamp:origin+3*EpochSeconds+12,ParentBlock:123,Anchor:anchor,PreviousBlock:prev,Payload:Hash(crypto.Keccak256Hash(payload))}
++	sign:=func(c Commitment) []byte { d:=c.Digest();sig,e:=crypto.Sign(d[:],key);if e!=nil { t.Fatal(e) };return sig }
++	sig:=sign(c)
++	verify:=func(c Commitment,sig,data []byte) error {
++		got,e:=schedule.VerifyCommitment(c,sig,data,7333,origin,3,19,123,anchor,prev)
++		if e==nil && got!=operator { t.Fatal("wrong attributed operator") }
++		return e
++	}
++	if e:=verify(c,sig,payload);e!=nil { t.Fatal(e) }
++	for _,change:=range []func(*Commitment){
++		func(c *Commitment){c.ChainID++},func(c *Commitment){c.Epoch++},
++		func(c *Commitment){c.Position++},func(c *Commitment){c.ParentBlock++},
++		func(c *Commitment){c.Anchor[0]++},func(c *Commitment){c.PreviousBlock[0]++},
++		func(c *Commitment){c.Timestamp=origin+4*EpochSeconds},
++		func(c *Commitment){c.Payload[0]++},
++	} {
++		m:=c;change(&m)
++		if e:=verify(m,sign(m),payload);e==nil { t.Fatal("accepted incompatible signed commitment") }
++	}
++	if e:=verify(c,sig,[]byte("different payload"));e==nil { t.Fatal("accepted changed payload") }
++	d:=c.Digest()
++	wrong,err:=crypto.Sign(d[:],other)
++	if err!=nil { t.Fatal(err) }
++	if e:=verify(c,wrong,payload);e==nil { t.Fatal("accepted unelected signer") }
++	if e:=verify(c,sig[:64],payload);e==nil { t.Fatal("accepted truncated signature") }
++	malleable:=append([]byte(nil),sig...)
++	high:=new(big.Int).Sub(crypto.S256().Params().N,new(big.Int).SetBytes(sig[32:64]))
++	high.FillBytes(malleable[32:64])
++	malleable[64]^=1
++	if e:=verify(c,malleable,payload);e==nil { t.Fatal("accepted noncanonical signature") }
 +}
