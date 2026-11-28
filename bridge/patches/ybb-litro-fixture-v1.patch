@@ -1,0 +1,20 @@
+diff --git a/scripts/local-deployment/localDeploymentLib.ts b/scripts/local-deployment/localDeploymentLib.ts
+--- a/scripts/local-deployment/localDeploymentLib.ts
++++ b/scripts/local-deployment/localDeploymentLib.ts
+@@ -222,16 +222,0 @@
+-  /// get parent chain info
+-  const container = execSync(
+-    'docker ps --filter "name=sequencer" --format "{{.Names}}"'
+-  )
+-    .toString()
+-    .trim()
+-  const l2DeploymentData = execSync(
+-    `docker exec ${container} cat /config/deployment.json`
+-  ).toString()
+-  const l2Data = JSON.parse(l2DeploymentData) as {
+-    bridge: string
+-    inbox: string
+-    ['sequencer-inbox']: string
+-    rollup: string
+-  }
+-
