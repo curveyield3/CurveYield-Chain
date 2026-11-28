@@ -1,0 +1,207 @@
+diff --git a/arbos/curveyield/election.go b/arbos/curveyield/election.go
+new file mode 100644
+--- /dev/null
++++ b/arbos/curveyield/election.go
+@@ -0,0 +1,142 @@
++// Copyright 2026 CurveYield contributors.
++// SPDX-License-Identifier: MIT
++
++// Package curveyield contains deterministic election and revenue arithmetic.
++// It does not fetch or authenticate the canonical parent snapshot or beacon.
++package curveyield
++
++import (
++	"bytes"
++	"crypto/sha256"
++	"encoding/binary"
++	"errors"
++	"math/big"
++	"sort"
++)
++
++const (
++	SlotsPerEpoch = 32
++	SlotSeconds = 12
++	EpochSeconds = SlotsPerEpoch * SlotSeconds
++	BeaconLeadSeconds = 4 * EpochSeconds
++	quicknetGenesis uint64 = 1692803367
++	quicknetPeriod uint64 = 3
++)
++
++type Address [20]byte
++type Hash [32]byte
++
++type Operator struct {
++	Address Address
++	Stake *big.Int
++}
++
++type Schedule [SlotsPerEpoch]Address
++
++// BeaconRound returns the prescribed Quicknet round and its release timestamp.
++// The epoch origin must be common chain configuration, aligned to Quicknet.
++func BeaconRound(origin, epoch uint64) (round, release uint64, err error) {
++	if origin < quicknetGenesis || (origin-quicknetGenesis)%quicknetPeriod != 0 ||
++		epoch > (^uint64(0)-origin)/EpochSeconds {
++		return 0, 0, errors.New("invalid epoch origin or epoch")
++	}
++	start := origin + epoch*EpochSeconds
++	if start-quicknetGenesis < BeaconLeadSeconds {
++		return 0, 0, errors.New("beacon precedes Quicknet genesis")
++	}
++	release = start - BeaconLeadSeconds
++	return (release-quicknetGenesis)/quicknetPeriod + 1, release, nil
++}
++
++func put64(dst []byte, n uint64) { binary.LittleEndian.PutUint64(dst,n) }
++
++// DeriveSchedule consumes already authenticated, finalized parent inputs.
++// Stake is in whole-token base units, aggregated exactly once per operator.
++// Canonical address ordering makes iteration order irrelevant. Like the pinned
++// Ethereum proposer algorithm, every slot gets a domain-separated SHA256 seed
++// and a stake-weighted choice. Unlike its capped acceptance sampler, use exact
++// cumulative weights and rejection sampling without a stake ceiling.
++func DeriveSchedule(chainID, origin, epoch, round uint64, anchor, randomness Hash, operators []Operator) (Schedule, error) {
++	var schedule Schedule
++	expected, _, err := BeaconRound(origin,epoch)
++	if err != nil || round != expected || chainID == 0 || anchor == (Hash{}) || randomness == (Hash{}) {
++		return schedule, errors.New("invalid election inputs")
++	}
++	ordered := append([]Operator(nil), operators...)
++	sort.Slice(ordered,func(i,j int) bool { return bytes.Compare(ordered[i].Address[:],ordered[j].Address[:]) < 0 })
++	minimum := new(big.Int).Mul(big.NewInt(50000),big.NewInt(1e18))
++	total := new(big.Int)
++	cumulative := make([]*big.Int,0,len(ordered))
++	eligible := make([]Address,0,len(ordered))
++	for i, op := range ordered {
++		if op.Address == (Address{}) || op.Stake == nil || op.Stake.Sign() < 0 || op.Stake.BitLen() > 256 ||
++			(i > 0 && op.Address == ordered[i-1].Address) {
++			return schedule, errors.New("invalid or duplicate operator")
++		}
++		if op.Stake.Cmp(minimum) < 0 { continue }
++		total.Add(total,op.Stake)
++		cumulative = append(cumulative,new(big.Int).Set(total))
++		eligible = append(eligible,op.Address)
++	}
++	if total.Sign() == 0 || total.BitLen() > 256 { return schedule, errors.New("invalid eligible stake total") }
++	// Bind all independent chain/epoch/beacon/anchor inputs to the seed.
++	seedInput := make([]byte,0,128)
++	seedInput = append(seedInput,[]byte("CurveYield/sequencer/v1")...)
++	var numbers [32]byte
++	put64(numbers[0:8],chainID)
++	put64(numbers[8:16],origin)
++	put64(numbers[16:24],epoch)
++	put64(numbers[24:32],round)
++	seedInput = append(seedInput,numbers[:]...)
++	seedInput = append(seedInput,anchor[:]...)
++	seedInput = append(seedInput,randomness[:]...)
++	seed := sha256.Sum256(seedInput)
++	space := new(big.Int).Lsh(big.NewInt(1),256)
++	limit := new(big.Int).Sub(space,new(big.Int).Mod(space,total))
++	for slot := range schedule {
++		var input [48]byte
++		copy(input[:32],seed[:])
++		put64(input[32:40],uint64(slot))
++		for attempt := uint64(0); ; attempt++ {
++			put64(input[40:48],attempt)
++			digest := sha256.Sum256(input[:])
++			n := new(big.Int).SetBytes(digest[:])
++			if n.Cmp(limit) < 0 {
++				n.Mod(n,total)
++				index := sort.Search(len(cumulative),func(i int) bool { return cumulative[i].Cmp(n) > 0 })
++				schedule[slot] = eligible[index]
++				break
++			}
++			if attempt == ^uint64(0) { return Schedule{},errors.New("sampling exhausted") }
++		}
++	}
++	return schedule,nil
++}
++
++// ProducerAt resolves a slot in an already verified schedule. A schedule is
++// not itself proof that a particular message was signed by that operator.
++func (s Schedule) ProducerAt(origin, epoch, timestamp uint64) (Address,error) {
++	if epoch > (^uint64(0)-origin)/EpochSeconds { return Address{},errors.New("epoch overflow") }
++	start := origin+epoch*EpochSeconds
++	if timestamp < start || timestamp-start >= EpochSeconds { return Address{},errors.New("timestamp outside election epoch") }
++	producer := s[(timestamp-start)/SlotSeconds]
++	if producer == (Address{}) { return Address{},errors.New("missing schedule") }
++	return producer,nil
++}
++
++type Revenue struct {
++	Treasury, Freezer, Operations, Sequencer *big.Int
++}
++
++// SplitRevenue accepts net execution revenue only, after native refunds and
++// excluding parent data fees. Integer dust goes to treasury; all wei conserved.
++// Runtime must separately establish whether an actual producer is entitled.
++func SplitRevenue(net *big.Int) (Revenue,error) {
++	if net == nil || net.Sign() < 0 || net.BitLen() > 256 { return Revenue{},errors.New("invalid net revenue") }
++	share := func(bps int64) *big.Int { return new(big.Int).Quo(new(big.Int).Mul(net,big.NewInt(bps)),big.NewInt(10000)) }
++	f,o,s := share(3500),share(1000),share(2000)
++	t := new(big.Int).Sub(net,f)
++	t.Sub(t,o)
++	t.Sub(t,s)
++	return Revenue{t,f,o,s},nil
++}
+diff --git a/arbos/curveyield/election_test.go b/arbos/curveyield/election_test.go
+new file mode 100644
+--- /dev/null
++++ b/arbos/curveyield/election_test.go
+@@ -0,0 +1,55 @@
++// SPDX-License-Identifier: MIT
++package curveyield
++
++import (
++	"math/big"
++	"testing"
++)
++
++func addr(n byte) Address { var a Address; a[19]=n; return a }
++func stake(n int64) *big.Int { return new(big.Int).Mul(big.NewInt(n),big.NewInt(1e18)) }
++
++func TestSchedule(t *testing.T) {
++	origin:=quicknetGenesis+BeaconLeadSeconds
++	round,release,err:=BeaconRound(origin,3)
++	if err!=nil || round!=385 || release!=quicknetGenesis+1152 { t.Fatalf("round %d release %d err %v",round,release,err) }
++	a,b,c:=Operator{addr(1),stake(50000)},Operator{addr(2),stake(150000)},Operator{addr(3),stake(49999)}
++	var anchor,random Hash
++	anchor[0]=1
++	random[0]=2
++	s,err:=DeriveSchedule(7333,origin,3,round,anchor,random,[]Operator{a,b,c})
++	if err!=nil { t.Fatal(err) }
++	s2,err:=DeriveSchedule(7333,origin,3,round,anchor,random,[]Operator{c,b,a})
++	if err!=nil || s!=s2 { t.Fatal("input ordering changed schedule") }
++	count:=0
++	for i, p:=range s {
++		if p!=a.Address && p!=b.Address { t.Fatal("ineligible producer") }
++		if p==b.Address { count++ }
++		start:=origin+3*EpochSeconds+uint64(i)*SlotSeconds
++		for _,ts:=range []uint64{start,start+11} {
++			got,err:=s.ProducerAt(origin,3,ts)
++			if err!=nil || got!=p { t.Fatal("slot boundary") }
++		}
++	}
++	if count==0 || count==32 { t.Fatal("both eligible operators should be selected in this vector") }
++	if _,err:=s.ProducerAt(origin,3,origin+4*EpochSeconds);err==nil { t.Fatal("accepted next epoch") }
++	if _,err:=DeriveSchedule(7333,origin,3,round+1,anchor,random,[]Operator{a,b});err==nil { t.Fatal("accepted wrong beacon round") }
++	if _,err:=DeriveSchedule(7333,origin,3,round,anchor,random,[]Operator{a,a});err==nil { t.Fatal("accepted duplicate") }
++	if _,err:=DeriveSchedule(7333,origin,3,round,anchor,random,[]Operator{c});err==nil { t.Fatal("accepted empty eligible set") }
++	one,err:=DeriveSchedule(7333,origin,3,round,anchor,random,[]Operator{a})
++	if err!=nil { t.Fatal(err) }
++	for _,p:=range one { if p!=a.Address { t.Fatal("single operator mismatch") } }
++}
++
++func TestRevenue(t *testing.T) {
++	for _,n:=range []*big.Int{big.NewInt(0),big.NewInt(1),big.NewInt(10000),big.NewInt(10003),new(big.Int).Sub(new(big.Int).Lsh(big.NewInt(1),256),big.NewInt(1))} {
++		original:=new(big.Int).Set(n)
++		r,err:=SplitRevenue(n)
++		if err!=nil { t.Fatal(err) }
++		total:=new(big.Int).Add(r.Treasury,r.Freezer)
++		total.Add(total,r.Operations).Add(total,r.Sequencer)
++		if total.Cmp(n)!=0 || n.Cmp(original)!=0 { t.Fatal("revenue not conserved") }
++		if n.Int64()==10000 && (r.Treasury.Int64()!=3500 || r.Freezer.Int64()!=3500 || r.Operations.Int64()!=1000 || r.Sequencer.Int64()!=2000) { t.Fatal("wrong percentages") }
++	}
++	if _,err:=SplitRevenue(big.NewInt(-1));err==nil { t.Fatal("accepted negative revenue") }
++}
