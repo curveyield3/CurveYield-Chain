@@ -1062,7 +1062,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        component: ${{ startsWith(github.event.head_commit.message, 'Phase 1 contract build staking') && fromJSON('["symbiotic"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build freezer') && fromJSON('["freezer"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build wCYDx') && fromJSON('["tokens"]') || fromJSON('["tokens","freezer","pricer","quicknet","symbiotic","yield-bridge"]') }}
+        component: ${{ startsWith(github.event.head_commit.message, 'Phase 1 contract build bold') && fromJSON('["bold"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build staking') && fromJSON('["symbiotic"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build freezer') && fromJSON('["freezer"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build wCYDx') && fromJSON('["tokens"]') || fromJSON('["tokens","freezer","pricer","quicknet","symbiotic","bold","yield-bridge"]') }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -1143,6 +1143,28 @@ jobs:
                 cp ../tests/CYDStakingVaultQualificationV1.t.sol test/
                 forge build --skip test --skip script --build-info
                 forge test --skip script --match-path test/CYDStakingVaultQualificationV1.t.sol --fork-url https://arb1.arbitrum.io/rpc --fork-block-number 528220085 -vv
+              ) 2>&1 | tee evidence/compile.log
+              ;;
+            bold)
+              git submodule update --init --recursive contracts/nitro-contracts
+              git submodule update --init contracts/lib/openzeppelin-contracts contracts/lib/layerzero-v2
+              git submodule status contracts/nitro-contracts >> evidence/toolchain.txt
+              (
+                cd contracts
+                forge build src/CurveYield.sol src/PermanentFreezer.sol --use 0.8.25 --evm-version cancun --out out-modern --build-info --sizes
+              ) 2>&1 | tee evidence/staking-dependencies.log
+              (
+                cd contracts/nitro-contracts
+                git apply --check ../../sequencer/patches/bold-unstaking-fee-v1.patch
+                git apply ../../sequencer/patches/bold-unstaking-fee-v1.patch
+                git apply --check ../../sequencer/patches/bold-unstaking-qualification-v1.patch
+                git apply ../../sequencer/patches/bold-unstaking-qualification-v1.patch
+                mkdir -p test/foundry/fixtures
+                cp ../out-modern/CurveYield.sol/CurveYield.json test/foundry/fixtures/CYDArtifact.json
+                cp ../out-modern/PermanentFreezer.sol/MegaFreezer.json test/foundry/fixtures/MegaFreezerArtifact.json
+                yarn install --frozen-lockfile
+                forge build src/rollup/CYDRollupUserLogic.sol src/challengeV2/CYDEdgeChallengeManager.sol --build-info --sizes
+                FOUNDRY_SKIP='[]' forge test --match-path test/foundry/Rollup.t.sol --match-test '^testCYD' --fork-url https://arb1.arbitrum.io/rpc --fork-block-number 528220085 -vv
               ) 2>&1 | tee evidence/compile.log
               ;;
             yield-bridge)

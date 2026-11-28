@@ -1,0 +1,197 @@
+diff --git a/test/foundry/Rollup.t.sol b/test/foundry/Rollup.t.sol
+--- a/test/foundry/Rollup.t.sol
++++ b/test/foundry/Rollup.t.sol
+@@ -6,7 +6,9 @@
+ import "../../src/rollup/RollupProxy.sol";
+ 
+ import "../../src/rollup/RollupCore.sol";
+-import "../../src/rollup/RollupUserLogic.sol";
++import "../../src/rollup/RollupUserLogic.sol";
++import "../../src/rollup/CYDRollupUserLogic.sol";
++import "../../src/challengeV2/CYDEdgeChallengeManager.sol";
+ import "../../src/rollup/RollupAdminLogic.sol";
+ import "../../src/rollup/RollupCreator.sol";
+ 
+@@ -26,7 +28,9 @@
+ import "@openzeppelin/contracts/proxy/transparent/TransparentUpgradeableProxy.sol";
+ import "@openzeppelin/contracts-upgradeable/utils/Create2Upgradeable.sol";
+ 
+-contract RollupTest is Test {
++interface ICYDForkFixture is IERC20 { function mint(address,uint256) external; }
++
++contract CYDStakingTemplateQualificationV1 is Test {
+     using GlobalStateLib for GlobalState;
+     using AssertionStateLib for AssertionState;
+ 
+@@ -43,7 +47,7 @@
+     address constant anyTrustFastConfirmer = address(300001);
+ 
+     bytes32 constant WASM_MODULE_ROOT = keccak256("WASM_MODULE_ROOT");
+-    uint256 constant BASE_STAKE = 10;
++    uint256 constant BASE_STAKE = 0.1 ether;
+     uint256 constant MINI_STAKE_VALUE = 2;
+     uint64 constant CONFIRM_PERIOD_BLOCKS = 100;
+     uint256 constant MAX_DATA_SIZE = 117964;
+@@ -54,7 +58,14 @@
+ 
+     uint256 constant LAYERZERO_BLOCKEDGE_HEIGHT = 2 ** 5;
+ 
+-    IERC20 token;
++    IERC20 token;
++    address megaFreezer;
++
++    function _deployFixture(string memory artifact, bytes memory args) internal returns(address deployed) {
++        bytes memory code=abi.encodePacked(vm.getCode(artifact),args);
++        assembly { deployed := create(0, add(code,32), mload(code)) }
++        require(deployed!=address(0), "fixture deployment failed");
++    }
+     RollupProxy rollup;
+     RollupUserLogic userRollup;
+     RollupAdminLogic adminRollup;
+@@ -107,19 +118,24 @@
+         outbox: new ERC20Outbox()
+     });
+ 
+-    function setUp() public {
+-        OneStepProver0 oneStepProver = new OneStepProver0();
++    function setUp() public {
++        require(block.chainid==42161, "expected Arbitrum One fork");
++        token=IERC20(_deployFixture("test/foundry/fixtures/CYDArtifact.json",abi.encode(address(this))));
++        megaFreezer=_deployFixture("test/foundry/fixtures/MegaFreezerArtifact.json",
++            abi.encode(address(token),address(0),0x1a44076050125825900e736c501f859c50fE728c,address(this)));
++        ICYDForkFixture(address(token)).mint(address(this),1000 ether);
++        OneStepProver0 oneStepProver = new OneStepProver0();
+         OneStepProverMemory oneStepProverMemory = new OneStepProverMemory();
+         OneStepProverMath oneStepProverMath = new OneStepProverMath();
+         OneStepProverHostIo oneStepProverHostIo = new OneStepProverHostIo(address(0));
+         OneStepProofEntry oneStepProofEntry = new OneStepProofEntry(
+             oneStepProver, oneStepProverMemory, oneStepProverMath, oneStepProverHostIo
+         );
+-        EdgeChallengeManager edgeChallengeManager = new EdgeChallengeManager();
++        EdgeChallengeManager edgeChallengeManager = new CYDEdgeChallengeManager(address(token),megaFreezer);
+ 
+         BridgeCreator bridgeCreator = new BridgeCreator(ethBasedTemplates, erc20BasedTemplates);
+         RollupAdminLogic rollupAdminLogicImpl = new RollupAdminLogic();
+-        RollupUserLogic rollupUserLogicImpl = new RollupUserLogic();
++        RollupUserLogic rollupUserLogicImpl = new CYDRollupUserLogic(address(token),megaFreezer);
+         DeployHelper deployHelper = new DeployHelper();
+         IUpgradeExecutor upgradeExecutorLogic = new UpgradeExecutorMock();
+         RollupCreator rollupCreator = new RollupCreator(
+@@ -139,8 +155,7 @@
+             MachineStatus.FINISHED,
+             bytes32(0)
+         );
+-        token = new TestWETH9("Test", "TEST");
+-        IWETH9(address(token)).deposit{value: 10 ether}();
++        // Actual CYD was deployed before the fee-bearing templates.
+ 
+         uint256[] memory miniStakeValues = new uint256[](5);
+         miniStakeValues[0] = 1 ether;
+@@ -198,7 +213,7 @@
+             config: config,
+             validators: new address[](0),
+             maxDataSize: MAX_DATA_SIZE,
+-            nativeToken: address(0),
++            nativeToken: address(token),
+             deployFactoriesToL2: false,
+             maxFeePerGasForRetryables: 0,
+             batchPosters: new address[](0),
+@@ -249,22 +264,22 @@
+         // TODO: determine if challengeManager should be permissionless at the stage
+         token.approve(address(challengeManager), type(uint256).max);
+ 
+-        token.transfer(validator1, 1 ether);
+-        vm.deal(validator1, 1 ether);
++        token.transfer(validator1, 10 ether);
++        vm.deal(validator1, 1 ether);
+         vm.prank(validator1);
+         token.approve(address(userRollup), type(uint256).max);
+         vm.prank(validator1);
+         token.approve(address(challengeManager), type(uint256).max);
+ 
+-        token.transfer(validator2, 1 ether);
+-        vm.deal(validator2, 1 ether);
++        token.transfer(validator2, 10 ether);
++        vm.deal(validator2, 1 ether);
+         vm.prank(validator2);
+         token.approve(address(userRollup), type(uint256).max);
+         vm.prank(validator2);
+         token.approve(address(challengeManager), type(uint256).max);
+ 
+-        token.transfer(validator3, 1 ether);
+-        vm.deal(validator3, 1 ether);
++        token.transfer(validator3, 10 ether);
++        vm.deal(validator3, 1 ether);
+         vm.prank(validator3);
+         token.approve(address(userRollup), type(uint256).max);
+         vm.prank(validator3);
+@@ -1776,7 +1791,68 @@
+         });
+     }
+ 
+-    function testCannotDecreaseBaseStakeWithForkedAssertionTree() public {
++    function testCYDValidatorPayout() public {
++        assertEq(CYDRollupUserLogic(address(userRollup)).CYD(),address(token));
++        assertEq(CYDRollupUserLogic(address(userRollup)).MEGAFREEZER(),megaFreezer);
++        vm.prank(validator1);
++        userRollup.newStake(1 ether,validator1Withdrawal);
++        vm.prank(validator1);
++        userRollup.reduceDeposit(0.4 ether);
++        assertEq(userRollup.withdrawableFunds(validator1Withdrawal),0.6 ether);
++        assertEq(token.balanceOf(megaFreezer),0);
++        vm.prank(validator1Withdrawal);
++        assertEq(userRollup.withdrawStakerFunds(),0.597 ether);
++        assertEq(token.balanceOf(validator1Withdrawal),0.597 ether);
++        assertEq(token.balanceOf(megaFreezer),0.003 ether);
++        vm.prank(validator1Withdrawal);
++        userRollup.returnOldDepositFor(validator1);
++        vm.prank(validator1Withdrawal);
++        assertEq(userRollup.withdrawStakerFunds(),0.398 ether);
++        assertEq(token.balanceOf(validator1Withdrawal),0.995 ether);
++        assertEq(token.balanceOf(megaFreezer),0.005 ether);
++        assertEq(userRollup.withdrawableFunds(validator1Withdrawal),0);
++        vm.expectRevert("NO_FUNDS_TO_WITHDRAW");
++        vm.prank(validator1Withdrawal);
++        userRollup.withdrawStakerFunds();
++    }
++
++    function testCYDConfirmedChallengeRefund() public {
++        bytes32 id=testSuccessConfirmEdgeByTime();
++        assertEq(CYDEdgeChallengeManager(address(challengeManager)).MEGAFREEZER(),megaFreezer);
++        uint256 gross=challengeManager.stakeAmounts(0);
++        uint256 beforeBalance=token.balanceOf(address(this));
++        uint256 beforeFrozen=token.balanceOf(megaFreezer);
++        challengeManager.refundStake(id);
++        assertEq(token.balanceOf(address(this))-beforeBalance,gross-gross/200);
++        assertEq(token.balanceOf(megaFreezer)-beforeFrozen,gross/200);
++        vm.expectRevert();
++        challengeManager.refundStake(id);
++        vm.prank(validator1);
++        userRollup.returnOldDeposit();
++        gross=userRollup.withdrawableFunds(validator1Withdrawal);
++        beforeFrozen=token.balanceOf(megaFreezer);
++        vm.prank(validator1Withdrawal);
++        assertEq(userRollup.withdrawStakerFunds(),gross-gross/200);
++        assertEq(token.balanceOf(megaFreezer)-beforeFrozen,gross/200);
++    }
++
++    function testCYDForcedRefund() public {
++        vm.prank(validator1);
++        userRollup.newStake(1 ether,validator1Withdrawal);
++        address[] memory stakers=new address[](1);
++        stakers[0]=validator1;
++        vm.startPrank(upgradeExecutorAddr);
++        adminRollup.pause();
++        adminRollup.forceRefundStaker(stakers);
++        adminRollup.resume();
++        vm.stopPrank();
++        assertEq(userRollup.withdrawableFunds(validator1Withdrawal),1 ether);
++        vm.prank(validator1Withdrawal);
++        assertEq(userRollup.withdrawStakerFunds(),0.995 ether);
++        assertEq(token.balanceOf(megaFreezer),0.005 ether);
++    }
++
++    function testCannotDecreaseBaseStakeWithForkedAssertionTree() public {
+         assertEq(adminRollup.baseStake(), BASE_STAKE, "Invalid before base stake");
+ 
+         SuccessCreateChallengeData memory data = testSuccessCreateChallenge();

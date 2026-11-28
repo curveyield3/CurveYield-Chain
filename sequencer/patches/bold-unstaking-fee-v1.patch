@@ -1,0 +1,132 @@
+diff --git a/src/rollup/RollupUserLogic.sol b/src/rollup/RollupUserLogic.sol
+--- a/src/rollup/RollupUserLogic.sol
++++ b/src/rollup/RollupUserLogic.sol
+@@ -423,11 +423,15 @@
+         uint256 amount = withdrawFunds(msg.sender);
+         require(amount > 0, "NO_FUNDS_TO_WITHDRAW");
+         // This is safe because it occurs after all checks and effects
+-        IERC20(stakeToken).safeTransfer(msg.sender, amount);
+-        return amount;
+-    }
+-
+-    function receiveTokens(
++        return _payStakerFunds(msg.sender, amount);
++    }
++
++    function _payStakerFunds(address recipient, uint256 amount) internal virtual returns (uint256) {
++        IERC20(stakeToken).safeTransfer(recipient, amount);
++        return amount;
++    }
++
++    function receiveTokens(
+         uint256 tokenAmount
+     ) private {
+         IERC20(stakeToken).safeTransferFrom(msg.sender, address(this), tokenAmount);
+diff --git a/src/challengeV2/EdgeChallengeManager.sol b/src/challengeV2/EdgeChallengeManager.sol
+--- a/src/challengeV2/EdgeChallengeManager.sol
++++ b/src/challengeV2/EdgeChallengeManager.sol
+@@ -435,11 +435,16 @@
+         uint256 sa = stakeAmounts[edge.level];
+         // no need to refund with the token or amount where zero'd out
+         if (address(st) != address(0) && sa != 0) {
+-            st.safeTransfer(edge.staker, sa);
+-        }
+-
+-        emit EdgeRefunded(edgeId, store.edges[edgeId].mutualId(), address(st), sa);
+-    }
++            sa = _payStakeRefund(st, edge.staker, sa);
++        }
++
++        emit EdgeRefunded(edgeId, store.edges[edgeId].mutualId(), address(st), sa);
++    }
++
++    function _payStakeRefund(IERC20 token, address recipient, uint256 amount) internal virtual returns (uint256) {
++        token.safeTransfer(recipient, amount);
++        return amount;
++    }
+ 
+     ///////////////////////
+     // VIEW ONLY SECTION //
+diff --git a/src/libraries/CYDUnstakingFee.sol b/src/libraries/CYDUnstakingFee.sol
+new file mode 100644
+--- /dev/null
++++ b/src/libraries/CYDUnstakingFee.sol
+@@ -0,0 +1,26 @@
++// SPDX-License-Identifier: BUSL-1.1
++pragma solidity ^0.8.17;
++import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
++import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
++
++/// @dev Common payout arithmetic for the two native BoLD custody domains.
++abstract contract CYDUnstakingFee {
++    using SafeERC20 for IERC20;
++    address public immutable CYD;
++    address public immutable MEGAFREEZER;
++    event UnstakingFeePaid(address indexed recipient, uint256 gross, uint256 fee);
++
++    constructor(address cyd, address megaFreezer) {
++        require(cyd != address(0) && megaFreezer != address(0), "INVALID_FEE_CONFIGURATION");
++        CYD = cyd;
++        MEGAFREEZER = megaFreezer;
++    }
++
++    function _payout(IERC20 token, address recipient, uint256 gross) internal returns (uint256 net) {
++        uint256 fee = address(token) == CYD ? gross / 200 : 0;
++        net = gross - fee;
++        if (fee != 0) token.safeTransfer(MEGAFREEZER, fee);
++        token.safeTransfer(recipient, net);
++        if (address(token) == CYD) emit UnstakingFeePaid(recipient, gross, fee);
++    }
++}
+diff --git a/src/rollup/CYDRollupUserLogic.sol b/src/rollup/CYDRollupUserLogic.sol
+new file mode 100644
+--- /dev/null
++++ b/src/rollup/CYDRollupUserLogic.sol
+@@ -0,0 +1,12 @@
++// SPDX-License-Identifier: BUSL-1.1
++pragma solidity ^0.8.17;
++import {RollupUserLogic} from "./RollupUserLogic.sol";
++import {CYDUnstakingFee, IERC20} from "../libraries/CYDUnstakingFee.sol";
++
++contract CYDRollupUserLogic is RollupUserLogic, CYDUnstakingFee {
++    constructor(address cyd, address megaFreezer) CYDUnstakingFee(cyd, megaFreezer) {}
++
++    function _payStakerFunds(address recipient, uint256 amount) internal override returns (uint256) {
++        return _payout(IERC20(stakeToken), recipient, amount);
++    }
++}
+diff --git a/src/challengeV2/CYDEdgeChallengeManager.sol b/src/challengeV2/CYDEdgeChallengeManager.sol
+new file mode 100644
+--- /dev/null
++++ b/src/challengeV2/CYDEdgeChallengeManager.sol
+@@ -0,0 +1,12 @@
++// SPDX-License-Identifier: BUSL-1.1
++pragma solidity ^0.8.17;
++import {EdgeChallengeManager} from "./EdgeChallengeManager.sol";
++import {CYDUnstakingFee, IERC20} from "../libraries/CYDUnstakingFee.sol";
++
++contract CYDEdgeChallengeManager is EdgeChallengeManager, CYDUnstakingFee {
++    constructor(address cyd, address megaFreezer) CYDUnstakingFee(cyd, megaFreezer) {}
++
++    function _payStakeRefund(IERC20 token, address recipient, uint256 amount) internal override returns (uint256) {
++        return _payout(token, recipient, amount);
++    }
++}
+diff --git a/foundry.toml b/foundry.toml
+--- a/foundry.toml
++++ b/foundry.toml
+@@ -24,9 +24,11 @@
+     { name = "default", optimizer_runs = 2000 }
+ ]
+ compilation_restrictions = [
+-    { paths = "src/rollup/RollupUserLogic.sol", optimizer_runs = 20 },
+-    { paths = "src/rollup/RollupAdminLogic.sol", optimizer_runs = 20 },
+-    { paths = "src/challengeV2/EdgeChallengeManager.sol", optimizer_runs = 200 },
++    { paths = "src/rollup/RollupUserLogic.sol", optimizer_runs = 20 },
++    { paths = "src/rollup/CYDRollupUserLogic.sol", optimizer_runs = 20 },
++    { paths = "src/rollup/RollupAdminLogic.sol", optimizer_runs = 20 },
++    { paths = "src/challengeV2/EdgeChallengeManager.sol", optimizer_runs = 200 },
++    { paths = "src/challengeV2/CYDEdgeChallengeManager.sol", optimizer_runs = 200 },
+ ]
+ skip = ['test/*']
+ 
