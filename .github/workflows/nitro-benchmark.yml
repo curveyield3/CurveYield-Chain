@@ -1191,8 +1191,9 @@ jobs:
               git -C "$upstream" checkout --detach FETCH_HEAD
               git -C "$upstream" rev-parse HEAD >> evidence/toolchain.txt
               mkdir -p "$upstream/node_modules/@openzeppelin"
-              git clone --depth 1 --branch v4.7.3 https://github.com/OpenZeppelin/openzeppelin-contracts.git "$upstream/node_modules/@openzeppelin/contracts"
-              git -C "$upstream/node_modules/@openzeppelin/contracts" rev-parse HEAD >> evidence/toolchain.txt
+              git clone --depth 1 --branch v4.7.3 https://github.com/OpenZeppelin/openzeppelin-contracts.git "$upstream/oz-source"
+              git -C "$upstream/oz-source" rev-parse HEAD >> evidence/toolchain.txt
+              mv "$upstream/oz-source/contracts" "$upstream/node_modules/@openzeppelin/contracts"
               # Match the upstream source compiler; override the newer default EVM target.
               FOUNDRY_CBOR_METADATA=true forge build --root "$upstream" src/RewardDistributor.sol --use 0.8.16 --evm-version london --sizes
               cp "$upstream/out/RewardDistributor.sol/RewardDistributor.json" evidence/
