@@ -1157,8 +1157,8 @@ jobs:
                 cd contracts/nitro-contracts
                 git apply --check ../../sequencer/patches/bold-unstaking-fee-v1.patch
                 git apply ../../sequencer/patches/bold-unstaking-fee-v1.patch
-                git apply --check ../../sequencer/patches/bold-unstaking-qualification-v4.patch
-                git apply ../../sequencer/patches/bold-unstaking-qualification-v4.patch
+                git apply --check ../../sequencer/patches/bold-unstaking-qualification-v5.patch
+                git apply ../../sequencer/patches/bold-unstaking-qualification-v5.patch
                 mkdir -p test/foundry/fixtures
                 cp ../out-modern/CurveYield.sol/CurveYield.json test/foundry/fixtures/CYDArtifact.json
                 cp ../out-modern/PermanentFreezer.sol/MegaFreezer.json test/foundry/fixtures/MegaFreezerArtifact.json
