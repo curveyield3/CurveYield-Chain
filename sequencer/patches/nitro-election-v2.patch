@@ -1,0 +1,474 @@
+diff --git a/arbos/curveyield/election.go b/arbos/curveyield/election.go
+new file mode 100644
+--- /dev/null
++++ b/arbos/curveyield/election.go
+@@ -0,0 +1,183 @@
++// Copyright 2026 CurveYield contributors.
++// SPDX-License-Identifier: MIT
++
++// Package curveyield contains deterministic election and revenue arithmetic.
++// It does not fetch or authenticate the canonical parent snapshot or beacon.
++package curveyield
++
++import (
++	"bytes"
++	"crypto/sha256"
++	"encoding/binary"
++	"errors"
++	"math/big"
++	"sort"
++
++	"github.com/ethereum/go-ethereum/crypto"
++)
++
++const (
++	SlotsPerEpoch = 32
++	SlotSeconds = 12
++	EpochSeconds = SlotsPerEpoch * SlotSeconds
++	BeaconLeadSeconds = 4 * EpochSeconds
++	quicknetGenesis uint64 = 1692803367
++	quicknetPeriod uint64 = 3
++)
++
++type Address [20]byte
++type Hash [32]byte
++
++type Operator struct {
++	Address Address
++	Stake *big.Int
++}
++
++type Schedule [SlotsPerEpoch]Address
++
++// BeaconRound returns the prescribed Quicknet round and its release timestamp.
++// The epoch origin must be common chain configuration, aligned to Quicknet.
++func BeaconRound(origin, epoch uint64) (round, release uint64, err error) {
++	if origin < quicknetGenesis || (origin-quicknetGenesis)%quicknetPeriod != 0 ||
++		epoch > (^uint64(0)-origin)/EpochSeconds {
++		return 0, 0, errors.New("invalid epoch origin or epoch")
++	}
++	start := origin + epoch*EpochSeconds
++	if start-quicknetGenesis < BeaconLeadSeconds {
++		return 0, 0, errors.New("beacon precedes Quicknet genesis")
++	}
++	release = start - BeaconLeadSeconds
++	return (release-quicknetGenesis)/quicknetPeriod + 1, release, nil
++}
++
++func put64(dst []byte, n uint64) { binary.LittleEndian.PutUint64(dst,n) }
++
++// DeriveSchedule consumes already authenticated, finalized parent inputs.
++// Stake is in whole-token base units, aggregated exactly once per operator.
++// Canonical address ordering makes iteration order irrelevant. Like the pinned
++// Ethereum proposer algorithm, every slot gets a domain-separated SHA256 seed
++// and a stake-weighted choice. Unlike its capped acceptance sampler, use exact
++// cumulative weights and rejection sampling without a stake ceiling.
++func DeriveSchedule(chainID, origin, epoch, round uint64, anchor, randomness Hash, operators []Operator) (Schedule, error) {
++	var schedule Schedule
++	expected, _, err := BeaconRound(origin,epoch)
++	if err != nil || round != expected || chainID == 0 || anchor == (Hash{}) || randomness == (Hash{}) {
++		return schedule, errors.New("invalid election inputs")
++	}
++	ordered := append([]Operator(nil), operators...)
++	sort.Slice(ordered,func(i,j int) bool { return bytes.Compare(ordered[i].Address[:],ordered[j].Address[:]) < 0 })
++	minimum := new(big.Int).Mul(big.NewInt(50000),big.NewInt(1e18))
++	total := new(big.Int)
++	cumulative := make([]*big.Int,0,len(ordered))
++	eligible := make([]Address,0,len(ordered))
++	for i, op := range ordered {
++		if op.Address == (Address{}) || op.Stake == nil || op.Stake.Sign() < 0 || op.Stake.BitLen() > 256 ||
++			(i > 0 && op.Address == ordered[i-1].Address) {
++			return schedule, errors.New("invalid or duplicate operator")
++		}
++		if op.Stake.Cmp(minimum) < 0 { continue }
++		total.Add(total,op.Stake)
++		cumulative = append(cumulative,new(big.Int).Set(total))
++		eligible = append(eligible,op.Address)
++	}
++	if total.Sign() == 0 || total.BitLen() > 256 { return schedule, errors.New("invalid eligible stake total") }
++	// Bind all independent chain/epoch/beacon/anchor inputs to the seed.
++	seedInput := make([]byte,0,128)
++	seedInput = append(seedInput,[]byte("CurveYield/sequencer/v1")...)
++	var numbers [32]byte
++	put64(numbers[0:8],chainID)
++	put64(numbers[8:16],origin)
++	put64(numbers[16:24],epoch)
++	put64(numbers[24:32],round)
++	seedInput = append(seedInput,numbers[:]...)
++	seedInput = append(seedInput,anchor[:]...)
++	seedInput = append(seedInput,randomness[:]...)
++	seed := sha256.Sum256(seedInput)
++	space := new(big.Int).Lsh(big.NewInt(1),256)
++	limit := new(big.Int).Sub(space,new(big.Int).Mod(space,total))
++	for slot := range schedule {
++		var input [48]byte
++		copy(input[:32],seed[:])
++		put64(input[32:40],uint64(slot))
++		for attempt := uint64(0); ; attempt++ {
++			put64(input[40:48],attempt)
++			digest := sha256.Sum256(input[:])
++			n := new(big.Int).SetBytes(digest[:])
++			if n.Cmp(limit) < 0 {
++				n.Mod(n,total)
++				index := sort.Search(len(cumulative),func(i int) bool { return cumulative[i].Cmp(n) > 0 })
++				schedule[slot] = eligible[index]
++				break
++			}
++			if attempt == ^uint64(0) { return Schedule{},errors.New("sampling exhausted") }
++		}
++	}
++	return schedule,nil
++}
++
++// ProducerAt resolves a slot in an already verified schedule. A schedule is
++// not itself proof that a particular message was signed by that operator.
++func (s Schedule) ProducerAt(origin, epoch, timestamp uint64) (Address,error) {
++	if epoch > (^uint64(0)-origin)/EpochSeconds { return Address{},errors.New("epoch overflow") }
++	start := origin+epoch*EpochSeconds
++	if timestamp < start || timestamp-start >= EpochSeconds { return Address{},errors.New("timestamp outside election epoch") }
++	producer := s[(timestamp-start)/SlotSeconds]
++	if producer == (Address{}) { return Address{},errors.New("missing schedule") }
++	return producer,nil
++}
++
++type Revenue struct {
++	Treasury, Freezer, Operations, Sequencer *big.Int
++}
++
++// SplitRevenue accepts net execution revenue only, after native refunds and
++// excluding parent data fees. Integer dust goes to treasury; all wei conserved.
++// Runtime must separately establish whether an actual producer is entitled.
++func SplitRevenue(net *big.Int) (Revenue,error) {
++	if net == nil || net.Sign() < 0 || net.BitLen() > 256 { return Revenue{},errors.New("invalid net revenue") }
++	share := func(bps int64) *big.Int { return new(big.Int).Quo(new(big.Int).Mul(net,big.NewInt(bps)),big.NewInt(10000)) }
++	f,o,s := share(3500),share(1000),share(2000)
++	t := new(big.Int).Sub(net,f)
++	t.Sub(t,o)
++	t.Sub(t,s)
++	return Revenue{t,f,o,s},nil
++}
++// Commitment binds one signed sequencer message to a canonical position.
++// The parent anchor and schedule are obtained from canonical state by callers,
++// never from the untrusted message. A commitment is not itself a finality proof.
++type Commitment struct {
++	ChainID, Epoch, Position, Timestamp, ParentBlock uint64
++	Anchor, PreviousBlock, Payload Hash
++}
++
++func (c Commitment) Digest() Hash {
++	var numbers [40]byte
++	put64(numbers[0:8], c.ChainID)
++	put64(numbers[8:16], c.Epoch)
++	put64(numbers[16:24], c.Position)
++	put64(numbers[24:32], c.Timestamp)
++	put64(numbers[32:40], c.ParentBlock)
++	return Hash(crypto.Keccak256Hash([]byte("CurveYield/canonical-sequencer/v1"), numbers[:], c.Anchor[:], c.PreviousBlock[:], c.Payload[:]))
++}
++
++// VerifyCommitment is shared by feed and replay validation. All contextual
++// arguments must come from the same independently verified canonical state.
++// The caller must provide the exact payload, not a hash asserted by its sender.
++func (s Schedule) VerifyCommitment(c Commitment, signature, payload []byte, chainID, origin, epoch, position, parentBlock uint64, anchor, previous Hash) (Address, error) {
++	if chainID == 0 || anchor == (Hash{}) || c.ChainID != chainID || c.Epoch != epoch ||
++		c.Position != position || c.ParentBlock != parentBlock || c.Anchor != anchor ||
++		c.PreviousBlock != previous || c.Payload != Hash(crypto.Keccak256Hash(payload)) {
++		return Address{}, errors.New("commitment does not match canonical context")
++	}
++	expected, err := s.ProducerAt(origin, epoch, c.Timestamp)
++	if err != nil { return Address{}, err }
++	if len(signature) != 65 || !crypto.ValidateSignatureValues(signature[64], new(big.Int).SetBytes(signature[:32]), new(big.Int).SetBytes(signature[32:64]), true) {
++		return Address{}, errors.New("invalid canonical signature")
++	}
++	digest := c.Digest()
++	key, err := crypto.SigToPub(digest[:], signature)
++	if err != nil || Address(crypto.PubkeyToAddress(*key)) != expected {
++		return Address{}, errors.New("signature is not from elected operator")
++	}
++	return expected, nil
++}
+diff --git a/arbos/curveyield/election_test.go b/arbos/curveyield/election_test.go
+new file mode 100644
+--- /dev/null
++++ b/arbos/curveyield/election_test.go
+@@ -0,0 +1,101 @@
++// SPDX-License-Identifier: MIT
++package curveyield
++
++import (
++	"math/big"
++	"testing"
++
++	"github.com/ethereum/go-ethereum/crypto"
++)
++
++func addr(n byte) Address { var a Address; a[19]=n; return a }
++func stake(n int64) *big.Int { return new(big.Int).Mul(big.NewInt(n),big.NewInt(1e18)) }
++
++func TestSchedule(t *testing.T) {
++	origin:=quicknetGenesis+BeaconLeadSeconds
++	round,release,err:=BeaconRound(origin,3)
++	if err!=nil || round!=385 || release!=quicknetGenesis+1152 { t.Fatalf("round %d release %d err %v",round,release,err) }
++	a,b,c:=Operator{addr(1),stake(50000)},Operator{addr(2),stake(150000)},Operator{addr(3),stake(49999)}
++	var anchor,random Hash
++	anchor[0]=1
++	random[0]=2
++	s,err:=DeriveSchedule(7333,origin,3,round,anchor,random,[]Operator{a,b,c})
++	if err!=nil { t.Fatal(err) }
++	s2,err:=DeriveSchedule(7333,origin,3,round,anchor,random,[]Operator{c,b,a})
++	if err!=nil || s!=s2 { t.Fatal("input ordering changed schedule") }
++	count:=0
++	for i, p:=range s {
++		if p!=a.Address && p!=b.Address { t.Fatal("ineligible producer") }
++		if p==b.Address { count++ }
++		start:=origin+3*EpochSeconds+uint64(i)*SlotSeconds
++		for _,ts:=range []uint64{start,start+11} {
++			got,err:=s.ProducerAt(origin,3,ts)
++			if err!=nil || got!=p { t.Fatal("slot boundary") }
++		}
++	}
++	if count==0 || count==32 { t.Fatal("both eligible operators should be selected in this vector") }
++	if _,err:=s.ProducerAt(origin,3,origin+4*EpochSeconds);err==nil { t.Fatal("accepted next epoch") }
++	if _,err:=DeriveSchedule(7333,origin,3,round+1,anchor,random,[]Operator{a,b});err==nil { t.Fatal("accepted wrong beacon round") }
++	if _,err:=DeriveSchedule(7333,origin,3,round,anchor,random,[]Operator{a,a});err==nil { t.Fatal("accepted duplicate") }
++	if _,err:=DeriveSchedule(7333,origin,3,round,anchor,random,[]Operator{c});err==nil { t.Fatal("accepted empty eligible set") }
++	one,err:=DeriveSchedule(7333,origin,3,round,anchor,random,[]Operator{a})
++	if err!=nil { t.Fatal(err) }
++	for _,p:=range one { if p!=a.Address { t.Fatal("single operator mismatch") } }
++}
++
++func TestRevenue(t *testing.T) {
++	for _,n:=range []*big.Int{big.NewInt(0),big.NewInt(1),big.NewInt(10000),big.NewInt(10003),new(big.Int).Sub(new(big.Int).Lsh(big.NewInt(1),256),big.NewInt(1))} {
++		original:=new(big.Int).Set(n)
++		r,err:=SplitRevenue(n)
++		if err!=nil { t.Fatal(err) }
++		total:=new(big.Int).Add(r.Treasury,r.Freezer)
++		total.Add(total,r.Operations).Add(total,r.Sequencer)
++		if total.Cmp(n)!=0 || n.Cmp(original)!=0 { t.Fatal("revenue not conserved") }
++		if n.Int64()==10000 && (r.Treasury.Int64()!=3500 || r.Freezer.Int64()!=3500 || r.Operations.Int64()!=1000 || r.Sequencer.Int64()!=2000) { t.Fatal("wrong percentages") }
++	}
++	if _,err:=SplitRevenue(big.NewInt(-1));err==nil { t.Fatal("accepted negative revenue") }
++}
++func TestCommitment(t *testing.T) {
++	key,err:=crypto.GenerateKey()
++	if err!=nil { t.Fatal(err) }
++	operator:=Address(crypto.PubkeyToAddress(key.PublicKey))
++	other,err:=crypto.GenerateKey()
++	if err!=nil { t.Fatal(err) }
++	var schedule Schedule
++	for i:=range schedule { schedule[i]=operator }
++	origin:=quicknetGenesis+BeaconLeadSeconds
++	var anchor,prev Hash
++	anchor[0]=1
++	prev[0]=2
++	payload:=[]byte("canonical transaction bytes")
++	c:=Commitment{ChainID:7333,Epoch:3,Position:19,Timestamp:origin+3*EpochSeconds+12,ParentBlock:123,Anchor:anchor,PreviousBlock:prev,Payload:Hash(crypto.Keccak256Hash(payload))}
++	sign:=func(c Commitment) []byte { d:=c.Digest();sig,e:=crypto.Sign(d[:],key);if e!=nil { t.Fatal(e) };return sig }
++	sig:=sign(c)
++	verify:=func(c Commitment,sig,data []byte) error {
++		got,e:=schedule.VerifyCommitment(c,sig,data,7333,origin,3,19,123,anchor,prev)
++		if e==nil && got!=operator { t.Fatal("wrong attributed operator") }
++		return e
++	}
++	if e:=verify(c,sig,payload);e!=nil { t.Fatal(e) }
++	for _,change:=range []func(*Commitment){
++		func(c *Commitment){c.ChainID++},func(c *Commitment){c.Epoch++},
++		func(c *Commitment){c.Position++},func(c *Commitment){c.ParentBlock++},
++		func(c *Commitment){c.Anchor[0]++},func(c *Commitment){c.PreviousBlock[0]++},
++		func(c *Commitment){c.Timestamp=origin+4*EpochSeconds},
++		func(c *Commitment){c.Payload[0]++},
++	} {
++		m:=c;change(&m)
++		if e:=verify(m,sign(m),payload);e==nil { t.Fatal("accepted incompatible signed commitment") }
++	}
++	if e:=verify(c,sig,[]byte("different payload"));e==nil { t.Fatal("accepted changed payload") }
++	d:=c.Digest()
++	wrong,err:=crypto.Sign(d[:],other)
++	if err!=nil { t.Fatal(err) }
++	if e:=verify(c,wrong,payload);e==nil { t.Fatal("accepted unelected signer") }
++	if e:=verify(c,sig[:64],payload);e==nil { t.Fatal("accepted truncated signature") }
++	malleable:=append([]byte(nil),sig...)
++	high:=new(big.Int).Sub(crypto.S256().Params().N,new(big.Int).SetBytes(sig[32:64]))
++	high.FillBytes(malleable[32:64])
++	malleable[64]^=1
++	if e:=verify(c,malleable,payload);e==nil { t.Fatal("accepted noncanonical signature") }
++}
+diff --git a/arbos/curveyield/commitment.go b/arbos/curveyield/commitment.go
+new file mode 100644
+--- /dev/null
++++ b/arbos/curveyield/commitment.go
+@@ -0,0 +1,99 @@
++// Copyright 2026 CurveYield contributors.
++// SPDX-License-Identifier: MIT
++package curveyield
++
++import (
++	"encoding/binary"
++	"errors"
++	"math/big"
++
++	"github.com/ethereum/go-ethereum/crypto"
++)
++
++// ElectionContext must be obtained from the canonical finalized parent
++// snapshot and verified beacon, never from an untrusted message.
++type ElectionContext struct {
++	ChainID uint64
++	Origin uint64
++	Epoch uint64
++	Anchor Hash
++	Schedule Schedule
++}
++
++// Commitment is the domain-separated signed identity of one sequenced
++// payload, independent of the ordinary batch-poster address.
++type Commitment struct {
++	Position uint64
++	Timestamp uint64
++	Previous Hash
++	Payload Hash
++}
++
++func (c ElectionContext) digest(m Commitment) Hash {
++	var data [4*8]byte
++	binary.BigEndian.PutUint64(data[0:8],c.ChainID)
++	binary.BigEndian.PutUint64(data[8:16],c.Epoch)
++	binary.BigEndian.PutUint64(data[16:24],m.Position)
++	binary.BigEndian.PutUint64(data[24:32],m.Timestamp)
++	return Hash(crypto.Keccak256Hash([]byte("CurveYield/sequenced-message/v1"),data[:],c.Anchor[:],m.Previous[:],m.Payload[:]))
++}
++
++// SigningHash is for the operator signing a message. The corresponding
++// verifier independently resolves the operator from the canonical schedule.
++func (c ElectionContext) SigningHash(m Commitment) (Hash,error) {
++	if c.ChainID==0 || c.Anchor==(Hash{}) || m.Payload==(Hash{}) {
++		return Hash{},errors.New("invalid commitment context")
++	}
++	if _,err:=c.Schedule.ProducerAt(c.Origin,c.Epoch,m.Timestamp);err!=nil { return Hash{},err }
++	return c.digest(m),nil
++}
++
++func (c ElectionContext) signer(m Commitment,sig []byte) (Address,error) {
++	digest,err:=c.SigningHash(m)
++	if err!=nil { return Address{},err }
++	if len(sig)!=65 || !crypto.ValidateSignatureValues(sig[64],new(big.Int).SetBytes(sig[:32]),new(big.Int).SetBytes(sig[32:64]),true) {
++		return Address{},errors.New("invalid canonical signature")
++	}
++	pub,err:=crypto.SigToPub(digest[:],sig)
++	if err!=nil { return Address{},err }
++	signer:=Address(crypto.PubkeyToAddress(*pub))
++	expected,err:=c.Schedule.ProducerAt(c.Origin,c.Epoch,m.Timestamp)
++	if err!=nil || signer!=expected { return Address{},errors.New("signer not elected for slot") }
++	return signer,nil
++}
++
++// VerifyMessage checks the commitment against independently obtained canonical
++// continuity and actual payload. The previous timestamp is the timestamp of
++// the last normally sequenced block; delayed-inbox handling is separate.
++func (c ElectionContext) VerifyMessage(m Commitment,sig []byte,position,previousTimestamp uint64,previous Hash,payload []byte) (Address,error) {
++	if m.Position!=position || m.Previous!=previous || m.Payload!=Hash(crypto.Keccak256Hash(payload)) {
++		return Address{},errors.New("message does not extend canonical position")
++	}
++	if m.Timestamp<=previousTimestamp { return Address{},errors.New("execution cadence violation") }
++	return c.signer(m,sig)
++}
++
++// EquivocationKey verifies conflicting signed commitments for one canonical
++// position and predecessor in the same slot. It returns a stable evidence
++// identity, independent of proof ordering or payloads. The actual Symbiotic
++// slasher must consume this key once and independently bind the stake capture.
++func (c ElectionContext) EquivocationKey(a,b Commitment,sa,sb []byte) (Address,Hash,error) {
++	if a.Position!=b.Position || a.Previous!=b.Previous || a==b {
++		return Address{},Hash{},errors.New("not conflicting commitments")
++	}
++	start:=c.Origin+c.Epoch*EpochSeconds
++	// signer() checks the epoch range (including overflow) before use.
++	op,err:=c.signer(a,sa)
++	if err!=nil { return Address{},Hash{},err }
++	other,err:=c.signer(b,sb)
++	if err!=nil { return Address{},Hash{},err }
++	if op!=other || (a.Timestamp-start)/SlotSeconds!=(b.Timestamp-start)/SlotSeconds {
++		return Address{},Hash{},errors.New("different operator or slot")
++	}
++	var data [3*8]byte
++	binary.BigEndian.PutUint64(data[0:8],c.ChainID)
++	binary.BigEndian.PutUint64(data[8:16],c.Epoch)
++	binary.BigEndian.PutUint64(data[16:24],a.Position)
++	key:=Hash(crypto.Keccak256Hash([]byte("CurveYield/equivocation/v1"),data[:],c.Anchor[:],a.Previous[:],op[:]))
++	return op,key,nil
++}
+diff --git a/arbos/curveyield/commitment_test.go b/arbos/curveyield/commitment_test.go
+new file mode 100644
+--- /dev/null
++++ b/arbos/curveyield/commitment_test.go
+@@ -0,0 +1,71 @@
++// SPDX-License-Identifier: MIT
++package curveyield
++
++import (
++	"testing"
++
++	"github.com/ethereum/go-ethereum/crypto"
++)
++
++func TestSignedCommitment(t *testing.T) {
++	key,err:=crypto.ToECDSA(append(make([]byte,31),1))
++	if err!=nil { t.Fatal(err) }
++	other,err:=crypto.ToECDSA(append(make([]byte,31),2))
++	if err!=nil { t.Fatal(err) }
++	operator:=Address(crypto.PubkeyToAddress(key.PublicKey))
++	otherAddress:=Address(crypto.PubkeyToAddress(other.PublicKey))
++	origin:=quicknetGenesis+BeaconLeadSeconds
++	var anchor,previous Hash
++	anchor[0]=7
++	previous[0]=9
++	var schedule Schedule
++	schedule[0]=operator
++	schedule[1]=otherAddress
++	c:=ElectionContext{ChainID:7333,Origin:origin,Epoch:0,Anchor:anchor,Schedule:schedule}
++	payload:=[]byte("canonical payload")
++	a:=Commitment{Position:5,Timestamp:origin,Previous:previous,Payload:Hash(crypto.Keccak256Hash(payload))}
++	hash,err:=c.SigningHash(a)
++	if err!=nil { t.Fatal(err) }
++	sig,err:=crypto.Sign(hash[:],key)
++	if err!=nil { t.Fatal(err) }
++	got,err:=c.VerifyMessage(a,sig,5,origin-1,previous,payload)
++	if err!=nil || got!=operator { t.Fatalf("valid commitment: %v",err) }
++	if _,err:=c.VerifyMessage(a,sig,5,origin,previous,payload);err==nil { t.Fatal("accepted same-second block") }
++	if _,err:=c.VerifyMessage(a,sig,6,origin-1,previous,payload);err==nil { t.Fatal("accepted wrong position") }
++	if _,err:=c.VerifyMessage(a,sig,5,origin-1,Hash{},payload);err==nil { t.Fatal("accepted wrong predecessor") }
++	if _,err:=c.VerifyMessage(a,sig,5,origin-1,previous,[]byte("changed"));err==nil { t.Fatal("accepted altered payload") }
++	wrong,err:=crypto.Sign(hash[:],other)
++	if err!=nil { t.Fatal(err) }
++	if _,err:=c.VerifyMessage(a,wrong,5,origin-1,previous,payload);err==nil { t.Fatal("accepted unelected signer") }
++	if _,err:=c.VerifyMessage(a,sig[:64],5,origin-1,previous,payload);err==nil { t.Fatal("accepted truncated signature") }
++	cross:=c
++	cross.ChainID=7733
++	if _,err:=cross.VerifyMessage(a,sig,5,origin-1,previous,payload);err==nil { t.Fatal("accepted other chain") }
++	cross=c
++	cross.Anchor[0]++
++	if _,err:=cross.VerifyMessage(a,sig,5,origin-1,previous,payload);err==nil { t.Fatal("accepted other anchor") }
++	b:=a
++	b.Payload=Hash(crypto.Keccak256Hash([]byte("conflict")))
++	bhash,err:=c.SigningHash(b)
++	if err!=nil { t.Fatal(err) }
++	bsig,err:=crypto.Sign(bhash[:],key)
++	if err!=nil { t.Fatal(err) }
++	op,evidence,err:=c.EquivocationKey(a,b,sig,bsig)
++	if err!=nil || op!=operator || evidence==(Hash{}) { t.Fatalf("invalid evidence: %v",err) }
++	_,reversed,err:=c.EquivocationKey(b,a,bsig,sig)
++	if err!=nil || reversed!=evidence { t.Fatal("proof order changed identity") }
++	if _,_,err:=c.EquivocationKey(a,a,sig,sig);err==nil { t.Fatal("identical message is not equivocation") }
++	b.Position++
++	bhash,err=c.SigningHash(b)
++	if err!=nil { t.Fatal(err) }
++	bsig,err=crypto.Sign(bhash[:],key)
++	if err!=nil { t.Fatal(err) }
++	if _,_,err:=c.EquivocationKey(a,b,sig,bsig);err==nil { t.Fatal("consecutive positions are not equivocation") }
++	b=a
++	b.Timestamp+=SlotSeconds
++	bhash,err=c.SigningHash(b)
++	if err!=nil { t.Fatal(err) }
++	bsig,err=crypto.Sign(bhash[:],other)
++	if err!=nil { t.Fatal(err) }
++	if _,_,err:=c.EquivocationKey(a,b,sig,bsig);err==nil { t.Fatal("separate scheduled operators are not equivocation") }
++}
