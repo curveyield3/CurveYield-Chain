@@ -243,7 +243,6 @@
       "wCYD": "canonical WETH9 fork; metadata changes only",
       "wCYDx": "reuse existing XToken and its single feeRecipient configured to local freezer; cap transfer tax and burn at 0.125% each; total withdrawal fee capped at 3.5%, fixed equal burn/transfer split and current share-holder wallet whitelist; preserve existing request fee path and actual redemption burns",
       "feeTokenPricer": "pinned upstream Arbitrum owner-adjustable pricer",
-      "sequencerBond": "reuse pinned Symbiotic collateral primitives with mandatory 0.5% final payout fee; preserve epoch and slashing behavior; qualify minimal integration",
       "status": "source assembly pending",
       "permanentFreezer": "local immutable custody and home MegaFreezer reporting; reuse LayerZero V2 OApp messaging and canonical ERC4626 conversions; no duplicate ledger",
       "validatorBond": "reuse pinned BoLD stake accounting with mandatory 0.5% actual CYD payout fee for validator/assertion and refundable challenge bonds",
