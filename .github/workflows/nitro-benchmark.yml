@@ -1157,14 +1157,16 @@ jobs:
                 cd contracts/nitro-contracts
                 git apply --check ../../sequencer/patches/bold-unstaking-fee-v1.patch
                 git apply ../../sequencer/patches/bold-unstaking-fee-v1.patch
-                git apply --check ../../sequencer/patches/bold-unstaking-qualification-v1.patch
-                git apply ../../sequencer/patches/bold-unstaking-qualification-v1.patch
+                git apply --check ../../sequencer/patches/bold-unstaking-qualification-v2.patch
+                git apply ../../sequencer/patches/bold-unstaking-qualification-v2.patch
                 mkdir -p test/foundry/fixtures
                 cp ../out-modern/CurveYield.sol/CurveYield.json test/foundry/fixtures/CYDArtifact.json
                 cp ../out-modern/PermanentFreezer.sol/MegaFreezer.json test/foundry/fixtures/MegaFreezerArtifact.json
                 yarn install --frozen-lockfile
                 forge build src/rollup/CYDRollupUserLogic.sol src/challengeV2/CYDEdgeChallengeManager.sol --build-info --sizes
-                FOUNDRY_SKIP='[]' forge test --match-path test/foundry/Rollup.t.sol --match-test '^testCYD' --fork-url https://arb1.arbitrum.io/rpc --fork-block-number 528220085 -vv
+                cp out/CYDRollupUserLogic.sol/CYDRollupUserLogic.json test/foundry/fixtures/CYDRollupUserLogic.json
+                cp out/CYDEdgeChallengeManager.sol/CYDEdgeChallengeManager.json test/foundry/fixtures/CYDEdgeChallengeManager.json
+                FOUNDRY_PROFILE=test forge test --optimize --optimizer-runs 20 --match-path test/foundry/Rollup.t.sol --match-test '^testCYD' --fork-url https://arb1.arbitrum.io/rpc --fork-block-number 528220085 -vv
               ) 2>&1 | tee evidence/compile.log
               ;;
             yield-bridge)
