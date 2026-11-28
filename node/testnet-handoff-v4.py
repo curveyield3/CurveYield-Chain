@@ -1,5 +1,5 @@
 """Finite two-generation live testnet handoff. No mainnet keys or transactions."""
-import json, os, pathlib, subprocess, sys, time, urllib.request
+import base64, json, os, pathlib, subprocess, sys, time, urllib.request, urllib.error
 from eth_account import Account
 from eth_utils import keccak, to_checksum_address
 E = pathlib.Path("evidence")
@@ -7,10 +7,15 @@ E.mkdir(exist_ok=True)
 T = pathlib.Path(os.environ["RUNNER_TEMP"])
 RUN = os.environ["GITHUB_RUN_ID"]
 REPO = os.environ["GITHUB_REPOSITORY"]
+DRIVER_REPO = "curveyield3/Contract-Automation"
+NODE_REPO = "curveyield3/CurveYield-Chain"
 CAMPAIGN = os.environ.get("CAMPAIGN") or RUN
 STAGE = int(os.environ.get("STAGE") or "1")
 PREDECESSOR = os.environ.get("PREDECESSOR") or "0"
-SENDER = os.environ.get("SENDER","")
+SENDER = os.environ.get("SENDER","") or ((E/"sender.txt").read_text().strip() if (E/"sender.txt").exists() else "")
+BRANCH = "handoff-evidence-"+CAMPAIGN
+assert CAMPAIGN.isdecimal() and REPO in (DRIVER_REPO,NODE_REPO)
+TRANSPORT_KEY = T/"handoff-transport.pem"
 PARENT = "https://arbitrum-sepolia.gateway.tenderly.co"
 LOCAL_PARENT = "http://127.0.0.1:4008"
 CHILD = "http://127.0.0.1:8449"
@@ -27,6 +32,10 @@ FUND = 300_000_000_000_000
 def put(name, obj):
     (E/(name+".json")).write_text(json.dumps(obj,indent=2)+"\n")
     print(name, json.dumps(obj),flush=True)
+    if name in ("wallet-address","deposit","tx-1","tx-2","handoff-result") and REPO==DRIVER_REPO:
+        publish(name,obj)
+    if name in ("ready","checkpoint","promotion","released") and REPO==NODE_REPO:
+        publish(name+"-"+str(STAGE),obj)
     return obj
 def get(name): return json.loads((E/(name+".json")).read_text())
 def rpc(url, method, params=()):
@@ -39,20 +48,73 @@ def selector(sig): return keccak(text=sig)[:4].hex()
 def gh(*args):
     return subprocess.check_output(["gh",*args],text=True,stderr=subprocess.DEVNULL)
 def shell(*args): subprocess.run(args,check=True)
-def artifact(name, run=None):
-    name="handoff-"+CAMPAIGN+"-"+name
+def public_json(url):
+    q=urllib.request.Request(url,headers={"Accept":"application/json","User-Agent":"CurveYield-handoff","Cache-Control":"no-cache"})
+    try:
+        with urllib.request.urlopen(q,timeout=20) as res: return json.load(res)
+    except urllib.error.HTTPError as e:
+        if e.code==404: return None
+        raise
+def relay_read(repo,name):
+    url=f"https://raw.githubusercontent.com/{repo}/{BRANCH}/handoff-evidence/{name}.json?t={int(time.time()//10)}"
+    v=public_json(url)
+    if v is None: return None
+    assert v["campaign"]==CAMPAIGN and v["repository"]==repo and str(v["run"]).isdecimal()
+    return str(v["run"]),v["data"]
+def publish(name,obj):
+    envelope={"campaign":CAMPAIGN,"repository":REPO,"run":RUN,"data":obj}
+    ref=f"repos/{REPO}/git/ref/heads/{BRANCH}"
+    try: gh("api",ref)
+    except subprocess.CalledProcessError:
+        try: gh("api","-X","POST",f"repos/{REPO}/git/refs","-f","ref=refs/heads/"+BRANCH,"-f","sha="+os.environ["GITHUB_SHA"])
+        except subprocess.CalledProcessError: gh("api",ref)
+    path=f"repos/{REPO}/contents/handoff-evidence/{name}.json"
+    payload=base64.b64encode((json.dumps(envelope,sort_keys=True)+"\n").encode()).decode()
+    for attempt in range(3):
+        try:
+            gh("api","-X","PUT",path,"-f","branch="+BRANCH,"-f","message=Record handoff "+name,"-f","content="+payload)
+            return
+        except subprocess.CalledProcessError:
+            try:
+                existing=json.loads(gh("api","-X","GET",path,"-f","ref="+BRANCH))
+                if base64.b64decode(existing["content"])==base64.b64decode(payload): return
+                raise SystemExit("Immutable campaign evidence already exists: "+name)
+            except subprocess.CalledProcessError:
+                if attempt==2: raise
+                time.sleep(3)
+def artifact(name,run=None):
+    producer=DRIVER_REPO if name in ("deposit","tx-1","tx-2","wallet-address") else NODE_REPO
+    if producer!=REPO:
+        value=relay_read(producer,name)
+        if value and run and value[0]!=str(run): raise SystemExit("Unexpected producer run")
+        return value
+    artifact_name="handoff-"+CAMPAIGN+"-"+name
     route=f"repos/{REPO}/actions/"+(f"runs/{run}/artifacts" if run else "artifacts")
-    data=json.loads(gh("api","-X","GET",route,"-f","name="+name,"-f","per_page=100"))
-    matches=[a for a in data["artifacts"] if a["name"]==name and not a["expired"]]
+    data=json.loads(gh("api","-X","GET",route,"-f","name="+artifact_name,"-f","per_page=100"))
+    matches=[a for a in data["artifacts"] if a["name"]==artifact_name and not a["expired"]]
     if not matches: return None
-    if len(matches)!=1: raise RuntimeError("Ambiguous campaign artifact "+name)
+    if len(matches)!=1: raise SystemExit("Ambiguous campaign artifact "+artifact_name)
     item=matches[0]; rid=str(run or item["workflow_run"]["id"])
-    dst=T/name
+    dst=T/artifact_name
     dst.mkdir(exist_ok=True)
-    if not list(dst.glob("*.json")): gh("run","download",rid,"--name",name,"--dir",str(dst),"--repo",REPO)
+    if not list(dst.glob("*.json")): gh("run","download",rid,"--name",artifact_name,"--dir",str(dst),"--repo",REPO)
     files=list(dst.glob("*.json"))
-    if len(files)!=1: raise RuntimeError("Expected one JSON file in "+name)
+    if len(files)!=1: raise SystemExit("Expected one JSON file in "+artifact_name)
     return rid,json.loads(files[0].read_text())
+def transport_public():
+    if not TRANSPORT_KEY.exists():
+        fd=os.open(TRANSPORT_KEY,os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o600)
+        with os.fdopen(fd,"wb") as f:
+            subprocess.run(["openssl","genpkey","-algorithm","RSA","-pkeyopt","rsa_keygen_bits:2048"],stdout=f,stderr=subprocess.DEVNULL,check=True)
+    return subprocess.check_output(["openssl","pkey","-in",str(TRANSPORT_KEY),"-pubout"],text=True)
+def encrypt_tx(raw,pem):
+    key=T/"handoff-transport-public.pem"
+    key.write_text(pem)
+    enc=subprocess.check_output(["openssl","pkeyutl","-encrypt","-pubin","-inkey",str(key),"-pkeyopt","rsa_padding_mode:oaep","-pkeyopt","rsa_oaep_md:sha256"],input=raw)
+    return base64.b64encode(enc).decode()
+def decrypt_tx(ciphertext):
+    raw=subprocess.check_output(["openssl","pkeyutl","-decrypt","-inkey",str(TRANSPORT_KEY),"-pkeyopt","rsa_padding_mode:oaep","-pkeyopt","rsa_oaep_md:sha256"],input=base64.b64decode(ciphertext,validate=True))
+    return "0x"+raw.hex()
 def wait(label, check, tick=lambda:None, pause=5):
     start=time.monotonic()
     while True:
@@ -111,7 +173,7 @@ def fund():
         return r if int(safe["number"],16)>=int(r["blockNumber"],16) else None
     r=wait("Testnet parent deposit safety",confirmed,pause=10)
     put("deposit",{"tx":h,"receipt":r,"sender":acct.address,"valueWei":str(DEPOSIT)})
-    dispatch(1,0,acct.address)
+    # First node starts independently in CurveYield-Chain; its successor is dispatched there.
 def running():
     return subprocess.check_output(["docker","inspect","--format","{{.State.Running}}",NODE],text=True).strip()=="true"
 def start_node(active):
@@ -142,12 +204,17 @@ def block_ref(number):
     if not b: return None
     return {"number":number,**{f:b[f] for f in FIELDS}}
 def init_node():
+    global SENDER
     chaincheck(LOCAL_PARENT,421614)
     if STAGE==1:
-        dep=wait("Driver deposit evidence",lambda:artifact("deposit",CAMPAIGN),pause=5)[1]
-        assert dep["sender"].lower()==SENDER.lower()
+        dep=wait("Driver deposit evidence",lambda:artifact("deposit"),pause=10)[1]
+        if SENDER: assert dep["sender"].lower()==SENDER.lower()
+        SENDER=to_checksum_address(dep["sender"])
+        (E/"sender.txt").write_text(SENDER+"\n")
         actual=rpc(LOCAL_PARENT,"eth_getTransactionReceipt",[dep["tx"]])
-        assert actual["status"]=="0x1" and actual["to"].lower()==INBOX
+        assert actual["status"]=="0x1" and actual["to"].lower()==INBOX and actual["from"].lower()==SENDER.lower()
+        parent_tx=rpc(LOCAL_PARENT,"eth_getTransactionByHash",[dep["tx"]])
+        assert int(parent_tx["value"],16)==DEPOSIT
     start_node(STAGE==1)
     wait("Correct live Nitro genesis",node_identity)
 def ready():
@@ -162,15 +229,17 @@ def ready():
     head=num(CHILD,"eth_blockNumber")
     return {"run":RUN,"stage":STAGE,"sender":SENDER,"balanceWei":str(bal),"nonce":nonce,"gas":gas*2,"gasPrice":str(gp),"head":head,"parentBatchCount":batch_count(),"parentStartBlock":num(LOCAL_PARENT,"eth_blockNumber"),"readyMonotonic":time.monotonic(),"readyEpoch":time.time(),"chainId":7733}
 def mark_ready():
-    put("ready",wait("Active node and funded child sender",ready))
+    data=wait("Active node and funded child sender",ready)
+    data["transportPublicKey"]=transport_public()
+    put("ready",data)
 def driver_tx(stage):
-    rid,r=wait("Node readiness "+str(stage),lambda:artifact("ready-"+str(stage)))
+    rid,r=wait("Node readiness "+str(stage),lambda:artifact("ready-"+str(stage)),pause=10)
     acct=wallet()
     assert r["sender"].lower()==acct.address.lower() and r["chainId"]==7733 and r["stage"]==stage and r["run"]==rid
     tx={"chainId":7733,"nonce":r["nonce"],"to":acct.address,"value":1,"gas":r["gas"],"gasPrice":int(r["gasPrice"])}
     assert tx["gas"]<=500000 and tx["gas"]*tx["gasPrice"]+1<int(r["balanceWei"])
     signed=acct.sign_transaction(tx)
-    put("tx-"+str(stage),{"stage":stage,"nodeRun":rid,"sender":acct.address,"nonce":tx["nonce"],"raw":"0x"+signed.raw_transaction.hex().removeprefix("0x"),"hash":"0x"+signed.hash.hex().removeprefix("0x")})
+    put("tx-"+str(stage),{"stage":stage,"nodeRun":rid,"sender":acct.address,"nonce":tx["nonce"],"ciphertext":encrypt_tx(bytes(signed.raw_transaction),r["transportPublicKey"]),"hash":"0x"+signed.hash.hex().removeprefix("0x")})
 def process():
     r=get("ready"); before=r["readyMonotonic"]; dispatched=False
     def tick():
@@ -179,11 +248,13 @@ def process():
             dispatch(2,RUN,SENDER)
             dispatched=True
             put("dispatch",{"successorStage":2,"elapsedSeconds":time.monotonic()-before,"epoch":time.time()})
-    req=wait("Driver signed test transaction",lambda:artifact("tx-"+str(STAGE),CAMPAIGN),tick)[1]
+    req=wait("Driver signed test transaction",lambda:artifact("tx-"+str(STAGE)),tick,pause=10)[1]
     assert req["nodeRun"]==RUN and req["stage"]==STAGE and req["sender"].lower()==SENDER.lower() and req["nonce"]==r["nonce"]
     if rpc(CHILD,"eth_getTransactionReceipt",[req["hash"]]) is not None: raise SystemExit("Transaction already included before node submission")
-    assert Account.recover_transaction(req["raw"]).lower()==SENDER.lower()
-    h=rpc(CHILD,"eth_sendRawTransaction",[req["raw"]])
+    raw=decrypt_tx(req["ciphertext"])
+    assert Account.recover_transaction(raw).lower()==SENDER.lower()
+    assert "0x"+keccak(bytes.fromhex(raw[2:])).hex()==req["hash"].lower()
+    h=rpc(CHILD,"eth_sendRawTransaction",[raw])
     assert h.lower()==req["hash"].lower()
     def included():
         node_identity()
@@ -211,7 +282,7 @@ def process():
     pub=wait("Parent batch posting receipt",publication,tick)
     if STAGE==1:
         while not dispatched: tick(); time.sleep(1)
-    put("checkpoint",{"run":RUN,"stage":STAGE,"sender":SENDER,"nonce":req["nonce"],"receipt":receipt,"block":ref,"parentPublication":pub,"activeSeconds":time.monotonic()-before,"epoch":time.time()})
+    put("checkpoint",{"run":RUN,"stage":STAGE,"sender":SENDER,"nonce":req["nonce"],"receipt":receipt,"block":ref,"parentPublication":pub,"activeSeconds":time.monotonic()-before,"dispatchEpoch":get("dispatch")["epoch"] if STAGE==1 else None,"epoch":time.time()})
 def match(check):
     node_identity()
     b=block_ref(check["block"]["number"])
@@ -257,7 +328,7 @@ def promote():
     shell("docker","stop","--time","30",NODE); shell("docker","rm",NODE)
     start_node(True)
     wait("Promoted Nitro genesis",node_identity)
-    put("promotion",{"predecessor":PREDECESSOR,"run":RUN,"epoch":time.time(),"dispatchToPromotionSeconds":time.time()-rel["checkpoint"]["epoch"],"releaseToPromotionSeconds":time.time()-rel["epoch"],"finalHead":rel["finalHead"]})
+    put("promotion",{"predecessor":PREDECESSOR,"run":RUN,"epoch":time.time(),"dispatchToPromotionSeconds":time.time()-rel["checkpoint"]["dispatchEpoch"],"releaseToPromotionSeconds":time.time()-rel["epoch"],"finalHead":rel["finalHead"]})
 def driver_verify():
     a=wait("First live checkpoint",lambda:artifact("checkpoint-1"))[1]
     b=wait("Second live checkpoint",lambda:artifact("checkpoint-2"))[1]
@@ -273,7 +344,8 @@ def driver_verify():
     assert rel["stopped"] and pro["predecessor"]==a["run"] and pro["run"]==b["run"] and pro["epoch"]>=rel["epoch"]
     for check in (a,b):
         def completed():
-            r=json.loads(gh("api",f"repos/{REPO}/actions/runs/{check['run']}"))
+            r=public_json(f"https://api.github.com/repos/{NODE_REPO}/actions/runs/{check['run']}")
+            if r is None: return None
             if r["status"]=="completed":
                 if r["conclusion"]!="success": raise SystemExit("Node workflow did not complete successfully")
                 return True
