@@ -1076,7 +1076,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        component: ${{ startsWith(github.event.head_commit.message, 'Phase 1 contract build custom-gas-resources') && fromJSON('["custom-gas-resources"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build wrapped-runtime') && fromJSON('["wrapped-runtime"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build fee-payout') && fromJSON('["fee-payout"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build fees') && fromJSON('["fee-runtime"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build yield-precision') && fromJSON('["yield-precision"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build yield-bridge-runtime') && fromJSON('["yield-bridge-runtime"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build yield-surplus') && fromJSON('["yield-surplus"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build yield-bridge') && fromJSON('["yield-bridge"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build pricer') && fromJSON('["pricer"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build bold') && fromJSON('["bold"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build freezer') && fromJSON('["freezer"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build wCYDx') && fromJSON('["tokens"]') || fromJSON('["tokens","freezer","pricer","bold","yield-bridge"]') }}
+        component: ${{ startsWith(github.event.head_commit.message, 'Phase 1 contract build cyd-genesis') && fromJSON('["cyd-genesis"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build custom-gas-resources') && fromJSON('["custom-gas-resources"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build wrapped-runtime') && fromJSON('["wrapped-runtime"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build fee-payout') && fromJSON('["fee-payout"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build fees') && fromJSON('["fee-runtime"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build yield-precision') && fromJSON('["yield-precision"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build yield-bridge-runtime') && fromJSON('["yield-bridge-runtime"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build yield-surplus') && fromJSON('["yield-surplus"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build yield-bridge') && fromJSON('["yield-bridge"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build pricer') && fromJSON('["pricer"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build bold') && fromJSON('["bold"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build freezer') && fromJSON('["freezer"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build wCYDx') && fromJSON('["tokens"]') || fromJSON('["tokens","freezer","pricer","bold","yield-bridge"]') }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -1088,7 +1088,7 @@ jobs:
         with:
           node-version: '20'
       - name: Start upstream authorized custom-gas-token local L3
-        if: (matrix.component == 'yield-bridge-runtime' || matrix.component == 'yield-precision' || matrix.component == 'fee-runtime' || matrix.component == 'fee-payout' || matrix.component == 'wrapped-runtime' || matrix.component == 'custom-gas-resources')
+        if: (matrix.component == 'yield-bridge-runtime' || matrix.component == 'yield-precision' || matrix.component == 'fee-runtime' || matrix.component == 'fee-payout' || matrix.component == 'wrapped-runtime' || matrix.component == 'custom-gas-resources' || matrix.component == 'cyd-genesis')
         id: ybb-local
         uses: OffchainLabs/arbitrum-litro@69d62d094d7450a4a3597d5ee71ccbfc511c7b88
         with:
@@ -1107,6 +1107,113 @@ jobs:
           mkdir -p evidence
           { git rev-parse HEAD; forge --version; node --version; } > evidence/toolchain.txt
           case "$COMPONENT" in
+            cyd-genesis)
+              # Separate disposable rollup on Litro's local parent. Existing L3 unchanged.
+              test "$ARBITRUM_TESTNODE_L2_RPC_URL" = http://127.0.0.1:8547
+              test "$ARBITRUM_TESTNODE_VARIANT" = l3-custom-18
+              git submodule update --init contracts/lib/openzeppelin-contracts
+              git submodule update --init --recursive contracts/nitro-contracts
+              (
+                cd contracts
+                forge build src/CurveYield.sol --use 0.8.25 --evm-version cancun --out out-modern --build-info --sizes
+              ) 2>&1 | tee evidence/cyd-build.log
+              (
+                cd contracts/nitro-contracts
+                yarn install --frozen-lockfile
+                FOUNDRY_SKIP='[]' forge build test/foundry/fee-token-pricers/OwnerAdjustableExchangeRatePricer.sol --build-info --sizes
+              ) 2>&1 | tee evidence/cyd-pricer-build.log
+              export CYD_ARTIFACT="$PWD/contracts/out-modern/CurveYield.sol/CurveYield.json"
+              export PRICER_ARTIFACT="$PWD/contracts/nitro-contracts/out/OwnerAdjustableExchangeRatePricer.sol/OwnerAdjustableExchangeRatePricer.json"
+              export CYD_EVIDENCE="$PWD/evidence"
+              export CYD_LOCAL_DIR="$RUNNER_TEMP/cyd-local"
+              export CYD_BASE_CONFIG="$PWD/docs/testnet-deployment-v3.json"
+              mkdir -p "$CYD_LOCAL_DIR"
+              # Use the already deployed local RollupCreator from the pinned Litro snapshot.
+              docker exec curveyield-ybb-runtime sh -c 'for d in /opt/arbitrum-testnode/runtime-config /opt/arbitrum-testnode/export-config; do if [ -f "$d/l3_deployment.json" ]; then cat "$d/l3_deployment.json"; exit 0; fi; done; exit 1' > "$CYD_LOCAL_DIR/parent-fixture.json"
+              export CYD_LOCAL_CREATOR=$(jq -er '."rollup-creator" | select(type=="string" and startswith("0x"))' "$CYD_LOCAL_DIR/parent-fixture.json")
+              export CYD_OLD_ROLLUP=$(jq -er '.rollup | select(type=="string" and startswith("0x"))' "$CYD_LOCAL_DIR/parent-fixture.json")
+              litro="$RUNNER_TEMP/litro"
+              git init "$litro"
+              git -C "$litro" remote add origin https://github.com/OffchainLabs/arbitrum-litro.git
+              git -C "$litro" fetch --depth 1 origin 69d62d094d7450a4a3597d5ee71ccbfc511c7b88
+              git -C "$litro" checkout --detach FETCH_HEAD
+              (
+                cd "$litro"
+                corepack pnpm install --frozen-lockfile
+                corepack pnpm --filter @arbitrum/testnode-core... build
+                cd packages/core
+                node --input-type=module <<'JS'
+              import { readFileSync, writeFileSync } from 'node:fs';
+              import { resolve } from 'node:path';
+              import { parseAbi, parseEther } from 'viem';
+              import { accounts } from './dist/accounts.js';
+              import { publicClient, walletClient } from './dist/rpc.js';
+              import { deployRollupViaSdk } from './dist/sdk-chain.js';
+              const rpc = 'http://127.0.0.1:8547';
+              const pub = publicClient(rpc);
+              if (await pub.getChainId() !== 412346) throw Error('Not the disposable Litro parent');
+              const owner = accounts.l3owner;
+              const wallet = walletClient(rpc, owner.privateKey);
+              const read = p => JSON.parse(readFileSync(p, 'utf8'));
+              const equal = (a,b,label) => { if (String(a).toLowerCase() !== String(b).toLowerCase()) throw Error(label + ' mismatch'); };
+              const deploy = async (file, args, expectedBytes) => {
+                const a = read(file);
+                const hash = await wallet.deployContract({abi:a.abi, bytecode:a.bytecode.object, args});
+                const receipt = await pub.waitForTransactionReceipt({hash});
+                if (receipt.status !== 'success' || !receipt.contractAddress) throw Error('Local artifact deployment failed');
+                const code = await pub.getCode({address:receipt.contractAddress});
+                equal((code.length-2)/2, expectedBytes, 'deployed runtime bytes');
+                return {address:receipt.contractAddress,abi:a.abi,hash};
+              };
+              const cyd = await deploy(process.env.CYD_ARTIFACT,[owner.address],2352);
+              const pricer = await deploy(process.env.PRICER_ARTIFACT,[parseEther('1')],863);
+              const call = (contract,functionName,args=[]) => pub.readContract({address:contract.address,abi:contract.abi,functionName,args});
+              equal(await call(cyd,'name'),'CurveYield','token name');
+              equal(await call(cyd,'symbol'),'CYD','token symbol');
+              equal(await call(cyd,'decimals'),18,'token decimals');
+              equal(await call(cyd,'cap'),parseEther('1000000000'),'token cap');
+              equal(await call(cyd,'owner'),owner.address,'token owner');
+              equal(await call(pricer,'owner'),owner.address,'pricer owner');
+              equal(await call(pricer,'getExchangeRate'),parseEther('1'),'fixture exchange rate');
+              const mint = await wallet.writeContract({address:cyd.address,abi:cyd.abi,functionName:'mint',args:[owner.address,parseEther('1000000')]});
+              if ((await pub.waitForTransactionReceipt({hash:mint})).status !== 'success') throw Error('Fixture mint failed');
+              const oldRollup = process.env.CYD_OLD_ROLLUP;
+              const creator = process.env.CYD_LOCAL_CREATOR;
+              const wasmModuleRoot = await pub.readContract({address:oldRollup,abi:parseAbi(['function wasmModuleRoot() view returns (bytes32)']),functionName:'wasmModuleRoot'});
+              if (!(await pub.getCode({address:creator}))?.startsWith('0x') || await pub.getCode({address:creator}) === '0x') throw Error('No local creator code');
+              const dir = process.env.CYD_LOCAL_DIR;
+              const config = read(process.env.CYD_BASE_CONFIG).chainConfig;
+              config.chainId = 333334;
+              config.arbitrum.InitialChainOwner = owner.address;
+              const configPath=resolve(dir,'chain-config.json');
+              writeFileSync(configPath,JSON.stringify(config));
+              const deploymentPath=resolve(dir,'deployment.json');
+              await deployRollupViaSdk({
+                chainConfigPath:configPath,chainId:333334,chainName:'CurveYield local CYD',parentChainId:412346,parentChainIsArbitrum:true,parentRpcUrl:rpc,
+                ownerAddress:owner.address,ownerKey:owner.privateKey,
+                batchPosterAddress:accounts.l3sequencer.address,batchPosterKey:accounts.l3sequencer.privateKey,
+                validatorAddress:accounts.validator.address,validatorKey:accounts.validator.privateKey,
+                maxDataSize:104857n,wasmModuleRoot,
+                deploymentOutputPath:deploymentPath,chainInfoOutputPath:resolve(dir,'chain-info.json'),rawNodeConfigOutputPath:resolve(dir,'node-config.private.json'),
+                nativeToken:cyd.address,feeTokenPricer:pricer.address,stakeToken:cyd.address,rollupCreatorAddress:creator,nitroContractsVersion:'v3.2'
+              });
+              const deployed=read(deploymentPath);
+              if (deployed.rollup.toLowerCase()===oldRollup.toLowerCase()) throw Error('Existing rollup reused unexpectedly');
+              equal(deployed['native-token'],cyd.address,'deployment native token');
+              equal(deployed['stake-token'],cyd.address,'deployment stake token');
+              const bridgeToken=await pub.readContract({address:deployed.bridge,abi:parseAbi(['function nativeToken() view returns (address)']),functionName:'nativeToken'});
+              const stakeToken=await pub.readContract({address:deployed.rollup,abi:parseAbi(['function stakeToken() view returns (address)']),functionName:'stakeToken'});
+              const configuredPricer=await pub.readContract({address:deployed['sequencer-inbox'],abi:parseAbi(['function feeTokenPricer() view returns (address)']),functionName:'feeTokenPricer'});
+              equal(bridgeToken,cyd.address,'on-chain native token');
+              equal(stakeToken,cyd.address,'on-chain stake token');
+              equal(configuredPricer,pricer.address,'on-chain fee pricer');
+              const result={parentChainId:412346,childChainId:333334,rollup:deployed.rollup,bridge:deployed.bridge,inbox:deployed.inbox,sequencerInbox:deployed['sequencer-inbox'],nativeToken:bridgeToken,stakeToken,feeTokenPricer:configuredPricer,cydDeploymentHash:cyd.hash,pricerDeploymentHash:pricer.hash,testRate:'1000000000000000000',wasmModuleRoot,scope:'disposable core deployment only; upstream unmodified BoLD templates, no child node startup or public deployment'};
+              writeFileSync(resolve(process.env.CYD_EVIDENCE,'cyd-local-genesis.json'),JSON.stringify(result,null,2));
+              console.log('CYD genesis deployment verified',JSON.stringify(result));
+              JS
+              ) 2>&1 | tee evidence/cyd-local-deployment.log
+              test -s evidence/cyd-local-genesis.json
+              ;;
             custom-gas-resources)
               # Same disposable custom-gas runtime as bridge qualification.
               test "$ARBITRUM_TESTNODE_VARIANT" = l3-custom-18
@@ -1337,7 +1444,7 @@ jobs:
               ;;
           esac
       - name: Collect local runtime diagnostics and stop
-        if: always() && (matrix.component == 'yield-bridge-runtime' || matrix.component == 'yield-precision' || matrix.component == 'fee-runtime' || matrix.component == 'fee-payout' || matrix.component == 'wrapped-runtime' || matrix.component == 'custom-gas-resources')
+        if: always() && (matrix.component == 'yield-bridge-runtime' || matrix.component == 'yield-precision' || matrix.component == 'fee-runtime' || matrix.component == 'fee-payout' || matrix.component == 'wrapped-runtime' || matrix.component == 'custom-gas-resources' || matrix.component == 'cyd-genesis')
         run: |
           mkdir -p evidence
           docker logs --tail 500 curveyield-ybb-runtime > evidence/ybb-nitro.log 2>&1 || true
