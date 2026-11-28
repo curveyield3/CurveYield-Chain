@@ -20,7 +20,7 @@ The complete project plan, architecture, research, benchmark measurements, recov
 - [Active observer configuration v2](node/observer-v2.json)
 - [Single-sequencer qualification overlay v2](node/sequencer-v2.json)
 - [Launch design v36](docs/yield-bridge-v36.md)
-- [Launch configuration v36](bridge/config-v36.json)
+- [Launch configuration v37](bridge/config-v37.json)
 - [Candidate RPC configuration](docs/parent-rpc-v2.yaml)
 
 ## Current milestone
