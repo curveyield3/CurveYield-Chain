@@ -1172,8 +1172,9 @@ jobs:
                 # The inherited upstream test harness itself is > 85 KB; only the local test EVM
                 # raises its size limit. Production artifacts are measured above under normal limits.
                 # Public RPC is not archival; capture a fresh pinned parent block after production compilation.
-                cast block latest --rpc-url https://arb1.arbitrum.io/rpc --json > ../../evidence/bold-fork-block.json
-                FORK_BLOCK=$(printf '%d' "$(jq -r '.number' ../../evidence/bold-fork-block.json)")
+                FORK_BLOCK=$(cast block-number --rpc-url https://arb1.arbitrum.io/rpc)
+                [[ "$FORK_BLOCK" =~ ^[0-9]+$ ]] || { echo "Invalid parent block number"; exit 1; }
+                cast block "$FORK_BLOCK" --rpc-url https://arb1.arbitrum.io/rpc --json > ../../evidence/bold-fork-block.json
                 echo "BoLD parent fork block: $FORK_BLOCK"
                 FOUNDRY_PROFILE=test forge test --optimize --optimizer-runs 20 --code-size-limit 200000 --match-path test/foundry/Rollup.t.sol --match-test '^testCYD' --fork-url https://arb1.arbitrum.io/rpc --fork-block-number "$FORK_BLOCK" -vvvv
               ) 2>&1 | tee evidence/compile.log
