@@ -17,8 +17,8 @@ The complete project plan, architecture, research, benchmark measurements, recov
 - [Active testnet chain info v2](node/chain-info-v2.json)
 - [Active observer configuration v2](node/observer-v2.json)
 - [Single-sequencer qualification overlay v2](node/sequencer-v2.json)
-- [Yield Bridge design v18](docs/yield-bridge-v18.md)
-- [Yield Bridge configuration v18](bridge/config-v18.json)
+- [Yield Bridge design v19](docs/yield-bridge-v19.md)
+- [Yield Bridge configuration v19](bridge/config-v19.json)
 - [Candidate RPC configuration](docs/parent-rpc-v2.yaml)
 
 ## Current milestone
@@ -59,4 +59,4 @@ Yield-bearing parent WETH is required. Planned mainnet uses CurveYield (CYD), a 
 
 Tradable token design requires an immediate-transfer tax and public delayed untaxed settlement; native fee token must remain Nitro-compatible. Planned mainnet minimum execution gas price: 3,000 gwei CYD, with 70% treasury and 10% operating-cost allocation of execution revenue (remaining 20% proposed for bonded sequencer rewards; not confirmed), and separate dynamic parent data-cost recovery.
 
-Planned mainnet execution block interval: 1 second (maximum production rate); sequencer slot and epoch timing remain open.
+Planned mainnet execution block interval: 1 second (maximum production rate); sequencer slots: 12 seconds; election epoch: 32 slots (384 seconds), confirmed launch design; runtime qualification pending.
