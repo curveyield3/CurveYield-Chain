@@ -1,0 +1,82 @@
+diff --git a/scripts/deployment/createTokenBridge.ts b/scripts/deployment/createTokenBridge.ts
+--- a/scripts/deployment/createTokenBridge.ts
++++ b/scripts/deployment/createTokenBridge.ts
+@@ -2,2 +2,1 @@
+-import { ArbitrumNetwork, registerCustomArbitrumNetwork } from '@arbitrum/sdk'
+-import { RollupAdminLogic__factory } from '@arbitrum/sdk/dist/lib/abi/factories/RollupAdminLogic__factory'
++import { ArbitrumNetwork, registerCustomArbitrumNetwork, getArbitrumNetworkInformationFromRollup } from '@arbitrum/sdk'
+@@ -72,1 +71,2 @@
+-      envVars.rollupOwner
++      envVars.rollupOwner,
++      true
+@@ -108,21 +108,10 @@
+-  const l1NetworkInfo = await l1Provider.getNetwork()
+-  const l2NetworkInfo = await l2Provider.getNetwork()
+-
+-  const rollup = RollupAdminLogic__factory.connect(rollupAddress, l1Provider)
+-  const l2Network: ArbitrumNetwork = {
+-    isTestnet: false,
+-    chainId: l2NetworkInfo.chainId,
+-    confirmPeriodBlocks: (await rollup.confirmPeriodBlocks()).toNumber(),
+-    ethBridge: {
+-      bridge: await rollup.bridge(),
+-      inbox: await rollup.inbox(),
+-      outbox: await rollup.outbox(),
+-      rollup: rollup.address,
+-      sequencerInbox: await rollup.sequencerInbox(),
+-    },
+-    isCustom: true,
+-    name: 'OrbitChain',
+-    parentChainId: l1NetworkInfo.chainId,
+-    retryableLifetimeSeconds: 7 * 24 * 60 * 60,
+-  }
+-
++  const l2NetworkInfo = await l2Provider.getNetwork()
++  const l2Network: ArbitrumNetwork = {
++    ...await getArbitrumNetworkInformationFromRollup(rollupAddress, l1Provider),
++    isTestnet: false,
++    chainId: l2NetworkInfo.chainId,
++    isCustom: true,
++    name: 'OrbitChain',
++    retryableLifetimeSeconds: 7 * 24 * 60 * 60,
++  }
++
+diff --git a/scripts/deployment/deployTokenBridgeCreator.ts b/scripts/deployment/deployTokenBridgeCreator.ts
+--- a/scripts/deployment/deployTokenBridgeCreator.ts
++++ b/scripts/deployment/deployTokenBridgeCreator.ts
+@@ -2,2 +2,1 @@
+-import { ArbitrumNetwork, registerCustomArbitrumNetwork } from '@arbitrum/sdk'
+-import { RollupAdminLogic__factory } from '@arbitrum/sdk/dist/lib/abi/factories/RollupAdminLogic__factory'
++import { ArbitrumNetwork, registerCustomArbitrumNetwork, getArbitrumNetworkInformationFromRollup } from '@arbitrum/sdk'
+@@ -96,21 +95,10 @@
+-  const l1NetworkInfo = await l1Provider.getNetwork()
+-  const l2NetworkInfo = await l2Provider.getNetwork()
+-
+-  const rollup = RollupAdminLogic__factory.connect(rollupAddress, l1Provider)
+-  const l2Network: ArbitrumNetwork = {
+-    isTestnet: false,
+-    chainId: l2NetworkInfo.chainId,
+-    confirmPeriodBlocks: (await rollup.confirmPeriodBlocks()).toNumber(),
+-    ethBridge: {
+-      bridge: await rollup.bridge(),
+-      inbox: await rollup.inbox(),
+-      outbox: await rollup.outbox(),
+-      rollup: rollup.address,
+-      sequencerInbox: await rollup.sequencerInbox(),
+-    },
+-    isCustom: true,
+-    name: 'OrbitChain',
+-    parentChainId: l1NetworkInfo.chainId,
+-    retryableLifetimeSeconds: 7 * 24 * 60 * 60,
+-  }
+-
++  const l2NetworkInfo = await l2Provider.getNetwork()
++  const l2Network: ArbitrumNetwork = {
++    ...await getArbitrumNetworkInformationFromRollup(rollupAddress, l1Provider),
++    isTestnet: false,
++    chainId: l2NetworkInfo.chainId,
++    isCustom: true,
++    name: 'OrbitChain',
++    retryableLifetimeSeconds: 7 * 24 * 60 * 60,
++  }
++
