@@ -1,5 +1,5 @@
-# v32 — Phase 0.0 bounded Nitro qualification
-name: Nitro resource qualification v32
+# v33 — Phase 0.0 bounded Nitro qualification
+name: Nitro resource qualification v33
 on:
   workflow_dispatch:
     inputs:
@@ -1336,6 +1336,24 @@ jobs:
                     git apply --unidiff-zero --check ../patches/ybb-deployment-v3.patch
                     git apply --unidiff-zero ../patches/ybb-deployment-v3.patch
                     yarn add --dev --exact @arbitrum/sdk@4.0.5
+                    # SDK 4.0.5 defaults the hypothetical retryable estimation deposit to 1 native token.
+                    # At the approved CYD conversion rate this is too low. Increase only the simulation
+                    # deposit passed to NodeInterface, not the actual retryable payment.
+                    python3 - <<'PY'
+          import pathlib
+          p=pathlib.Path("scripts/atomicTokenBridgeDeployer.ts")
+          s=p.read_text()
+          start=s.index("export const getEstimateForDeployingFactory =")
+          end=s.index("export const getSigner",start)
+          t=s[start:end]
+          marker="  const deployFactoryGasParams = await l1ToL2MsgGasEstimate.estimateAll("
+          assert t.count(marker)==1
+          t=t.replace(marker,"""  const originalEstimate = l1ToL2MsgGasEstimate.estimateRetryableTicketGasLimit.bind(l1ToL2MsgGasEstimate)
+            l1ToL2MsgGasEstimate.estimateRetryableTicketGasLimit = (data, deposit) =>
+              originalEstimate(data, deposit ?? ethers.utils.parseEther('10000').add(data.l2CallValue))
+          """+marker)
+          p.write_text(s[:start]+t+s[end:])
+          PY
                     yarn build
                     node -r ts-node/register/transpile-only <<'JS'
           const fs=require('fs'), path=require('path');
