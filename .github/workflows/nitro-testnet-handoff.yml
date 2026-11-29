@@ -1,5 +1,5 @@
-# v15 — retained artifact and factory verification; finite startup preserved
-name: CurveYield bounded node handoff v15
+# v16 — retained artifact and factory verification; finite startup preserved
+name: CurveYield bounded node handoff v16
 on:
   workflow_dispatch:
     inputs:
@@ -27,7 +27,7 @@ on:
       mainnet_config:
         description: Versioned mainnet configuration path
         type: string
-        default: bridge/config-v82.json
+        default: bridge/config-v83.json
       mainnet_deployment:
         description: Receipt-derived mainnet plan path (no credentials)
         type: string
