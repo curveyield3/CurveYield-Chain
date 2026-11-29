@@ -1,5 +1,5 @@
-# v34 — Phase 0.0 bounded Nitro qualification
-name: Nitro resource qualification v34
+# v35 — Phase 0.0 bounded Nitro qualification
+name: Nitro resource qualification v35
 on:
   workflow_dispatch:
     inputs:
@@ -1416,6 +1416,15 @@ jobs:
               }
               saveDiagnostic()
             }''')
+          # Price retryables using the current configured floor as well as the RPC quote.
+          # This is the actual transaction bid and matching fee-token payment, not an estimate-only override.
+          marker="  const gasPrice = await l2Provider.getGasPrice()"
+          assert s.count(marker)==1
+          s=s.replace(marker,'''  const quotedGasPrice = await l2Provider.getGasPrice()
+            const gasInfo = new ethers.Contract('0x000000000000000000000000000000000000006c', ['function getMinimumGasPrice() view returns(uint256)'], l2Provider)
+            const minimumGasPrice = await gasInfo.getMinimumGasPrice()
+            const gasPrice = quotedGasPrice.gte(minimumGasPrice) ? quotedGasPrice : minimumGasPrice
+            console.log('Retryable fee quote',JSON.stringify({quoted:quotedGasPrice.toString(),minimum:minimumGasPrice.toString(),bid:gasPrice.toString()}))''')
           p.write_text(s)
           PY
                     yarn build
@@ -1435,9 +1444,19 @@ jobs:
             const before=await token.balanceOf(a.address);
             const childStart=await child.getBlockNumber();
             // Set the approved initial child gas-price floor before bridge retryable estimates.
-            const arbOwner=new ethers.Contract('0x0000000000000000000000000000000000000070',['function setMinimumL2BaseFee(uint256)'],childWallet);
-            const feeReceipt=await (await arbOwner.setMinimumL2BaseFee('3000000000000')).wait();
+            const floor=ethers.BigNumber.from('3000000000000');
+            const arbOwner=new ethers.Contract('0x0000000000000000000000000000000000000070',['function setMinimumL2BaseFee(uint256)','function setL2BaseFee(uint256)'],childWallet);
+            const feeReceipt=await (await arbOwner.setMinimumL2BaseFee(floor)).wait();
             if(feeReceipt.status!==1)throw Error('Child fee configuration failed');
+            const gasInfo=new ethers.Contract('0x000000000000000000000000000000000000006c',['function getMinimumGasPrice() view returns(uint256)'],child);
+            if(!(await gasInfo.getMinimumGasPrice()).eq(floor))throw Error('Configured child fee floor differs from requested amount');
+            // ArbOS explicitly separates the current base fee from its configured floor.
+            // Set the current value as well; do not submit retryables against a pre-update quote.
+            const baseFeeReceipt=await (await arbOwner.setL2BaseFee(floor)).wait();
+            if(baseFeeReceipt.status!==1)throw Error('Child current fee initialization failed');
+            const ready={minimum:(await gasInfo.getMinimumGasPrice()).toString(),gasPrice:(await child.getGasPrice()).toString(),latestBaseFee:(await child.getBlock('latest')).baseFeePerGas?.toString(),minimumFeeTx:feeReceipt.transactionHash,currentFeeTx:baseFeeReceipt.transactionHash};
+            fs.writeFileSync(path.join(ev,'deployment-fee-readiness.json'),JSON.stringify(ready,null,2));
+            console.log('Child fee readiness',JSON.stringify(ready));
             Object.assign(process.env,{BASECHAIN_RPC:'http://127.0.0.1:8547',ORBIT_RPC:'http://127.0.0.1:8649',BASECHAIN_DEPLOYER_KEY:a.key,BASECHAIN_WETH:process.env.PARENT_WETH_OVERRIDE,ROLLUP_ADDRESS:g.rollup,ROLLUP_OWNER:a.address});
             const {deployTokenBridgeCreator}=require('./scripts/deployment/deployTokenBridgeCreator');
             const {l1TokenBridgeCreator}=await deployTokenBridgeCreator(false);
