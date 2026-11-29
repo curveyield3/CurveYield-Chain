@@ -1,5 +1,5 @@
-# v21 — retained artifact and factory verification; finite startup preserved
-name: CurveYield bounded node handoff v21
+# v22 — stamp pinned Nitro commit timestamp; retained qualification preserved
+name: CurveYield bounded node handoff v22
 on:
   workflow_dispatch:
     inputs:
@@ -83,7 +83,7 @@ jobs:
           path: evidence/
           retention-days: 30
   mainnet-validator-build:
-    if: (github.event_name == 'workflow_dispatch' && inputs.profile == 'mainnet-validator-build') || (github.event_name == 'push' && github.event.head_commit.message == 'Qualify replacement validator credential and build genesis-fixed Nitro')
+    if: (github.event_name == 'workflow_dispatch' && inputs.profile == 'mainnet-validator-build') || (github.event_name == 'push' && github.event.head_commit.message == 'Qualify replacement validator credential and build genesis-fixed Nitro') || (github.event_name == 'push' && github.event.head_commit.message == 'Repair Nitro genesis build provenance timestamp')
     runs-on: ubuntu-latest
     timeout-minutes: 120
     permissions:
@@ -115,7 +115,8 @@ jobs:
           assert s.count(old)==1
           p.write_text(s.replace(old,"RUN NITRO_BUILD_IGNORE_TIMESTAMPS=1 make target/bin/nitro\n"))
           PY
-          docker build --target node-builder --build-arg commit="$NITRO_COMMIT" --build-arg tag=curveyield-genesis-v1 --build-arg modified=true -t curveyield-nitro-genesis-builder:v1 .
+          NITRO_DATETIME="$(git show -s --format=%cI "$NITRO_COMMIT")"
+          docker build --target node-builder --build-arg commit="$NITRO_COMMIT" --build-arg datetime="$NITRO_DATETIME" --build-arg tag=curveyield-genesis-v1 --build-arg modified=true -t curveyield-nitro-genesis-builder:v1 .
           cid="$(docker create curveyield-nitro-genesis-builder:v1)"
           trap 'docker rm -f "$cid" >/dev/null 2>&1 || true' EXIT
           docker cp "$cid:/workspace/target/bin/nitro" "$GITHUB_WORKSPACE/evidence/nitro-genesis-fixed"
