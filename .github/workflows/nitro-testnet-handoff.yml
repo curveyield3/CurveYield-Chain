@@ -1,5 +1,5 @@
-# v17 — retained artifact and factory verification; finite startup preserved
-name: CurveYield bounded node handoff v17
+# v18 — retained artifact and factory verification; finite startup preserved
+name: CurveYield bounded node handoff v18
 on:
   workflow_dispatch:
     inputs:
@@ -27,7 +27,7 @@ on:
       mainnet_config:
         description: Versioned mainnet configuration path
         type: string
-        default: bridge/config-v84.json
+        default: bridge/config-v85.json
       mainnet_deployment:
         description: Receipt-derived mainnet plan path (no credentials)
         type: string
@@ -108,12 +108,12 @@ jobs:
       - name: Verify real deployment and synchronize read-only observer
         env:
           BLOCKPI_ARBITRUM_ONE_RPC: ${{ secrets.BLOCKPI_ARBITRUM_ONE_RPC }}
-        run: python3 node/mainnet-handoff-v1.py init
+        run: python3 node/mainnet-handoff-v2.py init
       - name: Activate authorized node and perform finite handoff
         env:
           NODE_PRODUCTION_SIGNER: ${{ secrets.NODE_PRODUCTION_SIGNER }}
           MAINNET_VALIDATOR_KEY: ${{ secrets.VALIDATOR_SIGNER }}
-        run: python3 node/mainnet-handoff-v1.py activate
+        run: python3 node/mainnet-handoff-v2.py activate
       - name: Stop runtime and remove private configuration
         if: always()
         run: |
