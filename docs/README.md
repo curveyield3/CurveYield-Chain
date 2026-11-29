@@ -4,7 +4,7 @@ Consolidated project record, 2026-11-28. Mainnet permissionless sequencing remov
 
 | Document | Purpose |
 |---|---|
-| [Launch handoff v11](launch-handoff-v11.md) | **Current continuation point:** accepted artifacts, evidence, decisions and actual remaining launch work; read first |
+| [Launch handoff v12](launch-handoff-v12.md) | **Current continuation point:** accepted artifacts, evidence, decisions and actual remaining launch work; read first |
 | [Master plan and architecture](master-plan-v22.md) | Agreed direction, decisions, architecture and sequential milestone ledger |
 | [Phase 1 contract assembly v8](phase1-contract-assembly-v8.md) | Historical verified component evidence; election work no longer required |
 | [Mainnet deployment roadmap v56](mainnet-deployment-roadmap-v56.md) | Standard authorized-sequencer launch roadmap |
