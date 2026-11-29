@@ -1,12 +1,12 @@
-# v37 — Phase 0.0 bounded Nitro qualification
-name: Nitro resource qualification v37
+# v38 — integrated live fork parent and child rollout
+name: Nitro resource qualification v38
 on:
   workflow_dispatch:
     inputs:
       profile:
         description: Benchmark profile
         type: choice
-        options: [phase1-contracts, testnet-sequencer, testnet-rpc-paced, testnet-watchtower, testnet-observer, edge, public-rpc, rpc, handover, replay, isolated, constrained, baseline]
+        options: [deployment-live-fork, phase1-contracts, testnet-sequencer, testnet-rpc-paced, testnet-watchtower, testnet-observer, edge, public-rpc, rpc, handover, replay, isolated, constrained, baseline]
         default: testnet-rpc-paced
   push:
     paths:
@@ -1896,4 +1896,97 @@ jobs:
             contracts/out-legacy/
             contracts/nitro-contracts/out/
             bridge/upstream/build/contracts/
+          retention-days: 30
+
+  deployment-live-fork:
+    if: (github.event_name == 'push' && startsWith(github.event.head_commit.message, 'Run integrated live fork deployment')) || (github.event_name == 'workflow_dispatch' && inputs.profile == 'deployment-live-fork')
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: foundry-rs/foundry-toolchain@v1
+        with:
+          version: stable
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Recover exact accepted artifacts and runtime
+        run: |
+          set -euo pipefail
+          mkdir -p evidence "$RUNNER_TEMP/rollout"
+          export ROLLOUT_TMP="$RUNNER_TEMP/rollout"
+          echo "ROLLOUT_TMP=$ROLLOUT_TMP" >> "$GITHUB_ENV"
+          cd "$ROLLOUT_TMP"
+          for pair in tokens:15252893335 pricer:15269793275 bridge:15311755015 nitro:15323306831; do
+            name="$(echo "$pair" | cut -d: -f1)"
+            id="$(echo "$pair" | cut -d: -f2)"
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$name.zip"
+          done
+          sha256sum -c <<'EOF'
+          5b60b7a5b54d0ea6a9be4baf612e45beaaceada92b4fffc8a5e305e5f08e4ae8  tokens.zip
+          92cdee7257b88b856092c99d1f9f0da8474eebe3ca0c8c6ae767b9bf1ed39093  pricer.zip
+          90580070a843049fab89c82fba43f0f909d06088e960ca7ca8be53f29ffcf30b  bridge.zip
+          a526cfd2d758a89c7971684031a1bea5db77d86017f16f339fe2b83ce405e476  nitro.zip
+          EOF
+          unzip -q nitro.zip nitro-genesis-fixed
+          chmod 755 nitro-genesis-fixed
+          python3 -m pip install --quiet eth-account==0.13.7
+          npm install --prefix "$ROLLOUT_TMP" --no-audit --no-fund ethers@5.7.2
+          echo "NODE_PATH=$ROLLOUT_TMP/node_modules" >> "$GITHUB_ENV"
+          python3 - <<'PY'
+          import pathlib,json,zipfile
+          root=pathlib.Path('bridge-artifacts')
+          names=['L1OrbitGatewayRouter','L1OrbitYbbERC20Gateway','L1OrbitYbbCustomGateway','MasterVaultFactory','MasterVault','TransparentUpgradeableProxy','ProxyAdmin','L2GatewayRouter','L2ERC20Gateway','L2CustomGateway','StandardArbERC20','UpgradeableBeacon','BeaconProxyFactory','ClonableBeaconProxy','ArbMulticall2']
+          with zipfile.ZipFile('bridge.zip') as z:
+              prefix='bridge/upstream/build/contracts/'
+              for n in names:
+                  matches=[p for p in z.namelist() if p.startswith(prefix) and p.endswith('/'+n+'.json')]
+                  assert len(matches)==1,(n,matches)
+                  out=root/'build/contracts'/n/(n+'.json')
+                  out.parent.mkdir(parents=True,exist_ok=True)
+                  out.write_bytes(z.read(matches[0]))
+              ex=json.loads(z.read(prefix+'@offchainlabs/upgrade-executor/src/UpgradeExecutor.sol/UpgradeExecutor.json'))
+              example=json.loads(z.read('evidence/direct-ybb-unsigned-example.json'))
+              ex['bytecode']=next(t['data'] for t in example['child'] if t['id']=='executorLogic')
+              out=pathlib.Path('node_modules/@offchainlabs/upgrade-executor/build/contracts/src/UpgradeExecutor.sol/UpgradeExecutor.json')
+              out.parent.mkdir(parents=True,exist_ok=True)
+              out.write_text(json.dumps(ex))
+          PY
+      - name: Fork current Arbitrum One and run sequential parent and Nitro child deployment
+        run: |
+          set -euo pipefail
+          rpc=https://arb1.arbitrum.io/rpc
+          test "$(cast chain-id --rpc-url "$rpc")" = 42161
+          block="$(cast block-number --rpc-url "$rpc")"
+          cast block "$block" --rpc-url "$rpc" --json > evidence/parent-fork-block.json
+          anvil --host 127.0.0.1 --fork-url "$rpc" --fork-block-number "$block" --chain-id 42161 --port 18545 --block-time 1 > evidence/parent-anvil.log 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true' EXIT
+          for i in $(seq 1 60); do
+            if [ "$(cast chain-id --rpc-url http://127.0.0.1:18545 2>/dev/null || true)" = 42161 ]; then break; fi
+            test "$i" -lt 60
+            sleep 2
+          done
+          python3 bridge/live-fork-rollout-v1.py 2>&1 | tee evidence/rollout.log
+          jq -e '.complete == true' evidence/rollout-summary.json
+      - name: Collect runtime logs and remove disposable node
+        if: always()
+        run: |
+          mkdir -p evidence
+          docker logs --tail 2000 curveyield-live-fork-child > evidence/child-nitro.log 2>&1 || true
+          docker rm -f curveyield-live-fork-child >/dev/null 2>&1 || true
+          rm -f "$RUNNER_TEMP/rollout/node.private.json"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: live-fork-deployment-${{ github.run_id }}
+          path: evidence/
+          if-no-files-found: error
           retention-days: 30
