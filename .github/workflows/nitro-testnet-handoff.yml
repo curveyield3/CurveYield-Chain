@@ -1,5 +1,5 @@
-# v22 — stamp pinned Nitro commit timestamp; retained qualification preserved
-name: CurveYield bounded node handoff v22
+# v23 — observable bounded Nitro build stages; accepted binary retained
+name: CurveYield bounded node handoff v23
 on:
   workflow_dispatch:
     inputs:
@@ -27,7 +27,7 @@ on:
       mainnet_config:
         description: Versioned mainnet configuration path
         type: string
-        default: bridge/config-v88.json
+        default: bridge/config-v89.json
       mainnet_deployment:
         description: Receipt-derived mainnet plan path (no credentials)
         type: string
@@ -85,14 +85,15 @@ jobs:
   mainnet-validator-build:
     if: (github.event_name == 'workflow_dispatch' && inputs.profile == 'mainnet-validator-build') || (github.event_name == 'push' && github.event.head_commit.message == 'Qualify replacement validator credential and build genesis-fixed Nitro') || (github.event_name == 'push' && github.event.head_commit.message == 'Repair Nitro genesis build provenance timestamp')
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 75
+    env:
+      NITRO_COMMIT: 960ca0aa66b3c769a17f20e3bca6fab68f663f54
     permissions:
       contents: read
     steps:
       - uses: actions/checkout@v4
-      - name: Apply genesis lookup correction to pinned Nitro source and build only Nitro binary
-        env:
-          NITRO_COMMIT: 960ca0aa66b3c769a17f20e3bca6fab68f663f54
+      - name: Prepare pinned Nitro source and genesis patch
+        timeout-minutes: 15
         run: |
           set -euo pipefail
           patch="$GITHUB_WORKSPACE/sequencer/patches/nitro-genesis-lookup-v1.patch"
@@ -115,15 +116,30 @@ jobs:
           assert s.count(old)==1
           p.write_text(s.replace(old,"RUN NITRO_BUILD_IGNORE_TIMESTAMPS=1 make target/bin/nitro\n"))
           PY
-          NITRO_DATETIME="$(git show -s --format=%cI "$NITRO_COMMIT")"
-          docker build --target node-builder --build-arg commit="$NITRO_COMMIT" --build-arg datetime="$NITRO_DATETIME" --build-arg tag=curveyield-genesis-v1 --build-arg modified=true -t curveyield-nitro-genesis-builder:v1 .
+          echo "NITRO_DATETIME=$(git show -s --format=%cI "$NITRO_COMMIT")" >> "$GITHUB_ENV"
+      - name: Compile patched Nitro and export builder image
+        timeout-minutes: 45
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/nitro"
+          docker build --progress=plain --target node-builder --build-arg commit="$NITRO_COMMIT" --build-arg datetime="$NITRO_DATETIME" --build-arg tag=curveyield-genesis-v1 --build-arg modified=true -t curveyield-nitro-genesis-builder:v1 .
+      - name: Extract patched Nitro binary
+        timeout-minutes: 5
+        run: |
+          set -euo pipefail
           cid="$(docker create curveyield-nitro-genesis-builder:v1)"
           trap 'docker rm -f "$cid" >/dev/null 2>&1 || true' EXIT
           docker cp "$cid:/workspace/target/bin/nitro" "$GITHUB_WORKSPACE/evidence/nitro-genesis-fixed"
           cd "$GITHUB_WORKSPACE/evidence"
           chmod 755 nitro-genesis-fixed
+      - name: Verify runtime provenance and record binary checksums
+        timeout-minutes: 5
+        run: |
+          set -euo pipefail
+          patch="$GITHUB_WORKSPACE/sequencer/patches/nitro-genesis-lookup-v1.patch"
+          cd "$GITHUB_WORKSPACE/evidence"
           docker run --rm --mount "type=bind,source=$PWD/nitro-genesis-fixed,target=/usr/local/bin/nitro,readonly" offchainlabs/nitro-node:v3.12.4-960ca0a@sha256:bb490fc886460c57f8d10f0cd8df9fc2180ba790583f0c35d89302d954218017 --version
-          sha256sum nitro-genesis-fixed > SHA256SUMS
+          sha256sum nitro-genesis-fixed | tee SHA256SUMS
           python3 - "$patch" <<'PY'
           import hashlib,json,os,sys
           from pathlib import Path
