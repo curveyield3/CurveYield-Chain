@@ -1,5 +1,5 @@
-# v23 — observable bounded Nitro build stages; accepted binary retained
-name: CurveYield bounded node handoff v23
+# v24 — current fixed-cap deployment configuration
+name: CurveYield bounded node handoff v24
 on:
   workflow_dispatch:
     inputs:
@@ -27,7 +27,7 @@ on:
       mainnet_config:
         description: Versioned mainnet configuration path
         type: string
-        default: bridge/config-v89.json
+        default: bridge/config-v90.json
       mainnet_deployment:
         description: Receipt-derived mainnet plan path (no credentials)
         type: string
