@@ -1,5 +1,5 @@
-# v38 — integrated live fork parent and child rollout
-name: Nitro resource qualification v38
+# v39 — recognize current cast output and isolate rehearsal trigger
+name: Nitro resource qualification v39
 on:
   workflow_dispatch:
     inputs:
@@ -747,7 +747,7 @@ jobs:
           path: evidence/
           retention-days: 14
   testnet-observer:
-    if: (github.event_name == 'push' && !startsWith(github.event.head_commit.message, 'Phase 1 contract build') && !startsWith(github.event.head_commit.message, 'Live testnet handoff')) || inputs.profile == 'testnet-rpc-paced' || inputs.profile == 'testnet-observer' || inputs.profile == 'testnet-watchtower' || inputs.profile == 'testnet-sequencer'
+    if: (github.event_name == 'push' && !startsWith(github.event.head_commit.message, 'Phase 1 contract build') && !startsWith(github.event.head_commit.message, 'Live testnet handoff') && !startsWith(github.event.head_commit.message, 'Run integrated live fork deployment')) || inputs.profile == 'testnet-rpc-paced' || inputs.profile == 'testnet-observer' || inputs.profile == 'testnet-watchtower' || inputs.profile == 'testnet-sequencer'
     concurrency:
       group: curveyield-7733-public-qualification
       cancel-in-progress: false
@@ -1974,7 +1974,7 @@ jobs:
             test "$i" -lt 60
             sleep 2
           done
-          python3 bridge/live-fork-rollout-v1.py 2>&1 | tee evidence/rollout.log
+          python3 bridge/live-fork-rollout-v2.py 2>&1 | tee evidence/rollout.log
           jq -e '.complete == true' evidence/rollout-summary.json
       - name: Collect runtime logs and remove disposable node
         if: always()
