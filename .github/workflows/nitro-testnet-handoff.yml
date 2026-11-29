@@ -1,5 +1,5 @@
-# v24 — current fixed-cap deployment configuration
-name: CurveYield bounded node handoff v24
+# v25 — native fee cap configuration pointer
+name: CurveYield bounded node handoff v25
 on:
   workflow_dispatch:
     inputs:
@@ -27,7 +27,7 @@ on:
       mainnet_config:
         description: Versioned mainnet configuration path
         type: string
-        default: bridge/config-v90.json
+        default: bridge/config-v91.json
       mainnet_deployment:
         description: Receipt-derived mainnet plan path (no credentials)
         type: string
