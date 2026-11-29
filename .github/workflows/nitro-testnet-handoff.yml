@@ -1,5 +1,5 @@
-# v13 — retained artifact and factory verification; finite startup preserved
-name: CurveYield bounded node handoff v13
+# v14 — retained artifact and factory verification; finite startup preserved
+name: CurveYield bounded node handoff v14
 on:
   workflow_dispatch:
     inputs:
@@ -27,7 +27,7 @@ on:
       mainnet_config:
         description: Versioned mainnet configuration path
         type: string
-        default: bridge/config-v74.json
+        default: bridge/config-v81.json
       mainnet_deployment:
         description: Receipt-derived mainnet plan path (no credentials)
         type: string
@@ -112,7 +112,7 @@ jobs:
       - name: Activate authorized node and perform finite handoff
         env:
           NODE_PRODUCTION_SIGNER: ${{ secrets.NODE_PRODUCTION_SIGNER }}
-          MAINNET_VALIDATOR_KEY: ${{ secrets.NODE_VALIDATOR_SIGNER }}
+          MAINNET_VALIDATOR_KEY: ${{ secrets.VALIDATOR_SIGNER }}
         run: python3 node/mainnet-handoff-v1.py activate
       - name: Stop runtime and remove private configuration
         if: always()
@@ -127,16 +127,17 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
   mainnet-signer-preflight:
-    if: (github.event_name == 'workflow_dispatch' && inputs.profile == 'mainnet-signer-preflight') || (github.event_name == 'push' && github.event.head_commit.message == 'Verify designated production node signer for mainnet launch preparation')
+    if: (github.event_name == 'workflow_dispatch' && inputs.profile == 'mainnet-signer-preflight') || (github.event_name == 'push' && github.event.head_commit.message == 'Verify designated production node signer for mainnet launch preparation' || github.event_name == 'push' && github.event.head_commit.message == 'Verify existing production and validator credentials')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
       contents: read
     steps:
       - uses: actions/checkout@v4
-      - name: Verify designated production signer public address without signing or broadcasting
+      - name: Verify production and validator public addresses without signing or broadcasting
         env:
           NODE_PRODUCTION_SIGNER: ${{ secrets.NODE_PRODUCTION_SIGNER }}
+          VALIDATOR_SIGNER: ${{ secrets.VALIDATOR_SIGNER }}
         run: |
           set -euo pipefail
           python3 -m pip install --quiet eth-account==0.13.7
@@ -144,7 +145,7 @@ jobs:
           import json, os
           from pathlib import Path
           from eth_account import Account
-          config = json.loads(Path('bridge/config-v74.json').read_text())
+          config = json.loads(Path('bridge/config-v80.json').read_text())
           roles = config['mainnet']['deploymentPreparation']['roles']
           assert config['mainnet']['parentChainId'] == 42161 and config['mainnet']['childChainId'] == 7333
           assert roles['nodeSignerSecret'] == 'NODE_PRODUCTION_SIGNER'
@@ -159,7 +160,17 @@ jobs:
           expected = roles['batchPoster']
           if address.lower() != expected.lower() or address.lower() != roles['sequencerOperator'].lower():
               raise SystemExit('Production signer address does not match designated roles')
-          print(json.dumps({'chainId':7333,'parentChainId':42161,'signer':address,'matchesBatchPosterAndSequencer':True,'signed':False,'broadcast':False}))
+          raw = os.environ.pop('VALIDATOR_SIGNER', '').strip()
+          if not raw:
+              raise SystemExit('Missing VALIDATOR_SIGNER')
+          try:
+              validator = Account.from_key(raw).address
+          except (ValueError, TypeError):
+              raise SystemExit('Invalid VALIDATOR_SIGNER format') from None
+          del raw
+          if validator.lower() == address.lower():
+              raise SystemExit('Active validator must differ from batch poster')
+          print(json.dumps({'chainId':7333,'parentChainId':42161,'signer':address,'validator':validator,'matchesBatchPosterAndSequencer':True,'distinctValidator':True,'signed':False,'broadcast':False}))
           PY
   testnet-handoff-node:
     if: (github.event_name == 'workflow_dispatch' && inputs.profile == 'testnet-handoff-node') || (github.event_name == 'push' && github.event.head_commit.message == 'Live testnet handoff discover persistent database layout campaign 4618771003207')
