@@ -1,5 +1,5 @@
-# v36 — Phase 0.0 bounded Nitro qualification
-name: Nitro resource qualification v36
+# v37 — Phase 0.0 bounded Nitro qualification
+name: Nitro resource qualification v37
 on:
   workflow_dispatch:
     inputs:
@@ -1446,7 +1446,10 @@ jobs:
             // Set the approved initial child gas-price floor before bridge retryable estimates.
             const floor=ethers.BigNumber.from('3000000000000');
             const arbOwner=new ethers.Contract('0x0000000000000000000000000000000000000070',['function setMinimumL2BaseFee(uint256)','function setL2BaseFee(uint256)'],childWallet);
-            const ready={requestedFloor:floor.toString(),stages:[]};
+            // Explicit EIP-1559 fee cap for the fee-transition transactions only.
+            // A stale RPC quote can be below the next block's base fee even after the receipt arrives.
+            const initFees={maxFeePerGas:floor.mul(2),maxPriorityFeePerGas:ethers.constants.Zero};
+            const ready={requestedFloor:floor.toString(),initFeeCap:initFees.maxFeePerGas.toString(),stages:[]};
             const saveReady=()=>fs.writeFileSync(path.join(ev,'deployment-fee-readiness.json'),JSON.stringify(ready,null,2));
             const record=async(stage,receipt)=>{
               const block=await child.getBlock('latest');
@@ -1461,15 +1464,23 @@ jobs:
               const currentFirst=await (await arbOwner.setL2BaseFee(floor)).wait();
               if(currentFirst.status!==1)throw Error('Child current fee initialization failed');
               await record('current-initialized',currentFirst);
-              const feeReceipt=await (await arbOwner.setMinimumL2BaseFee(floor)).wait();
+              const feeReceipt=await (await arbOwner.setMinimumL2BaseFee(floor,initFees)).wait();
               if(feeReceipt.status!==1)throw Error('Child minimum fee configuration failed');
               await record('minimum-initialized',feeReceipt);
               // The pricing model may recalculate the current base fee at a block boundary.
               // Reassert the current value after the floor, before making any precompile read.
               if((await child.getGasPrice()).lt(floor)){
-                const currentAgain=await (await arbOwner.setL2BaseFee(floor)).wait();
+                const currentAgain=await (await arbOwner.setL2BaseFee(floor,initFees)).wait();
                 if(currentAgain.status!==1)throw Error('Child current fee reconciliation failed');
                 await record('current-reconciled',currentAgain);
+              }
+              // Poll the actual block price before calling a precompile or estimating a retryable.
+              for(let n=0;n<60;n++){
+                const block=await child.getBlock('latest');
+                const price=await child.getGasPrice();
+                if(block.baseFeePerGas?.gte(floor)&&price.gte(floor))break;
+                if(n===59)throw Error('Fee convergence timed out: block='+block.number+' baseFee='+block.baseFeePerGas+' quote='+price);
+                await new Promise(resolve=>setTimeout(resolve,1000));
               }
               const gasInfo=new ethers.Contract('0x000000000000000000000000000000000000006c',['function getMinimumGasPrice() view returns(uint256)'],child);
               ready.minimum=(await gasInfo.getMinimumGasPrice()).toString();
