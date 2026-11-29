@@ -1,12 +1,12 @@
-# v11 — finite live testnet node and read-only production signer verification
-name: CurveYield live testnet node v11
+# v12 — finite testnet and mainnet startup; existing testnet driver preserved
+name: CurveYield bounded node handoff v12
 on:
   workflow_dispatch:
     inputs:
       profile:
         description: Benchmark profile
         type: choice
-        options: [testnet-handoff-node, mainnet-signer-preflight]
+        options: [testnet-handoff-node, mainnet-signer-preflight, mainnet-startup]
         default: testnet-handoff-node
       campaign:
         description: Shared campaign ID
@@ -24,6 +24,14 @@ on:
         description: Configured testnet sender address
         type: string
         default: ''
+      mainnet_config:
+        description: Versioned mainnet configuration path
+        type: string
+        default: bridge/config-v73.json
+      mainnet_deployment:
+        description: Receipt-derived mainnet plan path (no credentials)
+        type: string
+        default: node/mainnet-launch-v1.json
   push:
     paths:
       - '.github/workflows/nitro-testnet-handoff.yml'
@@ -31,6 +39,50 @@ on:
 permissions:
   contents: read
 jobs:
+  mainnet-startup:
+    if: github.event_name == 'workflow_dispatch' && inputs.profile == 'mainnet-startup'
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    concurrency:
+      group: curveyield-7333-startup-${{ inputs.stage }}
+      cancel-in-progress: false
+    permissions:
+      contents: write
+      actions: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      CAMPAIGN: ${{ inputs.campaign || github.run_id }}
+      STAGE: ${{ inputs.stage }}
+      PREDECESSOR: ${{ inputs.predecessor }}
+      MAINNET_CONFIG: ${{ inputs.mainnet_config }}
+      MAINNET_DEPLOYMENT: ${{ inputs.mainnet_deployment }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install existing handoff dependencies and initialize evidence
+        run: |
+          python3 -m pip install --quiet eth-account==0.13.7 PyYAML==6.0.2
+          mkdir -p evidence
+      - name: Verify real deployment and synchronize read-only observer
+        env:
+          BLOCKPI_ARBITRUM_ONE_RPC: ${{ secrets.BLOCKPI_ARBITRUM_ONE_RPC }}
+        run: python3 node/mainnet-handoff-v1.py init
+      - name: Activate authorized node and perform finite handoff
+        env:
+          NODE_PRODUCTION_SIGNER: ${{ secrets.NODE_PRODUCTION_SIGNER }}
+          MAINNET_VALIDATOR_KEY: ${{ secrets.NODE_VALIDATOR_SIGNER }}
+        run: python3 node/mainnet-handoff-v1.py activate
+      - name: Stop runtime and remove private configuration
+        if: always()
+        run: |
+          docker rm -f cy-mainnet-handoff cy-mainnet-parent >/dev/null 2>&1 || true
+          rm -f "$RUNNER_TEMP/mainnet-runtime/active.json" "$RUNNER_TEMP/mainnet-runtime/erpc.yaml"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mainnet-startup-${{ env.CAMPAIGN }}-${{ env.STAGE }}
+          path: evidence/
+          if-no-files-found: warn
+          retention-days: 14
   mainnet-signer-preflight:
     if: (github.event_name == 'workflow_dispatch' && inputs.profile == 'mainnet-signer-preflight') || (github.event_name == 'push' && github.event.head_commit.message == 'Verify designated production node signer for mainnet launch preparation')
     runs-on: ubuntu-latest
@@ -49,7 +101,7 @@ jobs:
           import json, os
           from pathlib import Path
           from eth_account import Account
-          config = json.loads(Path('bridge/config-v70.json').read_text())
+          config = json.loads(Path('bridge/config-v73.json').read_text())
           roles = config['mainnet']['deploymentPreparation']['roles']
           assert config['mainnet']['parentChainId'] == 42161 and config['mainnet']['childChainId'] == 7333
           assert roles['nodeSignerSecret'] == 'NODE_PRODUCTION_SIGNER'
@@ -62,9 +114,9 @@ jobs:
               raise SystemExit('Invalid NODE_PRODUCTION_SIGNER format') from None
           del raw
           expected = roles['batchPoster']
-          if address.lower() != expected.lower() or address.lower() != roles['privateValidator'].lower() or address.lower() != roles['sequencerOperator'].lower():
+          if address.lower() != expected.lower() or address.lower() != roles['sequencerOperator'].lower():
               raise SystemExit('Production signer address does not match designated roles')
-          print(json.dumps({'chainId':7333,'parentChainId':42161,'signer':address,'matchesAllDesignatedRoles':True,'signed':False,'broadcast':False}))
+          print(json.dumps({'chainId':7333,'parentChainId':42161,'signer':address,'matchesBatchPosterAndSequencer':True,'signed':False,'broadcast':False}))
           PY
   testnet-handoff-node:
     if: (github.event_name == 'workflow_dispatch' && inputs.profile == 'testnet-handoff-node') || (github.event_name == 'push' && github.event.head_commit.message == 'Live testnet handoff discover persistent database layout campaign 4618771003207')
