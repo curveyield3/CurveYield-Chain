@@ -277,7 +277,7 @@ def snapshot_head():
     if rpc(CHILD,"eth_syncing") is not False: return None
     return published_head()
 def clean_stop():
-    shell("docker","stop","--time","-1",NODE)
+    shell("docker","stop","--signal","SIGINT","--time","-1",NODE)
     status=json.loads(subprocess.check_output(["docker","inspect","--format","{{json .State}}",NODE],text=True))
     if status["Running"] or status["OOMKilled"] or status["ExitCode"]!=0:
         raise SystemExit("Nitro did not shut down cleanly; refusing to snapshot")
@@ -298,7 +298,7 @@ def create_snapshot():
     check=wait("Read-only node at published head",snapshot_head)
     clean_stop()
     SNAP.mkdir(exist_ok=False)
-    chain_dir=DB/"chain"
+    chain_dir=DB/"chain"/"nitro"
     dirs=[x for x in DB_DIRS if (chain_dir/x).is_dir()]
     if not {"arbitrumdata","l2chaindata"}.issubset(dirs):
         raise SystemExit("Nitro database directories not found")
@@ -334,8 +334,8 @@ def restore_snapshot():
     assert archive.stat().st_size==manifest["bytes"] and file_digest(archive)==manifest["sha256"]
     inspect_archive(archive)
     DB.mkdir(exist_ok=True); DB.chmod(0o777)
-    dest=DB/"chain"
-    dest.mkdir(exist_ok=False); dest.chmod(0o777)
+    dest=DB/"chain"/"nitro"
+    dest.mkdir(parents=True,exist_ok=False); dest.parent.chmod(0o777); dest.chmod(0o777)
     shell("sudo","tar","--numeric-owner","--same-owner","-xzf",str(archive),"-C",str(dest))
     put("snapshot-restored",{"source":manifest,"restoreSeconds":time.monotonic()-started,"restoredEpoch":time.time()})
 def verify_restored_snapshot():
