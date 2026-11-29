@@ -1,5 +1,5 @@
-# v35 — Phase 0.0 bounded Nitro qualification
-name: Nitro resource qualification v35
+# v36 — Phase 0.0 bounded Nitro qualification
+name: Nitro resource qualification v36
 on:
   workflow_dispatch:
     inputs:
@@ -1446,17 +1446,44 @@ jobs:
             // Set the approved initial child gas-price floor before bridge retryable estimates.
             const floor=ethers.BigNumber.from('3000000000000');
             const arbOwner=new ethers.Contract('0x0000000000000000000000000000000000000070',['function setMinimumL2BaseFee(uint256)','function setL2BaseFee(uint256)'],childWallet);
-            const feeReceipt=await (await arbOwner.setMinimumL2BaseFee(floor)).wait();
-            if(feeReceipt.status!==1)throw Error('Child fee configuration failed');
-            const gasInfo=new ethers.Contract('0x000000000000000000000000000000000000006c',['function getMinimumGasPrice() view returns(uint256)'],child);
-            if(!(await gasInfo.getMinimumGasPrice()).eq(floor))throw Error('Configured child fee floor differs from requested amount');
-            // ArbOS explicitly separates the current base fee from its configured floor.
-            // Set the current value as well; do not submit retryables against a pre-update quote.
-            const baseFeeReceipt=await (await arbOwner.setL2BaseFee(floor)).wait();
-            if(baseFeeReceipt.status!==1)throw Error('Child current fee initialization failed');
-            const ready={minimum:(await gasInfo.getMinimumGasPrice()).toString(),gasPrice:(await child.getGasPrice()).toString(),latestBaseFee:(await child.getBlock('latest')).baseFeePerGas?.toString(),minimumFeeTx:feeReceipt.transactionHash,currentFeeTx:baseFeeReceipt.transactionHash};
-            fs.writeFileSync(path.join(ev,'deployment-fee-readiness.json'),JSON.stringify(ready,null,2));
-            console.log('Child fee readiness',JSON.stringify(ready));
+            const ready={requestedFloor:floor.toString(),stages:[]};
+            const saveReady=()=>fs.writeFileSync(path.join(ev,'deployment-fee-readiness.json'),JSON.stringify(ready,null,2));
+            const record=async(stage,receipt)=>{
+              const block=await child.getBlock('latest');
+              ready.stages.push({stage,receipt,gasPrice:(await child.getGasPrice()).toString(),block:block.number,baseFee:block.baseFeePerGas?.toString()});
+              saveReady();
+              console.log('Child fee stage',JSON.stringify({stage,hash:receipt?.transactionHash,gasPrice:ready.stages[ready.stages.length-1].gasPrice,baseFee:block.baseFeePerGas?.toString()}));
+            };
+            try {
+              await record('initial');
+              // Set the current base fee first to avoid expensive data-gas conversion
+              // during a read-only call in the intermediate pricing state.
+              const currentFirst=await (await arbOwner.setL2BaseFee(floor)).wait();
+              if(currentFirst.status!==1)throw Error('Child current fee initialization failed');
+              await record('current-initialized',currentFirst);
+              const feeReceipt=await (await arbOwner.setMinimumL2BaseFee(floor)).wait();
+              if(feeReceipt.status!==1)throw Error('Child minimum fee configuration failed');
+              await record('minimum-initialized',feeReceipt);
+              // The pricing model may recalculate the current base fee at a block boundary.
+              // Reassert the current value after the floor, before making any precompile read.
+              if((await child.getGasPrice()).lt(floor)){
+                const currentAgain=await (await arbOwner.setL2BaseFee(floor)).wait();
+                if(currentAgain.status!==1)throw Error('Child current fee reconciliation failed');
+                await record('current-reconciled',currentAgain);
+              }
+              const gasInfo=new ethers.Contract('0x000000000000000000000000000000000000006c',['function getMinimumGasPrice() view returns(uint256)'],child);
+              ready.minimum=(await gasInfo.getMinimumGasPrice()).toString();
+              ready.gasPrice=(await child.getGasPrice()).toString();
+              ready.latestBaseFee=(await child.getBlock('latest')).baseFeePerGas?.toString();
+              ready.minimumFeeTx=feeReceipt.transactionHash;
+              saveReady();
+              if(!ethers.BigNumber.from(ready.minimum).eq(floor)||ethers.BigNumber.from(ready.gasPrice).lt(floor))throw Error('Child fee configuration has not converged');
+              console.log('Child fee readiness',JSON.stringify({minimum:ready.minimum,gasPrice:ready.gasPrice,latestBaseFee:ready.latestBaseFee}));
+            } catch(e) {
+              ready.error=String(e.message||e);
+              saveReady();
+              throw e;
+            }
             Object.assign(process.env,{BASECHAIN_RPC:'http://127.0.0.1:8547',ORBIT_RPC:'http://127.0.0.1:8649',BASECHAIN_DEPLOYER_KEY:a.key,BASECHAIN_WETH:process.env.PARENT_WETH_OVERRIDE,ROLLUP_ADDRESS:g.rollup,ROLLUP_OWNER:a.address});
             const {deployTokenBridgeCreator}=require('./scripts/deployment/deployTokenBridgeCreator');
             const {l1TokenBridgeCreator}=await deployTokenBridgeCreator(false);
@@ -1475,7 +1502,7 @@ jobs:
             const w=await wrapped(process.env.WCYD_ARTIFACT,[]);
             // Qualification-only terms reused from prior wrapped-native fixture. Production fee recipient/terms are not selected.
             const x=await wrapped(process.env.WCYDX_ARTIFACT,[w.address,'CurveYield Vault','wCYDx',a.address,a.address,ethers.utils.parseEther('0.01'),2,4]);
-            const info={bridgeCreator:l1TokenBridgeCreator.address,network:l2Network,w,x,childStart,parentCydRetryableDebit:before.sub(after).toString(),feeConfigHash:feeReceipt.transactionHash};
+            const info={bridgeCreator:l1TokenBridgeCreator.address,network:l2Network,w,x,childStart,parentCydRetryableDebit:before.sub(after).toString(),feeConfigHash:ready.minimumFeeTx};
             fs.writeFileSync(path.join(ev,'deployment-bridge.json'),JSON.stringify(info,null,2));
             console.log('Deployment bridge and wrappers verified',JSON.stringify(info));
           };
