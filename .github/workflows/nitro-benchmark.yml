@@ -1,5 +1,5 @@
-# v31 — Phase 0.0 bounded Nitro qualification
-name: Nitro resource qualification v31
+# v32 — Phase 0.0 bounded Nitro qualification
+name: Nitro resource qualification v32
 on:
   workflow_dispatch:
     inputs:
@@ -1076,7 +1076,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        component: ${{ startsWith(github.event.head_commit.message, 'Phase 1 contract build cyd-pricing') && fromJSON('["cyd-pricing"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build cyd-replay') && fromJSON('["cyd-replay"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build cyd-runtime') && fromJSON('["cyd-runtime"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build cyd-genesis') && fromJSON('["cyd-genesis"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build custom-gas-resources') && fromJSON('["custom-gas-resources"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build wrapped-runtime') && fromJSON('["wrapped-runtime"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build fee-payout') && fromJSON('["fee-payout"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build fees') && fromJSON('["fee-runtime"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build yield-precision') && fromJSON('["yield-precision"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build yield-bridge-runtime') && fromJSON('["yield-bridge-runtime"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build yield-surplus') && fromJSON('["yield-surplus"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build yield-bridge') && fromJSON('["yield-bridge"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build pricer') && fromJSON('["pricer"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build bold') && fromJSON('["bold"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build freezer') && fromJSON('["freezer"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build wCYDx') && fromJSON('["tokens"]') || fromJSON('["tokens","freezer","pricer","bold","yield-bridge"]') }}
+        component: ${{ startsWith(github.event.head_commit.message, 'Phase 1 contract build direct-ybb') && fromJSON('["direct-ybb"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build cyd-pricing') && fromJSON('["cyd-pricing"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build cyd-replay') && fromJSON('["cyd-replay"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build cyd-runtime') && fromJSON('["cyd-runtime"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build cyd-genesis') && fromJSON('["cyd-genesis"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build custom-gas-resources') && fromJSON('["custom-gas-resources"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build wrapped-runtime') && fromJSON('["wrapped-runtime"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build fee-payout') && fromJSON('["fee-payout"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build fees') && fromJSON('["fee-runtime"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build yield-precision') && fromJSON('["yield-precision"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build yield-bridge-runtime') && fromJSON('["yield-bridge-runtime"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build yield-surplus') && fromJSON('["yield-surplus"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build yield-bridge') && fromJSON('["yield-bridge"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build pricer') && fromJSON('["pricer"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build bold') && fromJSON('["bold"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build freezer') && fromJSON('["freezer"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build wCYDx') && fromJSON('["tokens"]') || fromJSON('["tokens","freezer","pricer","bold","yield-bridge"]') }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -1721,6 +1721,32 @@ jobs:
                   yarn hardhat test --no-compile test-e2e/ybbBridge.ts
                 fi
               ) 2>&1 | tee evidence/compile.log
+              ;;
+            direct-ybb)
+              git submodule update --init bridge/upstream
+              git submodule status bridge/upstream >> evidence/toolchain.txt
+              export YBB_EVIDENCE="$PWD/evidence"
+              (
+                cd bridge/upstream
+                yarn install --frozen-lockfile
+                yarn build
+                cp ../deploy-direct-ybb-v1.js scripts/deploy-direct-ybb-v1.js
+                rpc=https://arb1.arbitrum.io/rpc
+                export YBB_FORK_BLOCK=$(cast block-number --rpc-url "$rpc")
+                export YBB_GAS_PRICE=$(cast gas-price --rpc-url "$rpc")
+                cast block "$YBB_FORK_BLOCK" --rpc-url "$rpc" --json > "$YBB_EVIDENCE/direct-ybb-fork-block.json"
+                anvil --fork-url "$rpc" --fork-block-number "$YBB_FORK_BLOCK" --chain-id 42161 --port 18545 --silent > "$YBB_EVIDENCE/direct-ybb-parent-anvil.log" 2>&1 &
+                parent_pid=$!
+                anvil --chain-id 7333 --port 18546 --silent > "$YBB_EVIDENCE/direct-ybb-child-anvil.log" 2>&1 &
+                child_pid=$!
+                trap 'kill "$parent_pid" "$child_pid" 2>/dev/null || true' EXIT
+                for i in $(seq 1 30); do
+                  if cast chain-id --rpc-url http://127.0.0.1:18545 >/dev/null 2>&1 && cast chain-id --rpc-url http://127.0.0.1:18546 >/dev/null 2>&1; then break; fi
+                  sleep 2
+                done
+                node -r ts-node/register scripts/deploy-direct-ybb-v1.js
+                test -s "$YBB_EVIDENCE/direct-ybb-gas.json"
+              ) 2>&1 | tee evidence/direct-ybb.log
               ;;
             yield-bridge|yield-surplus)
               git submodule update --init bridge/upstream
