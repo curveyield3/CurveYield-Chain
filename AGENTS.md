@@ -1,6 +1,6 @@
 # CurveYield-Chain agent continuation instructions
 
-Start with [launch handoff v3](docs/launch-handoff-v3.md) and [current configuration v77](bridge/config-v77.json). The owner explicitly requested preservation of accepted work and continuation from the first unfinished step rather than repeated qualification.
+Start with [launch handoff v4](docs/launch-handoff-v4.md) and [current configuration v78](bridge/config-v78.json). The owner explicitly requested preservation of accepted work and continuation from the first unfinished step rather than repeated qualification.
 
 - Treat the handoff's accepted-scope ledger, source pins, artifact hashes, successful run IDs and actual receipts as durable project state. Historical documents and old pending labels are evidence, not fresh tasks. Newer explicit owner instructions supersede older decisions.
 - Reuse the accepted contract package or exact retained source archives from the permanent private Library archive CurveYield_Chain_Accepted_Artifact_Archive_v1.zip, documented in current config. Do not reopen compilation because GitHub temporary archives expire. No recompilation, extra simulations, tests, new qualification gates, or wholesale redesign merely because a new agent/session begins. Tests require explicit permission or an existing campaign requirement. An observed incompatibility calls for a scoped repair, not reopening all accepted work.
