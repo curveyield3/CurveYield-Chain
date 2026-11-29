@@ -1,0 +1,156 @@
+#!/usr/bin/env python3
+"""Prepare unsigned CurveYield mainnet transactions; never signs or broadcasts.
+
+Requires eth-abi and eth-utils (already dependencies of eth-account used by
+the existing node workflow). Uses the immutable accepted package ZIP.
+Run from repository root. Outputs a dependency-aware JSON plan, not a batch
+to submit blindly. Supply only addresses obtained from actual receipts.
+"""
+import argparse, hashlib, json, re, zipfile
+from pathlib import Path
+from eth_abi import encode, decode
+from eth_utils import keccak, to_checksum_address
+
+ZERO = "0x" + "00"*20
+FACTORY_CONFIG_TYPE = "(uint64,address,uint256,bytes32,address,address,uint256,string,uint256,uint64,uint256[],(uint256,uint256,uint256,uint256),uint256,uint256,uint256,((bytes32[2],uint64[2]),uint8,bytes32),uint256,address,uint8,uint64,(uint64,uint64,uint64),uint256)"
+FACTORY_TYPE = "(" + FACTORY_CONFIG_TYPE + ",address[],uint256,address,bool,uint256,address[],address,address,address)"
+FACTORY_EVENT = "RollupCreated(address,address,address,address,address,address,address,address,address,address,address)"
+ARBO = "0x0000000000000000000000000000000000000070"
+
+def address(s):
+    if not isinstance(s,str) or not re.fullmatch(r"0x[0-9a-fA-F]{40}",s) or int(s,16)==0:
+        raise ValueError("Expected nonzero EVM address")
+    return to_checksum_address(s)
+
+def data(signature, types, args):
+    return "0x"+(keccak(text=signature)[:4]+encode(types,args)).hex()
+
+def artifact(z, contract, expected_source):
+    hits=[]
+    for n in z.namelist():
+        if n.split("/")[-1] != contract+".json": continue
+        a=json.loads(z.read(n))
+        b=a.get("bytecode")
+        if isinstance(b,dict): b=b.get("object")
+        if not isinstance(b,str): continue
+        if not b.startswith("0x"): b="0x"+b
+        if not re.fullmatch(r"0x[0-9a-fA-F]+",b): continue
+        if expected_source not in n and not str(a.get("sourceName","")).endswith(expected_source): continue
+        hits.append((n,a,b))
+    if not hits: raise ValueError("Missing deployable artifact: "+contract)
+    # Identical copies are harmless; conflicting builds must be explicitly resolved.
+    if len({h[2].lower() for h in hits})!=1:
+        raise ValueError("Conflicting creation bytecode for "+contract)
+    return hits[0]
+
+def creation(z, name, source, args, expected_types):
+    n,a,b=artifact(z,name,source)
+    constructors=[i for i in a.get("abi",[]) if i.get("type")=="constructor"]
+    types=[i["type"] for i in constructors[0]["inputs"]] if constructors else []
+    if types!=expected_types: raise ValueError("Constructor ABI mismatch: "+name)
+    return b+encode(types,args).hex(), n
+
+def tx(id, chain, sender, calldata, to=None, **extra):
+    return {"id":id,"chainId":chain,"from":sender,"to":to,"value":"0",
+            "data":calldata,**extra}
+
+def read_receipt(path, factory, token, owner):
+    r=json.loads(Path(path).read_text())
+    n=lambda x:int(x,16) if isinstance(x,str) and x.startswith("0x") else int(x)
+    if n(r["status"])!=1 or address(r["to"])!=factory or address(r["from"])!=owner:
+        raise ValueError("Not a successful receipt from the configured deployer to factory")
+    event="0x"+keccak(text=FACTORY_EVENT).hex()
+    logs=[l for l in r["logs"] if address(l["address"])==factory and l["topics"][0].lower()==event]
+    if len(logs)!=1: raise ValueError("Expected one factory RollupCreated event")
+    l=logs[0]
+    if len(l["topics"])!=3: raise ValueError("Unexpected event topic count")
+    rollup=address("0x"+l["topics"][1][-40:])
+    native=address("0x"+l["topics"][2][-40:])
+    if native!=token: raise ValueError("Native token mismatch")
+    names=["inbox","outbox","rollupEventInbox","challengeManager","adminProxy","sequencerInbox","bridge","upgradeExecutor","validatorWalletCreator"]
+    vals=decode(["address"]*len(names),bytes.fromhex(l["data"][2:]))
+    return {"rollup":rollup,"nativeToken":native,"deployedAt":n(r["blockNumber"]),
+            "transactionHash":r["transactionHash"],**dict(zip(names,map(address,vals)))}
+
+def main():
+    ap=argparse.ArgumentParser()
+    ap.add_argument("--config",default="bridge/config-v72.json")
+    ap.add_argument("--package",required=True,type=Path)
+    ap.add_argument("--activation-rate-wei",type=int)
+    ap.add_argument("--cyd")
+    ap.add_argument("--pricer")
+    ap.add_argument("--validator")
+    ap.add_argument("--rollup-receipt",help="Actual Arbitrum One JSON-RPC receipt; independently verify against live parent before startup")
+    ap.add_argument("--child-deposit-cyd-wei",type=int)
+    ap.add_argument("--output",required=True,type=Path)
+    a=ap.parse_args()
+    c=json.loads(Path(a.config).read_text())
+    m=c["mainnet"]; d=m["deploymentPreparation"]; p=d["rollupParameters"]; roles=d["roles"]
+    if (m["parentChainId"],m["childChainId"])!=(42161,7333): raise ValueError("Wrong chain configuration")
+    if hashlib.sha256(a.package.read_bytes()).hexdigest()!=c["contractPackage"]["sha256"]: raise ValueError("Accepted package hash mismatch")
+    owner=address(roles["deploymentSender"]); poster=address(roles["batchPoster"])
+    factory=address(p["factory"]); token=address(a.cyd) if a.cyd else None
+    pricer=address(a.pricer) if a.pricer else None
+    configured=roles.get("privateValidator")
+    validator=address(a.validator or configured) if a.validator or configured else None
+    if validator and (validator==poster or (configured and validator!=address(configured))): raise ValueError("Validator must be distinct and match designated role")
+    rate=a.activation_rate_wei
+    if rate is not None and rate<=0: raise ValueError("Positive activation rate required")
+    plan={"chainId":42161,"childChainId":7333,"packageSha256":c["contractPackage"]["sha256"],
+          "status":"unsigned; verify live state and estimate each dependency before approval",
+          "transactions":[],"unresolved":[]}
+    T=plan["transactions"]; U=plan["unresolved"]
+    with zipfile.ZipFile(a.package) as z:
+        b,n=creation(z,"CurveYield","CurveYield.sol",[owner],["address"])
+        T.append(tx("cyd",42161,owner,b,artifact=n))
+        if token:
+            T.append(tx("mint",42161,owner,data("mint(address,uint256)",["address","uint256"],[owner,int(d["initialMint"]["amountWei"])]),token,dependsOn=["cyd"]))
+        else: U.append("CYD receipt address for mint and rollup")
+        if rate:
+            b,n=creation(z,"OwnerAdjustableExchangeRatePricer","OwnerAdjustableExchangeRatePricer.sol",[rate],["uint256"])
+            T.append(tx("pricer",42161,owner,b,artifact=n))
+        else: U.append("Refresh and supply activation CYD/ETH rate before pricer creation")
+        if not pricer: U.append("Pricer receipt address for rollup")
+        if not validator: U.append("Separate designated validator address")
+        cc=d["unsignedDeploymentPlan"]["steps"][3]["config"]["chainConfig"]
+        # Match SDK v0.26.0 prepareChainConfigSortKeys, rather than arbitrary key sorting.
+        keys=["chainId","homesteadBlock","daoForkBlock","daoForkSupport","eip150Block","eip150Hash","eip155Block","eip158Block","byzantiumBlock","constantinopleBlock","petersburgBlock","istanbulBlock","muirGlacierBlock","berlinBlock","londonBlock","clique","arbitrum"]
+        arbkeys=["EnableArbOS","AllowDebugPrecompiles","DataAvailabilityCommittee","InitialArbOSVersion","InitialChainOwner","GenesisBlockNum","MaxCodeSize","MaxInitCodeSize"]
+        cc={k:cc[k] for k in keys}; cc["arbitrum"]={k:cc["arbitrum"][k] for k in arbkeys}
+        mt=p["sequencerInboxMaxTimeVariation"]; g=p["genesisAssertionState"]; bf=p["bufferConfig"]
+        # Bootstrap factories using the SDK's initial 0.1 gwei retryable bid.
+        # ERC20Inbox submission fee is zero. DeployHelper funds four fixed signed
+        # legacy transactions at 100 gwei; wait for factory deployment before
+        # activating the approved 3000 gwei execution floor.
+        retry=int(d["factoryBootstrap"]["retryableMaxFeePerGasWei"])
+        allowance=int(d["factoryBootstrap"]["requiredAllowanceWei"])
+        plan["bootstrap"]={"maxFeePerGasForRetryablesWei":str(retry),"nativeAllowanceWei":str(allowance),"verifyLiveHelperQuoteBeforeApproval":True,"activateProductionFloorAfterFactoryAndBridgeBootstrap":True}
+        if token and pricer and validator:
+            cfg=(int(p["confirmPeriodBlocks"]),token,int(p["baseStake"]),bytes.fromhex(p["wasmModuleRoot"][2:]),owner,address(p["loserStakeEscrow"]),7333,json.dumps(cc,separators=(",",":")),int(p["minimumAssertionPeriod"]),int(p["validatorAfkBlocks"]),list(map(int,p["miniStakeValues"])),tuple(int(mt[k]) for k in ("delayBlocks","futureBlocks","delaySeconds","futureSeconds")),int(p["layerZeroBlockEdgeHeight"]),int(p["layerZeroBigStepEdgeHeight"]),int(p["layerZeroSmallStepEdgeHeight"]),([bytes.fromhex(v[2:]) for v in g["globalState"]["bytes32Vals"]],list(map(int,g["globalState"]["u64Vals"]))),int(p["genesisInboxCount"]))
+            # AssertionState is a nested tuple: globalState, machineStatus, endHistoryRoot.
+            cfg=cfg[:15]+((cfg[15],int(g["machineStatus"]),bytes.fromhex(g["endHistoryRoot"][2:])),cfg[16],p["anyTrustFastConfirmer"],int(p["numBigStepLevel"]),int(p["challengeGracePeriodBlocks"]),tuple(int(bf[k]) for k in ("threshold","max","replenishRateInBasis")),int(p["dataCostEstimate"]))
+            outer=(cfg,[validator],int(p["maxDataSize"]),token,True,retry,[poster],ZERO,pricer,ZERO)
+            T.append(tx("factory-approval",42161,owner,data("approve(address,uint256)",["address","uint256"],[factory,allowance]),token,dependsOn=["mint"],verify="Live DeployHelper cost and allowance"))
+            T.append(tx("createRollup",42161,owner,data("createRollup("+FACTORY_TYPE+")",[FACTORY_TYPE],[outer]),factory,dependsOn=["factory-approval","pricer"],verify="Live estimate and successful RollupCreated receipt"))
+        b,n=creation(z,"WETH9","WETH9.sol",[],[])
+        T.append(tx("wrapped-native",7333,owner,b,artifact=n,dependsOn=["verified-mainnet-runtime"]))
+        T.append(tx("child-fee",7333,owner,data("setMinimumL2BaseFee(uint256)",["uint256"],[int(c["gasToken"]["executionFee"]["initialMinimumWeiPerGas"])]),ARBO,dependsOn=["factory-and-bridge-bootstrap-verified"]))
+        if a.rollup_receipt:
+            if not token or not validator or not pricer: raise ValueError("Receipt recovery requires actual token, pricer, validator")
+            receipt=read_receipt(a.rollup_receipt,factory,token,owner)
+            plan["receiptDerived"]=receipt
+            plan["chainInfo"]=[{"chain-id":7333,"parent-chain-id":42161,"parent-chain-is-arbitrum":True,"chain-name":"CurveYield","chain-config":cc,"rollup":{"bridge":receipt["bridge"],"inbox":receipt["inbox"],"sequencer-inbox":receipt["sequencerInbox"],"rollup":receipt["rollup"],"validator-wallet-creator":receipt["validatorWalletCreator"],"stake-token":token,"deployed-at":receipt["deployedAt"]}}]
+            T.append(tx("validator-cyd-funding",42161,owner,data("transfer(address,uint256)",["address","uint256"],[validator,int(p["baseStake"])+sum(map(int,p["miniStakeValues"]))]),token,dependsOn=["createRollup"],note="80,000 CYD covers base stake plus three challenge levels; verify actual balance and stake requirements before execution"))
+            if a.child_deposit_cyd_wei is not None:
+                amount=a.child_deposit_cyd_wei
+                if amount<=0: raise ValueError("Positive child funding amount required")
+                inbox=receipt["inbox"]
+                T.append(tx("child-deposit-approval",42161,owner,data("approve(address,uint256)",["address","uint256"],[inbox,amount]),token,dependsOn=["createRollup"]))
+                T.append(tx("child-deposit",42161,owner,data("depositERC20(uint256)",["uint256"],[amount]),inbox,dependsOn=["child-deposit-approval"],verify="Exact native CYD credit on child"))
+            else: U.append("Select actual child operating funding amount after quotes")
+        else: U.append("Actual RollupCreated receipt for chain info, inbox and operating funding")
+    U.extend(["Live parent gas estimates and funding, authorized owner signing route","Production bridge upstream functions and actual retryable estimates after child startup","wCYDx actual nonzero freezer recipient and request terms; not core launch prerequisite"])
+    a.output.write_text(json.dumps(plan,indent=2)+"\n")
+    print("Wrote unsigned plan:",a.output,"transactions:",len(T),"unresolved:",len(U))
+
+if __name__=="__main__": main()

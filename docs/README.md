@@ -1,4 +1,4 @@
-# CurveYield Chain documentation (v30)
+# CurveYield Chain documentation (v31)
 
 Consolidated project record, 2026-11-28. Mainnet permissionless sequencing removed by user directive; [launch design v39](yield-bridge-v39.md) controls over historical election requirements and defers the economic features listed there until after deployment.
 
@@ -6,7 +6,7 @@ Consolidated project record, 2026-11-28. Mainnet permissionless sequencing remov
 |---|---|
 | [Master plan and architecture](master-plan-v22.md) | Agreed direction, decisions, architecture and sequential milestone ledger |
 | [Phase 1 contract assembly v8](phase1-contract-assembly-v8.md) | Historical verified component evidence; election work no longer required |
-| [Mainnet deployment roadmap v53](mainnet-deployment-roadmap-v53.md) | Standard authorized-sequencer launch roadmap |
+| [Mainnet deployment roadmap v54](mainnet-deployment-roadmap-v54.md) | Standard authorized-sequencer launch roadmap |
 | [Infrastructure research](research-v1.md) | Nitro requirements, tuning hypotheses, free compute, persistence and cost estimates |
 | [Verified benchmark history](benchmarks-v1.md) | Complete original benchmark record, failure diagnoses, measured results and evidence links |
 | [RPC and Cloudflare architecture](rpc-architecture-v1.md) | BlockPI-first parent routing, stable public RPC and qualification criteria |
