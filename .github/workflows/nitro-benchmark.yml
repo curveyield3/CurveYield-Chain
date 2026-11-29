@@ -1,5 +1,5 @@
-# v33 — Phase 0.0 bounded Nitro qualification
-name: Nitro resource qualification v33
+# v34 — Phase 0.0 bounded Nitro qualification
+name: Nitro resource qualification v34
 on:
   workflow_dispatch:
     inputs:
@@ -1730,7 +1730,7 @@ jobs:
                 cd bridge/upstream
                 yarn install --frozen-lockfile
                 yarn build
-                cp ../deploy-direct-ybb-v2.js scripts/deploy-direct-ybb-v2.js
+                cp ../deploy-direct-ybb-v3.js scripts/deploy-direct-ybb-v3.js
                 rpc=https://arb1.arbitrum.io/rpc
                 export YBB_FORK_BLOCK=$(cast block-number --rpc-url "$rpc")
                 export YBB_GAS_PRICE=$(cast gas-price --rpc-url "$rpc")
@@ -1744,7 +1744,7 @@ jobs:
                   if cast chain-id --rpc-url http://127.0.0.1:18545 >/dev/null 2>&1 && cast chain-id --rpc-url http://127.0.0.1:18546 >/dev/null 2>&1; then break; fi
                   sleep 2
                 done
-                node scripts/deploy-direct-ybb-v2.js
+                node scripts/deploy-direct-ybb-v3.js
                 test -s "$YBB_EVIDENCE/direct-ybb-gas.json"
               ) 2>&1 | tee evidence/direct-ybb.log
               ;;
