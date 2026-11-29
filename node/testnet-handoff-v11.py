@@ -27,7 +27,7 @@ POSTER = "0xbf1fab164d8ae70e7f62580bb7dccd6dd25aa968"
 NODE = "cy-live-handoff"
 DB = T/"handoff-db"
 SNAP = T/"handoff-snapshot"
-DB_DIRS = ("arbitrumdata","l2chaindata")
+DB_DIRS = ("arbitrumdata","l2chaindata","wasm","classic-msg")
 FIELDS = ("hash","stateRoot","receiptsRoot","transactionsRoot")
 DEPOSIT = 100_000_000_000_000
 FUND = 300_000_000_000_000
@@ -282,31 +282,60 @@ def clean_stop():
     if status["Running"] or status["OOMKilled"] or status["ExitCode"]!=0:
         raise SystemExit("Nitro did not shut down cleanly; refusing to snapshot")
     shell("docker","rm",NODE)
-def inspect_archive(path):
+def discover_databases():
+    # Nitro opens the databases under stack.InstanceDir(), not a fixed name.
+    root=DB/"chain"
+    matches=subprocess.check_output(["sudo","find",str(root),"-type","d","(","-name","l2chaindata","-o","-name","arbitrumdata","-o","-name","wasm","-o","-name","classic-msg",")","-prune","-print"],text=True).splitlines()
+    groups={}
+    for name in matches:
+        path=pathlib.Path(name)
+        rel=path.relative_to(root)
+        if path.name not in DB_DIRS or ".." in rel.parts: raise SystemExit("Unexpected database path")
+        groups.setdefault(path.parent,set()).add(path.name)
+    candidates=[(parent,names) for parent,names in groups.items() if {"arbitrumdata","l2chaindata","wasm"}.issubset(names)]
+    put("database-layout",{"root":"chain","directories":sorted(str(pathlib.Path(x).relative_to(root)) for x in matches)})
+    if len(candidates)!=1: raise SystemExit("Expected one Nitro execution/consensus database instance; observed "+str(len(candidates)))
+    parent,names=candidates[0]
+    for name in ("arbitrumdata","l2chaindata","wasm"):
+        shell("sudo","test","-f",str(parent/name/"CURRENT"))
+    rel=parent.relative_to(root)
+    stat=subprocess.check_output(["sudo","stat","-c","%u %g %a",str(parent)],text=True).split()
+    return {"instance":str(rel),"dirs":sorted(names),"uid":int(stat[0]),"gid":int(stat[1]),"mode":stat[2]}
+def inspect_archive(path, layout):
+    instance=pathlib.PurePosixPath(layout["instance"])
+    if instance.is_absolute() or ".." in instance.parts:
+        raise SystemExit("Invalid snapshot instance path")
+    if not set(layout["dirs"]).issubset(DB_DIRS) or not {"arbitrumdata","l2chaindata","wasm"}.issubset(layout["dirs"]):
+        raise SystemExit("Invalid snapshot database roots")
+    allowed={instance/name for name in layout["dirs"]}
     roots=set()
     with tarfile.open(path,"r:gz") as archive:
         for entry in archive:
-            parts=pathlib.PurePosixPath(entry.name).parts
-            if not parts or parts[0] not in DB_DIRS or ".." in parts or not (entry.isfile() or entry.isdir()):
-                raise SystemExit("Unexpected snapshot member: "+entry.name)
-            roots.add(parts[0])
-    if not {"arbitrumdata","l2chaindata"}.issubset(roots):
-        raise SystemExit("Incomplete Nitro snapshot")
+            parts=pathlib.PurePosixPath(entry.name)
+            if parts.is_absolute() or ".." in parts.parts or not (entry.isfile() or entry.isdir()):
+                raise SystemExit("Unexpected snapshot member")
+            found=[root for root in allowed if parts==root or root in parts.parents]
+            if len(found)!=1: raise SystemExit("Unexpected snapshot member: "+entry.name)
+            if parts==found[0] and entry.isdir(): roots.add(parts)
+    if roots!=allowed: raise SystemExit("Incomplete Nitro snapshot")
 def create_snapshot():
     if STAGE!=1: raise SystemExit("Snapshot source is the first read-only node")
     started=time.monotonic()
     check=wait("Read-only node at published head",snapshot_head)
+    # Record the layout while the observer exists, then stop before copying.
+    layout=discover_databases()
+    logs=subprocess.run(["docker","logs","--tail","200",NODE],capture_output=True,text=True)
+    import re
+    (E/"snapshot-source.log").write_text(re.sub(r"0x[0-9a-fA-F]{160,}","[long-hex-redacted]",logs.stdout+logs.stderr))
     clean_stop()
     SNAP.mkdir(exist_ok=False)
-    chain_dir=DB/"chain"/"nitro"
-    dirs=[x for x in DB_DIRS if (chain_dir/x).is_dir()]
-    if not {"arbitrumdata","l2chaindata"}.issubset(dirs):
-        raise SystemExit("Nitro database directories not found")
+    root=DB/"chain"
+    dirs=[str(pathlib.PurePosixPath(layout["instance"])/name) for name in layout["dirs"]]
     archive=SNAP/"snapshot.tar.gz"
-    shell("sudo","tar","--numeric-owner","-czf",str(archive),"-C",str(chain_dir),*dirs)
+    shell("sudo","tar","--numeric-owner","-czf",str(archive),"-C",str(root),*dirs)
     shell("sudo","chown",f"{os.getuid()}:{os.getgid()}",str(archive))
-    inspect_archive(archive)
-    manifest={"version":1,"campaign":CAMPAIGN,"run":RUN,"chainId":7733,"parentChainId":421614,"genesis":GENESIS,"genesisRoot":ROOT,"config":snapshot_config(),"block":check["block"],"batch":check["batch"],"bytes":archive.stat().st_size,"sha256":file_digest(archive),"createdEpoch":time.time(),"captureSeconds":time.monotonic()-started}
+    inspect_archive(archive,layout)
+    manifest={"version":2,"campaign":CAMPAIGN,"run":RUN,"chainId":7733,"parentChainId":421614,"genesis":GENESIS,"genesisRoot":ROOT,"config":snapshot_config(),"layout":layout,"block":check["block"],"batch":check["batch"],"bytes":archive.stat().st_size,"sha256":file_digest(archive),"createdEpoch":time.time(),"captureSeconds":time.monotonic()-started}
     (SNAP/"manifest.json").write_text(json.dumps(manifest,indent=2)+"\n")
     put("snapshot-created",manifest)
     start_node(True)
@@ -328,15 +357,20 @@ def restore_snapshot():
     wait("Predecessor immutable snapshot artifact",download,pause=10)
     manifest=json.loads((SNAP/"manifest.json").read_text())
     archive=SNAP/"snapshot.tar.gz"
-    assert manifest["version"]==1 and manifest["run"]==PREDECESSOR and manifest["campaign"]==CAMPAIGN
+    assert manifest["version"]==2 and manifest["run"]==PREDECESSOR and manifest["campaign"]==CAMPAIGN
     assert manifest["chainId"]==7733 and manifest["parentChainId"]==421614 and manifest["genesis"]==GENESIS and manifest["genesisRoot"]==ROOT
     assert manifest["config"]==snapshot_config()
     assert archive.stat().st_size==manifest["bytes"] and file_digest(archive)==manifest["sha256"]
-    inspect_archive(archive)
+    layout=manifest["layout"]
+    inspect_archive(archive,layout)
     DB.mkdir(exist_ok=True); DB.chmod(0o777)
-    dest=DB/"chain"/"nitro"
-    dest.mkdir(parents=True,exist_ok=False); dest.parent.chmod(0o777); dest.chmod(0o777)
-    shell("sudo","tar","--numeric-owner","--same-owner","-xzf",str(archive),"-C",str(dest))
+    root=DB/"chain"
+    root.mkdir(exist_ok=False); root.chmod(0o777)
+    dest=root/pathlib.PurePosixPath(layout["instance"])
+    dest.mkdir(parents=True,exist_ok=True)
+    shell("sudo","chown",f'{layout["uid"]}:{layout["gid"]}',str(dest))
+    shell("sudo","chmod",layout["mode"],str(dest))
+    shell("sudo","tar","--numeric-owner","--same-owner","-xzf",str(archive),"-C",str(root))
     put("snapshot-restored",{"source":manifest,"restoreSeconds":time.monotonic()-started,"restoredEpoch":time.time()})
 def verify_restored_snapshot():
     data=get("snapshot-restored")
