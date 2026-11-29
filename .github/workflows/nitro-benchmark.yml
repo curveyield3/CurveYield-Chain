@@ -1,5 +1,5 @@
-# v35 — Phase 0.0 bounded Nitro qualification
-name: Nitro resource qualification v35
+# v36 — Phase 0.0 bounded Nitro qualification
+name: Nitro resource qualification v36
 on:
   workflow_dispatch:
     inputs:
@@ -1265,7 +1265,7 @@ jobs:
                   node:{sequencer:true,'delayed-sequencer':{enable:true,'use-merge-finality':false,'finalize-distance':0},
                     'batch-poster':{enable:true,'max-delay':'5s','poll-interval':'1s','post-4844-blobs':false,'parent-chain-wallet':{'private-key':accounts.l3sequencer.privateKey.replace(/^0x/,'')}},
                     staker:{enable:false},feed:{output:{enable:false}},dangerous:{'no-sequencer-coordinator':true}},
-                  execution:{'forwarding-target':'null',sequencer:{enable:true,'max-block-speed':'1s'}}
+                  execution:{'forwarding-target':'null',...(measuring?{rpc:{'tx-fee-cap':1000}}:{}),sequencer:{enable:true,'max-block-speed':'1s'}}
                 };
                 writeFileSync(resolve(dir,'cyd-node.private.json'),JSON.stringify(nodeConfig),{mode:0o644});
               }
