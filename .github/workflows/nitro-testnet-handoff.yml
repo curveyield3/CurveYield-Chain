@@ -1,12 +1,12 @@
-# v12 — finite testnet and mainnet startup; existing testnet driver preserved
-name: CurveYield bounded node handoff v12
+# v13 — retained artifact and factory verification; finite startup preserved
+name: CurveYield bounded node handoff v13
 on:
   workflow_dispatch:
     inputs:
       profile:
         description: Benchmark profile
         type: choice
-        options: [testnet-handoff-node, mainnet-signer-preflight, mainnet-startup]
+        options: [testnet-handoff-node, mainnet-signer-preflight, mainnet-startup, mainnet-artifact-preflight]
         default: testnet-handoff-node
       campaign:
         description: Shared campaign ID
@@ -27,7 +27,7 @@ on:
       mainnet_config:
         description: Versioned mainnet configuration path
         type: string
-        default: bridge/config-v73.json
+        default: bridge/config-v74.json
       mainnet_deployment:
         description: Receipt-derived mainnet plan path (no credentials)
         type: string
@@ -39,6 +39,49 @@ on:
 permissions:
   contents: read
 jobs:
+  mainnet-artifact-preflight:
+    if: (github.event_name == 'workflow_dispatch' && inputs.profile == 'mainnet-artifact-preflight') || (github.event_name == 'push' && github.event.head_commit.message == 'Verify retained mainnet artifacts and pinned factory bytecode v74')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Recover exact retained token and production pricer artifacts
+        run: |
+          set -euo pipefail
+          mkdir -p evidence "$RUNNER_TEMP/accepted"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/15252893335/zip" > "$RUNNER_TEMP/accepted/tokens.zip"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/15269793275/zip" > "$RUNNER_TEMP/accepted/pricer.zip"
+          python3 -m pip install --quiet eth-account==0.13.7
+          python3 bridge/prepare-mainnet-v2.py --tokens-archive "$RUNNER_TEMP/accepted/tokens.zip" --pricer-archive "$RUNNER_TEMP/accepted/pricer.zip" --activation-rate-wei 164632000000000000000000 --output evidence/unsigned-reference-plan.json
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          p=Path("evidence/unsigned-reference-plan.json")
+          d=json.loads(p.read_text())
+          d["status"]="reference-rate unsigned preparation only; no deployment or spending authorization"
+          p.write_text(json.dumps(d,indent=2)+"\n")
+          print("Prepared transaction IDs:",[x["id"] for x in d["transactions"]])
+          PY
+      - name: Compare live factory and templates with published v3.2.0 artifacts
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/accepted"
+          npm pack @arbitrum/nitro-contracts@3.2.0 --ignore-scripts --json > npm-package.json
+          package=$(node -p 'JSON.parse(require("fs").readFileSync("npm-package.json"))[0].filename')
+          cd "$GITHUB_WORKSPACE"
+          cp "$RUNNER_TEMP/accepted/npm-package.json" evidence/npm-package.json
+          python3 bridge/verify-factory-v1.py "$RUNNER_TEMP/accepted/$package"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mainnet-artifact-preflight-${{ github.run_id }}
+          path: evidence/
+          retention-days: 30
   mainnet-startup:
     if: github.event_name == 'workflow_dispatch' && inputs.profile == 'mainnet-startup'
     runs-on: ubuntu-latest
@@ -101,7 +144,7 @@ jobs:
           import json, os
           from pathlib import Path
           from eth_account import Account
-          config = json.loads(Path('bridge/config-v73.json').read_text())
+          config = json.loads(Path('bridge/config-v74.json').read_text())
           roles = config['mainnet']['deploymentPreparation']['roles']
           assert config['mainnet']['parentChainId'] == 42161 and config['mainnet']['childChainId'] == 7333
           assert roles['nodeSignerSecret'] == 'NODE_PRODUCTION_SIGNER'
