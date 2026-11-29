@@ -1,5 +1,5 @@
-# v38 — Phase 0.0 bounded Nitro qualification
-name: Nitro resource qualification v38
+# v39 — Phase 0.0 bounded Nitro qualification
+name: Nitro resource qualification v39
 on:
   workflow_dispatch:
     inputs:
@@ -1337,6 +1337,8 @@ jobs:
                     git apply --unidiff-zero --check ../patches/ybb-deployment-v3.patch
                     git apply --unidiff-zero ../patches/ybb-deployment-v3.patch
                     yarn add --dev --exact @arbitrum/sdk@4.0.5
+                    node -e 'if (require("@arbitrum/sdk/package.json").version !== "4.0.5") process.exit(1)'
+                    git diff -- package.json yarn.lock > ../../evidence/ybb-sdk-upgrade.patch
                     # Diagnostics only; preserve the qualified upstream deployment sequence.
                     python3 - <<'PY'
           import pathlib
@@ -1406,7 +1408,9 @@ jobs:
             }''')
           p.write_text(s)
           PY
+                    git diff -- scripts/deployment scripts/atomicTokenBridgeDeployer.ts > ../../evidence/ybb-deployment.patch
                     yarn build
+                    yarn tsc --noEmit --skipLibCheck --strict --target es2018 --module commonjs --esModuleInterop --resolveJsonModule scripts/deployment/createTokenBridge.ts scripts/deployment/deployTokenBridgeCreator.ts
                     node -r ts-node/register/transpile-only <<'JS'
           const fs=require('fs'), path=require('path');
           const {ethers}=require('ethers');
@@ -1422,7 +1426,7 @@ jobs:
             const token=new ethers.Contract(g.nativeToken,['function balanceOf(address) view returns(uint256)'],parent);
             const before=await token.balanceOf(a.address);
             const childStart=await child.getBlockNumber();
-            // Bootstrap with the already-qualified default Nitro fee settings and 1:1 pricer.
+            // Reuse the qualified default Nitro fee settings and 1:1 pricer. Final pricing is a separate operation.
             Object.assign(process.env,{BASECHAIN_RPC:'http://127.0.0.1:8547',ORBIT_RPC:'http://127.0.0.1:8649',BASECHAIN_DEPLOYER_KEY:a.key,BASECHAIN_WETH:process.env.PARENT_WETH_OVERRIDE,ROLLUP_ADDRESS:g.rollup,ROLLUP_OWNER:a.address});
             const {deployTokenBridgeCreator}=require('./scripts/deployment/deployTokenBridgeCreator');
             const {l1TokenBridgeCreator}=await deployTokenBridgeCreator(false);
@@ -1441,44 +1445,10 @@ jobs:
             const w=await wrapped(process.env.WCYD_ARTIFACT,[]);
             // Qualification-only terms reused from prior wrapped-native fixture. Production fee recipient/terms are not selected.
             const x=await wrapped(process.env.WCYDX_ARTIFACT,[w.address,'CurveYield Vault','wCYDx',a.address,a.address,ethers.utils.parseEther('0.01'),2,4]);
-            const info={bridgeCreator:l1TokenBridgeCreator.address,network:l2Network,w,x,childStart,parentCydRetryableDebit:before.sub(after).toString(),bootstrapExchangeRate:g.testRate};
+            const info={bridgeCreator:l1TokenBridgeCreator.address,network:l2Network,w,x,childStart,parentCydRetryableDebit:before.sub(after).toString(),bootstrapExchangeRate:g.testRate,scope:'Bridge and wrapper deployment at qualified bootstrap pricing; final economics configured separately'};
             fs.writeFileSync(path.join(ev,'deployment-bridge.json'),JSON.stringify(info,null,2));
             console.log('Deployment bridge and wrappers verified',JSON.stringify(info));
-            // Final economics are applied only after the bridge is fully deployed.
-            // Keep a separate outcome and persist bridge success before changing pricing.
-            const pricingPath=path.join(ev,'deployment-fee-readiness.json');
-            const pricing={complete:false,requestedFloor:'3000000000000',requestedRate:ethers.utils.parseEther('164632').toString()};
-            const savePricing=()=>fs.writeFileSync(pricingPath,JSON.stringify(pricing,null,2));
-            savePricing();
-            try {
-              const floor=ethers.BigNumber.from(pricing.requestedFloor);
-              const arbOwner=new ethers.Contract('0x0000000000000000000000000000000000000070',['function setMinimumL2BaseFee(uint256)'],childWallet);
-              const gasInfo=new ethers.Contract('0x000000000000000000000000000000000000006c',['function getMinimumGasPrice() view returns(uint256)'],child);
-              const pricer=new ethers.Contract(g.feeTokenPricer,['function getExchangeRate() view returns(uint256)','function setExchangeRate(uint256)'],parentWallet);
-              pricing.minimumFeeReceipt=await (await arbOwner.setMinimumL2BaseFee(floor)).wait();
-              savePricing();
-              if(pricing.minimumFeeReceipt.status!==1)throw Error('Minimum fee update failed');
-              pricing.minimum=(await gasInfo.getMinimumGasPrice()).toString();
-              savePricing();
-              if(!ethers.BigNumber.from(pricing.minimum).eq(floor))throw Error('Minimum fee readback mismatch');
-              // Do not change the parent conversion rate until the floor is visible in a subsequent child block.
-              const probe=await childWallet.sendTransaction({to:a.address,value:0,maxFeePerGas:floor.mul(2),maxPriorityFeePerGas:0});
-              pricing.postFloorReceipt=await probe.wait();
-              const block=await child.getBlock(pricing.postFloorReceipt.blockNumber);
-              pricing.childBlockBaseFee=block.baseFeePerGas?.toString();
-              savePricing();
-              if(pricing.postFloorReceipt.status!==1||!block.baseFeePerGas?.gte(floor))throw Error('Child fee floor not active in subsequent block');
-              pricing.rateReceipt=await (await pricer.setExchangeRate(pricing.requestedRate)).wait();
-              pricing.rate=(await pricer.getExchangeRate()).toString();
-              pricing.complete=pricing.rateReceipt.status===1&&pricing.rate===pricing.requestedRate;
-              savePricing();
-              if(!pricing.complete)throw Error('Parent conversion rate readback mismatch');
-              console.log('Post-bridge pricing verified',JSON.stringify({minimum:pricing.minimum,blockBaseFee:pricing.childBlockBaseFee,rate:pricing.rate}));
-            }catch(e){
-              pricing.error=String(e.message||e);
-              savePricing();
-              throw e;
-            }
+
           };
           run().catch(e=>{console.error(e.message);process.exitCode=1});
           JS
@@ -1943,7 +1913,7 @@ jobs:
           target=p/"deployment-gas-ledger.json"
           b=json.loads((p/"deployment-bridge.json").read_text()) if (p/"deployment-bridge.json").exists() else {}
           retry=json.loads((p/"deployment-retryables.json").read_text()) if (p/"deployment-retryables.json").exists() else {}
-          result={"complete":False,"deploymentStepOutcome":os.environ.get("DEPLOYMENT_STEP_OUTCOME"),"scope":"Disposable local Nitro parent/child; receipts only; parent operator background transactions excluded. Child system/automatic redemption receipts included. Deferred economics and actual validator stake/asset activation excluded.","errors":[],"bridge":b.get("bridgeCreator",retry.get("bridgeCreator")),"parentCydRetryableDebit":b.get("parentCydRetryableDebit")}
+          result={"complete":False,"deploymentStepOutcome":os.environ.get("DEPLOYMENT_STEP_OUTCOME"),"scope":"Disposable local Nitro parent/child; receipts only; parent operator background transactions excluded. Child system/automatic redemption receipts included. Final CYD exchange rate and fee floor, deferred economics, actual validator stake and asset activation excluded.","errors":[],"bridge":b.get("bridgeCreator",retry.get("bridgeCreator")),"parentCydRetryableDebit":b.get("parentCydRetryableDebit")}
           def save():
               target.write_text(json.dumps(result,indent=2)+"\n")
           def rpc(port,method,params=[]):
