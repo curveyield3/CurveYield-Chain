@@ -7,7 +7,7 @@ EVM-compatible optimistic L3 development using upstream Arbitrum Nitro / Orbit. 
 The complete project plan, architecture, research, benchmark measurements, recovery evidence and pending milestones are maintained in [docs/](docs/README.md).
 
 - [Master plan and architecture](docs/master-plan-v22.md)
-- [Mainnet deployment roadmap v52](docs/mainnet-deployment-roadmap-v52.md)
+- [Mainnet deployment roadmap v53](docs/mainnet-deployment-roadmap-v53.md)
 - [Phase 1 contract assembly v8](docs/phase1-contract-assembly-v8.md) — historical build and component qualification evidence; election work retired from launch
 - [Infrastructure research and cost estimates](docs/research-v1.md)
 - [Verified benchmark history, v1–v6](docs/benchmarks-v1.md)
@@ -20,7 +20,7 @@ The complete project plan, architecture, research, benchmark measurements, recov
 - [Active observer configuration v2](node/observer-v2.json)
 - [Single-sequencer qualification overlay v2](node/sequencer-v2.json)
 - [Launch design v39](docs/yield-bridge-v39.md)
-- [Launch configuration v70](bridge/config-v70.json)
+- [Launch configuration v71](bridge/config-v71.json)
 - [Production infrastructure v4](docs/production-infrastructure-v4.md)
 - [Candidate RPC configuration](docs/parent-rpc-v2.yaml)
 
@@ -67,3 +67,6 @@ Tradable token design requires an immediate-transfer tax and public delayed unta
 **Mainnet launch policy v39:** Standard operator-authorized upstream Nitro sequencing; no public sequencer admission, bonded sequencer requirement, Drand, Symbiotic, leader election, election epoch or sequencer slashing. Retain the one-second maximum execution block rate, native delayed inbox, parent batch publication and BoLD validator. Do not apply the experimental election patches. Historical code and evidence remain preserved. Continue yield-bearing bridge and remaining standard mainnet integration.
 
 Permanent freezer v35: one existing wCYDx feeRecipient configured to the local freezer for all transferred taxes; 0.125% transfer tax and burn caps, 3.5% total withdrawal fee cap with equal actual burn/transfer split, withdrawal whitelist based on current share-holding wallet at execution; home MegaFreezer and LayerZero reporting; 0.5% of all returned CYD staking collateral goes to the home MegaFreezer; vault and net LayerZero bridge revenue buy-and-freeze; cross-chain productive wCYDx liquidity network direction; implementation pending.
+
+
+**Production signer status:** The GitHub batch-poster signer is verified. Pinned Nitro v3.12.4 rejects an identical active validator and batch-poster sender; the separate validator signer is not yet designated. See configuration v71 and roadmap v53 for evidence and remaining funding/deployment preparation. No mainnet transaction has been submitted.
