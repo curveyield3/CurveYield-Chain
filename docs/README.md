@@ -1,9 +1,10 @@
-# CurveYield Chain documentation (v33)
+# CurveYield Chain documentation (v34)
 
 Consolidated project record, 2026-11-28. Mainnet permissionless sequencing removed by user directive; [launch design v39](yield-bridge-v39.md) controls over historical election requirements and defers the economic features listed there until after deployment.
 
 | Document | Purpose |
 |---|---|
+| [Launch handoff v1](launch-handoff-v1.md) | **Current continuation point:** accepted artifacts, evidence, decisions and actual remaining launch work; read first |
 | [Master plan and architecture](master-plan-v22.md) | Agreed direction, decisions, architecture and sequential milestone ledger |
 | [Phase 1 contract assembly v8](phase1-contract-assembly-v8.md) | Historical verified component evidence; election work no longer required |
 | [Mainnet deployment roadmap v56](mainnet-deployment-roadmap-v56.md) | Standard authorized-sequencer launch roadmap |
@@ -18,7 +19,7 @@ Consolidated project record, 2026-11-28. Mainnet permissionless sequencing remov
 | [Production infrastructure v4](production-infrastructure-v4.md) | Private validator runtime and bounded alternating-workflow startup plan; permanent hosting deferred |
 | [Candidate parent RPC configuration](parent-rpc-v2.yaml) | Updated candidate; private account setup still pending |
 
-Current state: Active testnet v2: chain ID 7733 on Arbitrum Sepolia, parent deployment block 333243714, rollup 0x5ae53523bf38044375de1be2d97bbcbe1fc79790, 0.01 WETH initial validator bond. Mainnet ID 7333 on Arbitrum One, not deployed. Original Sepolia v1 and 7333 v3 are historical. Current testnet deployment is parent-finalized as of finalized block 333244023. Paced Tenderly RPC qualification and short no-wallet Watchtower startup passed. Signer 2 is authorized and funded on Arbitrum Sepolia; the first native deposit succeeded at parent block 333271280 and awaits parent safety. Blockchain Operations Hub v35 and the dedicated signer route are deployed. Authenticated signing, batch publication and independent replay subsequently passed in [run 46087750119](https://github.com/curveyield3/CurveYield-Chain/actions/runs/46087750119). Active staking, live origin and persistent hosting remain pending. See the [current sequencing record](../README.md#public-testnet-sequencing-qualification) and [sequencer overlay v2](../node/sequencer-v2.json). Historical master plan evidence remains unchanged.
+Historical state (use launch handoff for current status): Active testnet v2: chain ID 7733 on Arbitrum Sepolia, parent deployment block 333243714, rollup 0x5ae53523bf38044375de1be2d97bbcbe1fc79790, 0.01 WETH initial validator bond. Mainnet ID 7333 on Arbitrum One, not deployed. Original Sepolia v1 and 7333 v3 are historical. Current testnet deployment is parent-finalized as of finalized block 333244023. Paced Tenderly RPC qualification and short no-wallet Watchtower startup passed. Signer 2 is authorized and funded on Arbitrum Sepolia; the first native deposit succeeded at parent block 333271280 and awaits parent safety. Blockchain Operations Hub v35 and the dedicated signer route are deployed. Authenticated signing, batch publication and independent replay subsequently passed in [run 46087750119](https://github.com/curveyield3/CurveYield-Chain/actions/runs/46087750119). Active staking, live origin and persistent hosting remain pending. See the [current sequencing record](../README.md#public-testnet-sequencing-qualification) and [sequencer overlay v2](../node/sequencer-v2.json). Historical master plan evidence remains unchanged.
 
 Implementation: [existing benchmark workflow](../.github/workflows/nitro-benchmark.yml). Keep historical evidence immutable; increment document versions when replacing delivered documentation and update links. Distinguish measured results from hypotheses and current decisions from deferred options.
 

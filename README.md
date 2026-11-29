@@ -2,6 +2,10 @@
 
 EVM-compatible optimistic L3 development using upstream Arbitrum Nitro / Orbit. Target settlement: Arbitrum One for mainnet, Arbitrum Sepolia for public testnet. Rollup data availability on the parent chain; BlockPI preferred among existing freemium parent RPC accounts.
 
+## Resume work here
+
+**[Launch handoff v1 — accepted work, exact artifacts and remaining launch sequence](docs/launch-handoff-v1.md).** Read this before any implementation. It supersedes historical pending labels, preserves actual qualification scope and prevents repeated work. [Agent continuation instructions](AGENTS.md).
+
 ## Documentation
 
 The complete project plan, architecture, research, benchmark measurements, recovery evidence and pending milestones are maintained in [docs/](docs/README.md).
@@ -20,11 +24,13 @@ The complete project plan, architecture, research, benchmark measurements, recov
 - [Active observer configuration v2](node/observer-v2.json)
 - [Single-sequencer qualification overlay v2](node/sequencer-v2.json)
 - [Launch design v39](docs/yield-bridge-v39.md)
-- [Launch configuration v74](bridge/config-v74.json)
+- [Launch configuration v75](bridge/config-v75.json)
 - [Production infrastructure v4](docs/production-infrastructure-v4.md)
 - [Candidate RPC configuration](docs/parent-rpc-v2.yaml)
 
-## Current milestone
+## Historical milestone record (not a new task list)
+
+Use the launch handoff for current outstanding work. Older phase counts, pending statements and plans below are historical evidence and must not reopen accepted or retired tasks.
 
 Six of nine qualification stages completed: local baseline, resource measurement, constrained startup, isolated L3, empty-database recovery and controlled sequencer replacement. The isolated development L3 passed a brief idle/transfer test with 256 MiB and 0.1 vCPU. Published-state recovery passed locally and on the public testnet; controlled replacement was qualified locally.
 
@@ -36,11 +42,11 @@ Local development chain ID 333333 unchanged. **Testnet chain ID 7733** (Arbitrum
 
 [Benchmark workflow](.github/workflows/nitro-benchmark.yml)
 
-## Public testnet sequencing qualification
+## Public testnet sequencing qualification (historical record)
 
 **Current result:** [run 46087750119](https://github.com/curveyield3/CurveYield-Chain/actions/runs/46087750119) passed authenticated signing, batch publication and independent replay. The earlier pending statements below are historical, not outstanding requirements.
 
-As of 2026-11-28 00:02 UTC, the active 7733 rollup has a dedicated batch poster, signer 2 (`0xbf1fab164d8ae70e7f62580bb7dccd6dd25aa968`). Authorization and funding were confirmed by depth and direct state reads; the existing poster remains authorized. Blockchain Operations Hub v35 is deployed (version `ca54ceaa-0bd2-4190-8fd3-a691d5b6b2ac`). It accepts Nitro's redundant EIP-1559 gasPrice when equal to maxFeePerGas, preserves existing authorization, and exposes the dedicated certificate-authenticated endpoint at `https://nitro-signer.curveyield.org/api/v1/nitro/testnet-signer`. DNS and the exact Worker route are verified. No end-to-end signing has been demonstrated.
+As of 2026-11-28 00:02 UTC, the active 7733 rollup has a dedicated batch poster, signer 2 (`0xbf1fab164d8ae70e7f62580bb7dccd6dd25aa968`). Authorization and funding were confirmed by depth and direct state reads; the existing poster remains authorized. Blockchain Operations Hub v35 is deployed (version `ca54ceaa-0bd2-4190-8fd3-a691d5b6b2ac`). It accepts Nitro's redundant EIP-1559 gasPrice when equal to maxFeePerGas, preserves existing authorization, and exposes the dedicated certificate-authenticated endpoint at `https://nitro-signer.curveyield.org/api/v1/nitro/testnet-signer`. DNS and the exact Worker route are verified. This earlier observation was superseded by successful run 46087750119 and the subsequent cross-run handoff.
 
 | Operation | Parent block | Receipt | Test ETH value | Actual fee (wei) |
 |---|---:|---|---:|---:|
@@ -52,7 +58,7 @@ Signer 2 balance is 0.001 test ETH. Delayed-message count increased from 1 to 2;
 
 Use [sequencer-v2.json](node/sequencer-v2.json) with observer-v2.json. It includes the dedicated signer URL and address, one pending transaction, calldata-only batch posting and the existing one-request-per-second parent pacer. Posting is disabled until the authenticated runtime is ready. The 30s delay and single-instance coordinator override are for bounded qualification only; retain normal merge finality. The existing per-transaction gas ceiling is 0.001 test ETH.
 
-Active v2 genesis verified from the successful Watchtower run: hash `0x536a8c2d185c200629f6e1fa367daae8cc75992536c7d2bbe148e602d37c547c`, state root `0x6cc4e553accc4903d45f8e5b6b724481229dcf54e16c538c9b44787dc0332138`. The v2 overlay option names match pinned Nitro v3.12.4 source; runtime qualification still pending.
+Active v2 genesis verified from the successful Watchtower run: hash `0x536a8c2d185c200629f6e1fa367daae8cc75992536c7d2bbe148e602d37c547c`, state root `0x6cc4e553accc4903d45f8e5b6b724481229dcf54e16c538c9b44787dc0332138`. The v2 overlay option names match pinned Nitro v3.12.4 source; subsequent live qualification and cross-run handoff passed as recorded in the launch handoff.
 
 Outstanding: Cloudflare client-certificate issuance/hostname association, the Worker secret `NITRO_TESTNET_CLIENT_CERT_SHA256`, and secure mounting of the client certificate/private key on the node. The existing connector has no certificate-management action; no certificate has been provisioned or fingerprint verified. Do not export wallet keys, bypass authentication, or use signer 2 concurrently for unrelated transactions. Once authenticated signing is verified, adapt the existing bounded benchmark workflow, enable posting for the qualified runtime, wait for parent safety, verify publication and independently replay state at the same height. No new workflow run, batch publication, active staking, or live node origin has been claimed.
 
@@ -62,11 +68,11 @@ Use the pinned Apache-2.0 native Arbitrum Yield Bridge integration at `bridge/up
 
 Yield-bearing parent WETH is required. Planned mainnet uses CurveYield (CYD), a standard mintable native gas token with a permanent one-billion-token issuance cap. Initial fee pricing is owner-adjustable, later sourced from an ETH/CYD pool; existing testnet remains ETH-based. The standard wrapped-native token is wCYD; the supplied XToken share representation is CurveYield Vault (wCYDx), backed by wCYD. ERC-4626 native backing integration remains pending.
 
-Tradable token design requires an immediate-transfer tax and public delayed untaxed settlement; native fee token must remain Nitro-compatible. Planned mainnet minimum execution gas price: 3,000 gwei CYD, with unchanged 35% treasury, 35% permanent freezer, 10% operating costs and 20% authorized sequencer rewards, and separate dynamic parent data-cost recovery. The upstream fee distributor and existing freezer settlement contract compile. Actual CYD fee routing, exact allocation and canonical withdrawal initiation passed ([run 46181345060](https://github.com/curveyield3/CurveYield-Chain/actions/runs/46181345060)); actual CYD finalized parent receipt is blocked by the observed validator genesis block lookup mismatch ([run 46181674503](https://github.com/curveyield3/CurveYield-Chain/actions/runs/46181674503)). Actual freezer settlement, revenue allocation via a simple fee router, buy-and-freeze routes and cross-chain reporting are deferred until after deployment by user directive; none is a launch gate. Preserve the approved economic policy and existing evidence. No temporary recipients selected. Private authorized BoLD validator functionality remains in scope. Public validator integration and further disposable-parent qualification are discontinued. Initial startup infrastructure is the immediate priority: finite overlapping GitHub Actions node runs against the actual deployed chain, not permanent hosting. Dispatch successors at 270 minutes and target handover by 300 minutes of each running job; missing the target does not terminate the campaign. Measure actual synchronization and handover to inform future timing. Automation pending. Permanent infrastructure is deferred until sustained operation.
+Tradable token design requires an immediate-transfer tax and public delayed untaxed settlement; native fee token must remain Nitro-compatible. Planned mainnet minimum execution gas price: 3,000 gwei CYD, with unchanged 35% treasury, 35% permanent freezer, 10% operating costs and 20% authorized sequencer rewards, and separate dynamic parent data-cost recovery. The upstream fee distributor and existing freezer settlement contract compile. Actual CYD fee routing, exact allocation and canonical withdrawal initiation passed ([run 46181345060](https://github.com/curveyield3/CurveYield-Chain/actions/runs/46181345060)); actual CYD finalized parent receipt is blocked by the observed validator genesis block lookup mismatch ([run 46181674503](https://github.com/curveyield3/CurveYield-Chain/actions/runs/46181674503)). Actual freezer settlement, revenue allocation via a simple fee router, buy-and-freeze routes and cross-chain reporting are deferred until after deployment by user directive; none is a launch gate. Preserve the approved economic policy and existing evidence. No temporary recipients selected. Private authorized BoLD validator functionality remains in scope. Public validator integration and further disposable-parent qualification are discontinued. Initial startup infrastructure is the immediate priority: finite overlapping GitHub Actions node runs against the actual deployed chain, not permanent hosting. Dispatch successors at 270 minutes and target handover by 300 minutes of each running job; missing the target does not terminate the campaign. Measure actual synchronization and handover to inform future timing. Mainnet startup source is implemented in the existing handoff workflow; actual production execution awaits deployment. Permanent infrastructure is deferred until sustained operation.
 
 **Mainnet launch policy v39:** Standard operator-authorized upstream Nitro sequencing; no public sequencer admission, bonded sequencer requirement, Drand, Symbiotic, leader election, election epoch or sequencer slashing. Retain the one-second maximum execution block rate, native delayed inbox, parent batch publication and BoLD validator. Do not apply the experimental election patches. Historical code and evidence remain preserved. Continue yield-bearing bridge and remaining standard mainnet integration.
 
 Permanent freezer v35: one existing wCYDx feeRecipient configured to the local freezer for all transferred taxes; 0.125% transfer tax and burn caps, 3.5% total withdrawal fee cap with equal actual burn/transfer split, withdrawal whitelist based on current share-holding wallet at execution; home MegaFreezer and LayerZero reporting; 0.5% of all returned CYD staking collateral goes to the home MegaFreezer; vault and net LayerZero bridge revenue buy-and-freeze; cross-chain productive wCYDx liquidity network direction; implementation pending.
 
 
-**Production signer status:** The GitHub batch-poster signer is verified. Pinned Nitro v3.12.4 rejects an identical active validator and batch-poster sender; the separate validator signer is not yet designated. See configuration v74 and roadmap v56 for evidence and remaining funding/deployment preparation. No mainnet transaction has been submitted.
+**Production signer status:** The GitHub batch-poster signer is verified. Pinned Nitro v3.12.4 rejects an identical active validator and batch-poster sender; the separate validator signer is not yet designated. See configuration v75 and roadmap v56 for evidence and remaining funding/deployment preparation. No mainnet transaction has been submitted.
