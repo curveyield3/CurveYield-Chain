@@ -1,5 +1,5 @@
-# v37 — Phase 0.0 bounded Nitro qualification
-name: Nitro resource qualification v37
+# v38 — Phase 0.0 bounded Nitro qualification
+name: Nitro resource qualification v38
 on:
   workflow_dispatch:
     inputs:
@@ -1208,7 +1208,7 @@ jobs:
                 return {address:receipt.contractAddress,abi:a.abi,hash};
               };
               const cyd = await deploy(process.env.CYD_ARTIFACT,[owner.address],2352);
-              const pricer = await deploy(process.env.PRICER_ARTIFACT,[parseEther(measuring?'164632':'1')],863);
+              const pricer = await deploy(process.env.PRICER_ARTIFACT,[parseEther('1')],863);
               const call = (contract,functionName,args=[]) => pub.readContract({address:contract.address,abi:contract.abi,functionName,args});
               equal(await call(cyd,'name'),'CurveYield','token name');
               equal(await call(cyd,'symbol'),'CYD','token symbol');
@@ -1216,7 +1216,7 @@ jobs:
               equal(await call(cyd,'cap'),parseEther('1000000000'),'token cap');
               equal(await call(cyd,'owner'),owner.address,'token owner');
               equal(await call(pricer,'owner'),owner.address,'pricer owner');
-              equal(await call(pricer,'getExchangeRate'),parseEther(measuring?'164632':'1'),'fixture exchange rate');
+              equal(await call(pricer,'getExchangeRate'),parseEther('1'),'fixture exchange rate');
               const mint = await wallet.writeContract({address:cyd.address,abi:cyd.abi,functionName:'mint',args:[owner.address,parseEther(measuring?'100000000':'1000000')]});
               if ((await pub.waitForTransactionReceipt({hash:mint})).status !== 'success') throw Error('Fixture mint failed');
               const oldRollup = process.env.CYD_OLD_ROLLUP;
@@ -1252,7 +1252,7 @@ jobs:
               equal(bridgeToken,cyd.address,'on-chain native token');
               equal(stakeToken,cyd.address,'on-chain stake token');
               equal(configuredPricer,pricer.address,'on-chain fee pricer');
-              const result={parentChainId:412346,childChainId:333334,rollup:deployed.rollup,bridge:deployed.bridge,inbox:deployed.inbox,sequencerInbox:deployed['sequencer-inbox'],nativeToken:bridgeToken,stakeToken,feeTokenPricer:configuredPricer,cydDeploymentHash:cyd.hash,pricerDeploymentHash:pricer.hash,testRate:parseEther(measuring?'164632':'1').toString(),wasmModuleRoot,scope:'disposable core deployment only; upstream unmodified BoLD templates, no child node startup or public deployment'};
+              const result={parentChainId:412346,childChainId:333334,rollup:deployed.rollup,bridge:deployed.bridge,inbox:deployed.inbox,sequencerInbox:deployed['sequencer-inbox'],nativeToken:bridgeToken,stakeToken,feeTokenPricer:configuredPricer,cydDeploymentHash:cyd.hash,pricerDeploymentHash:pricer.hash,testRate:parseEther('1').toString(),wasmModuleRoot,scope:'disposable core deployment only; upstream unmodified BoLD templates, no child node startup or public deployment'};
               writeFileSync(resolve(process.env.CYD_EVIDENCE,'cyd-local-genesis.json'),JSON.stringify(result,null,2));
               console.log('CYD genesis deployment verified',JSON.stringify(result));
               if (['deployment-gas','cyd-runtime','cyd-replay','cyd-pricing','fee-runtime'].includes(process.env.COMPONENT)) {
@@ -1337,23 +1337,11 @@ jobs:
                     git apply --unidiff-zero --check ../patches/ybb-deployment-v3.patch
                     git apply --unidiff-zero ../patches/ybb-deployment-v3.patch
                     yarn add --dev --exact @arbitrum/sdk@4.0.5
-                    # SDK 4.0.5 defaults the hypothetical retryable estimation deposit to 1 native token.
-                    # At the approved CYD conversion rate this is too low. Increase only the simulation
-                    # deposit passed to NodeInterface, not the actual retryable payment.
+                    # Diagnostics only; preserve the qualified upstream deployment sequence.
                     python3 - <<'PY'
           import pathlib
           p=pathlib.Path("scripts/atomicTokenBridgeDeployer.ts")
           s=p.read_text()
-          start=s.index("export const getEstimateForDeployingFactory =")
-          end=s.index("export const getSigner",start)
-          t=s[start:end]
-          marker="  const deployFactoryGasParams = await l1ToL2MsgGasEstimate.estimateAll("
-          assert t.count(marker)==1
-          t=t.replace(marker,"""  const originalEstimate = l1ToL2MsgGasEstimate.estimateRetryableTicketGasLimit.bind(l1ToL2MsgGasEstimate)
-            l1ToL2MsgGasEstimate.estimateRetryableTicketGasLimit = (data, deposit) =>
-              originalEstimate(data, deposit ?? ethers.utils.parseEther('10000').add(data.l2CallValue))
-          """+marker)
-          s=s[:start]+t+s[end:]
           # Keep the normal redemption behavior. Record submitted parameters and
           # actual creation/automatic-redeem evidence even when waitForStatus fails.
           marker="  /// wait for execution of both tickets"
@@ -1416,15 +1404,6 @@ jobs:
               }
               saveDiagnostic()
             }''')
-          # Price retryables using the current configured floor as well as the RPC quote.
-          # This is the actual transaction bid and matching fee-token payment, not an estimate-only override.
-          marker="  const gasPrice = await l2Provider.getGasPrice()"
-          assert s.count(marker)==1
-          s=s.replace(marker,'''  const quotedGasPrice = await l2Provider.getGasPrice()
-            const gasInfo = new ethers.Contract('0x000000000000000000000000000000000000006c', ['function getMinimumGasPrice() view returns(uint256)'], l2Provider)
-            const minimumGasPrice = await gasInfo.getMinimumGasPrice()
-            const gasPrice = quotedGasPrice.gte(minimumGasPrice) ? quotedGasPrice : minimumGasPrice
-            console.log('Retryable fee quote',JSON.stringify({quoted:quotedGasPrice.toString(),minimum:minimumGasPrice.toString(),bid:gasPrice.toString()}))''')
           p.write_text(s)
           PY
                     yarn build
@@ -1443,58 +1422,7 @@ jobs:
             const token=new ethers.Contract(g.nativeToken,['function balanceOf(address) view returns(uint256)'],parent);
             const before=await token.balanceOf(a.address);
             const childStart=await child.getBlockNumber();
-            // Set the approved initial child gas-price floor before bridge retryable estimates.
-            const floor=ethers.BigNumber.from('3000000000000');
-            const arbOwner=new ethers.Contract('0x0000000000000000000000000000000000000070',['function setMinimumL2BaseFee(uint256)','function setL2BaseFee(uint256)'],childWallet);
-            // Explicit EIP-1559 fee cap for the fee-transition transactions only.
-            // A stale RPC quote can be below the next block's base fee even after the receipt arrives.
-            const initFees={maxFeePerGas:floor.mul(2),maxPriorityFeePerGas:ethers.constants.Zero};
-            const ready={requestedFloor:floor.toString(),initFeeCap:initFees.maxFeePerGas.toString(),stages:[]};
-            const saveReady=()=>fs.writeFileSync(path.join(ev,'deployment-fee-readiness.json'),JSON.stringify(ready,null,2));
-            const record=async(stage,receipt)=>{
-              const block=await child.getBlock('latest');
-              ready.stages.push({stage,receipt,gasPrice:(await child.getGasPrice()).toString(),block:block.number,baseFee:block.baseFeePerGas?.toString()});
-              saveReady();
-              console.log('Child fee stage',JSON.stringify({stage,hash:receipt?.transactionHash,gasPrice:ready.stages[ready.stages.length-1].gasPrice,baseFee:block.baseFeePerGas?.toString()}));
-            };
-            try {
-              await record('initial');
-              // Set the current base fee first to avoid expensive data-gas conversion
-              // during a read-only call in the intermediate pricing state.
-              const currentFirst=await (await arbOwner.setL2BaseFee(floor)).wait();
-              if(currentFirst.status!==1)throw Error('Child current fee initialization failed');
-              await record('current-initialized',currentFirst);
-              const feeReceipt=await (await arbOwner.setMinimumL2BaseFee(floor,initFees)).wait();
-              if(feeReceipt.status!==1)throw Error('Child minimum fee configuration failed');
-              await record('minimum-initialized',feeReceipt);
-              // The pricing model may recalculate the current base fee at a block boundary.
-              // Reassert the current value after the floor, before making any precompile read.
-              if((await child.getGasPrice()).lt(floor)){
-                const currentAgain=await (await arbOwner.setL2BaseFee(floor,initFees)).wait();
-                if(currentAgain.status!==1)throw Error('Child current fee reconciliation failed');
-                await record('current-reconciled',currentAgain);
-              }
-              // Poll the actual block price before calling a precompile or estimating a retryable.
-              for(let n=0;n<60;n++){
-                const block=await child.getBlock('latest');
-                const price=await child.getGasPrice();
-                if(block.baseFeePerGas?.gte(floor)&&price.gte(floor))break;
-                if(n===59)throw Error('Fee convergence timed out: block='+block.number+' baseFee='+block.baseFeePerGas+' quote='+price);
-                await new Promise(resolve=>setTimeout(resolve,1000));
-              }
-              const gasInfo=new ethers.Contract('0x000000000000000000000000000000000000006c',['function getMinimumGasPrice() view returns(uint256)'],child);
-              ready.minimum=(await gasInfo.getMinimumGasPrice()).toString();
-              ready.gasPrice=(await child.getGasPrice()).toString();
-              ready.latestBaseFee=(await child.getBlock('latest')).baseFeePerGas?.toString();
-              ready.minimumFeeTx=feeReceipt.transactionHash;
-              saveReady();
-              if(!ethers.BigNumber.from(ready.minimum).eq(floor)||ethers.BigNumber.from(ready.gasPrice).lt(floor))throw Error('Child fee configuration has not converged');
-              console.log('Child fee readiness',JSON.stringify({minimum:ready.minimum,gasPrice:ready.gasPrice,latestBaseFee:ready.latestBaseFee}));
-            } catch(e) {
-              ready.error=String(e.message||e);
-              saveReady();
-              throw e;
-            }
+            // Bootstrap with the already-qualified default Nitro fee settings and 1:1 pricer.
             Object.assign(process.env,{BASECHAIN_RPC:'http://127.0.0.1:8547',ORBIT_RPC:'http://127.0.0.1:8649',BASECHAIN_DEPLOYER_KEY:a.key,BASECHAIN_WETH:process.env.PARENT_WETH_OVERRIDE,ROLLUP_ADDRESS:g.rollup,ROLLUP_OWNER:a.address});
             const {deployTokenBridgeCreator}=require('./scripts/deployment/deployTokenBridgeCreator');
             const {l1TokenBridgeCreator}=await deployTokenBridgeCreator(false);
@@ -1513,9 +1441,44 @@ jobs:
             const w=await wrapped(process.env.WCYD_ARTIFACT,[]);
             // Qualification-only terms reused from prior wrapped-native fixture. Production fee recipient/terms are not selected.
             const x=await wrapped(process.env.WCYDX_ARTIFACT,[w.address,'CurveYield Vault','wCYDx',a.address,a.address,ethers.utils.parseEther('0.01'),2,4]);
-            const info={bridgeCreator:l1TokenBridgeCreator.address,network:l2Network,w,x,childStart,parentCydRetryableDebit:before.sub(after).toString(),feeConfigHash:ready.minimumFeeTx};
+            const info={bridgeCreator:l1TokenBridgeCreator.address,network:l2Network,w,x,childStart,parentCydRetryableDebit:before.sub(after).toString(),bootstrapExchangeRate:g.testRate};
             fs.writeFileSync(path.join(ev,'deployment-bridge.json'),JSON.stringify(info,null,2));
             console.log('Deployment bridge and wrappers verified',JSON.stringify(info));
+            // Final economics are applied only after the bridge is fully deployed.
+            // Keep a separate outcome and persist bridge success before changing pricing.
+            const pricingPath=path.join(ev,'deployment-fee-readiness.json');
+            const pricing={complete:false,requestedFloor:'3000000000000',requestedRate:ethers.utils.parseEther('164632').toString()};
+            const savePricing=()=>fs.writeFileSync(pricingPath,JSON.stringify(pricing,null,2));
+            savePricing();
+            try {
+              const floor=ethers.BigNumber.from(pricing.requestedFloor);
+              const arbOwner=new ethers.Contract('0x0000000000000000000000000000000000000070',['function setMinimumL2BaseFee(uint256)'],childWallet);
+              const gasInfo=new ethers.Contract('0x000000000000000000000000000000000000006c',['function getMinimumGasPrice() view returns(uint256)'],child);
+              const pricer=new ethers.Contract(g.feeTokenPricer,['function getExchangeRate() view returns(uint256)','function setExchangeRate(uint256)'],parentWallet);
+              pricing.minimumFeeReceipt=await (await arbOwner.setMinimumL2BaseFee(floor)).wait();
+              savePricing();
+              if(pricing.minimumFeeReceipt.status!==1)throw Error('Minimum fee update failed');
+              pricing.minimum=(await gasInfo.getMinimumGasPrice()).toString();
+              savePricing();
+              if(!ethers.BigNumber.from(pricing.minimum).eq(floor))throw Error('Minimum fee readback mismatch');
+              // Do not change the parent conversion rate until the floor is visible in a subsequent child block.
+              const probe=await childWallet.sendTransaction({to:a.address,value:0,maxFeePerGas:floor.mul(2),maxPriorityFeePerGas:0});
+              pricing.postFloorReceipt=await probe.wait();
+              const block=await child.getBlock(pricing.postFloorReceipt.blockNumber);
+              pricing.childBlockBaseFee=block.baseFeePerGas?.toString();
+              savePricing();
+              if(pricing.postFloorReceipt.status!==1||!block.baseFeePerGas?.gte(floor))throw Error('Child fee floor not active in subsequent block');
+              pricing.rateReceipt=await (await pricer.setExchangeRate(pricing.requestedRate)).wait();
+              pricing.rate=(await pricer.getExchangeRate()).toString();
+              pricing.complete=pricing.rateReceipt.status===1&&pricing.rate===pricing.requestedRate;
+              savePricing();
+              if(!pricing.complete)throw Error('Parent conversion rate readback mismatch');
+              console.log('Post-bridge pricing verified',JSON.stringify({minimum:pricing.minimum,blockBaseFee:pricing.childBlockBaseFee,rate:pricing.rate}));
+            }catch(e){
+              pricing.error=String(e.message||e);
+              savePricing();
+              throw e;
+            }
           };
           run().catch(e=>{console.error(e.message);process.exitCode=1});
           JS
