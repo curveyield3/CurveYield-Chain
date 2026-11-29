@@ -1,5 +1,5 @@
-# v36 — Phase 0.0 bounded Nitro qualification
-name: Nitro resource qualification v36
+# v37 — Phase 0.0 bounded Nitro qualification
+name: Nitro resource qualification v37
 on:
   workflow_dispatch:
     inputs:
@@ -1335,8 +1335,8 @@ jobs:
                     cd bridge/upstream
                     yarn install --frozen-lockfile
                     yarn build
-                    cp ../deploy-direct-ybb-v4.js scripts/deploy-direct-ybb-v4.js
-                    node scripts/deploy-direct-ybb-v4.js --nitro
+                    cp ../deploy-direct-ybb-v5.js scripts/deploy-direct-ybb-v5.js
+                    node scripts/deploy-direct-ybb-v5.js --nitro
                   ) 2>&1 | tee evidence/deployment-bridge.log
                   test -s evidence/deployment-bridge.json
                   test -s evidence/deployment-bridge-smoke.json
@@ -1769,7 +1769,7 @@ jobs:
                 cd bridge/upstream
                 yarn install --frozen-lockfile
                 yarn build
-                cp ../deploy-direct-ybb-v4.js scripts/deploy-direct-ybb-v4.js
+                cp ../deploy-direct-ybb-v5.js scripts/deploy-direct-ybb-v5.js
                 rpc=https://arb1.arbitrum.io/rpc
                 export YBB_FORK_BLOCK=$(cast block-number --rpc-url "$rpc")
                 export YBB_GAS_PRICE=$(cast gas-price --rpc-url "$rpc")
@@ -1783,7 +1783,7 @@ jobs:
                   if cast chain-id --rpc-url http://127.0.0.1:18545 >/dev/null 2>&1 && cast chain-id --rpc-url http://127.0.0.1:18546 >/dev/null 2>&1; then break; fi
                   sleep 2
                 done
-                node scripts/deploy-direct-ybb-v4.js
+                node scripts/deploy-direct-ybb-v5.js
                 test -s "$YBB_EVIDENCE/direct-ybb-gas.json"
               ) 2>&1 | tee evidence/direct-ybb.log
               ;;
