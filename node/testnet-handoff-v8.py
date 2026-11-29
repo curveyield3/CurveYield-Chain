@@ -27,7 +27,7 @@ POSTER = "0xbf1fab164d8ae70e7f62580bb7dccd6dd25aa968"
 NODE = "cy-live-handoff"
 DB = T/"handoff-db"
 SNAP = T/"handoff-snapshot"
-DB_DIRS = ("arbitrumdata","l2chaindata","nodes")
+DB_DIRS = ("arbitrumdata","l2chaindata")
 FIELDS = ("hash","stateRoot","receiptsRoot","transactionsRoot")
 DEPOSIT = 100_000_000_000_000
 FUND = 300_000_000_000_000
@@ -62,7 +62,7 @@ def rpc(url, method, params=()):
 def num(url,method,params=()): return int(rpc(url,method,params),16)
 def selector(sig): return keccak(text=sig)[:4].hex()
 def gh(*args):
-    return subprocess.check_output(["gh",*args],text=True,stderr=subprocess.DEVNULL)
+    return subprocess.check_output(["gh",*args],text=True,stderr=subprocess.PIPE)
 def shell(*args): subprocess.run(args,check=True)
 def public_json(url):
     q=urllib.request.Request(url,headers={"Accept":"application/json","User-Agent":"CurveYield-handoff","Cache-Control":"no-cache"})
@@ -109,8 +109,9 @@ def artifact(name,run=None):
     path=f"repos/{REPO}/contents/handoff-evidence/{name}.json"
     try:
         item=json.loads(gh("api","-X","GET",path,"-f","ref="+BRANCH))
-    except subprocess.CalledProcessError:
-        return None
+    except subprocess.CalledProcessError as e:
+        if "HTTP 404" in (e.stderr or ""): return None
+        raise RuntimeError("Campaign evidence read failed: "+(e.stderr or "").strip()[:180]) from None
     value=json.loads(base64.b64decode(item["content"]))
     assert value["campaign"]==CAMPAIGN and value["repository"]==producer
     rid=str(value["run"])
@@ -178,6 +179,17 @@ def fund():
         assert r and r["status"]=="0x1" and r["from"].lower()==acct.address.lower() and r["to"].lower()==INBOX.lower()
         (E/"deposit.json").write_text(json.dumps(d,indent=2)+"\n")
         print("Reusing verified campaign deposit "+d["tx"],flush=True)
+        return
+    reuse=os.environ.get("REUSE_DEPOSIT_TX","").strip()
+    if reuse:
+        assert len(reuse)==66 and reuse.startswith("0x")
+        tx=rpc(PARENT,"eth_getTransactionByHash",[reuse])
+        r=rpc(PARENT,"eth_getTransactionReceipt",[reuse])
+        assert tx and r and r["status"]=="0x1" and r["from"].lower()==acct.address.lower() and r["to"].lower()==INBOX
+        assert int(tx["value"],16)==DEPOSIT and tx["input"].lower()=="0x"+selector("depositEth()")
+        safe=rpc(PARENT,"eth_getBlockByNumber",["safe",False])
+        assert int(safe["number"],16)>=int(r["blockNumber"],16)
+        put("deposit",{"tx":reuse,"receipt":r,"sender":acct.address,"valueWei":str(DEPOSIT),"reused":True})
         return
     def balance():
         b=num(PARENT,"eth_getBalance",[acct.address,"latest"])
@@ -407,7 +419,8 @@ def standby():
     put("synced",wait("Independent canonical synchronization",lambda:match(check)))
 def stop_a():
     check=get("checkpoint")
-    rid,synced=wait("Successor independent synchronization",lambda:artifact("synced-2"))
+    rid,synced=wait("Successor independent synchronization",lambda:artifact("synced-2"),pause=10)
+    print("Successor synchronization evidence received from run "+rid,flush=True)
     assert synced["predecessor"]==RUN and synced["block"]==check["block"]
     def final():
         node_identity()
@@ -415,11 +428,13 @@ def stop_a():
         if batch_count()<=batch_for(head): return None
         return block_ref(head)
     final_ref=wait("Incumbent published final head",final)
+    print("Final published head confirmed "+str(final_ref["number"]),flush=True)
     shell("docker","stop","--time","30",NODE)
     assert not running()
     put("released",{"run":RUN,"successor":rid,"checkpoint":check,"finalHead":final_ref,"stopped":True,"epoch":time.time(),"elapsedSeconds":time.monotonic()-get("ready")["readyMonotonic"]})
 def promote():
-    rel=wait("Incumbent released active authority",lambda:artifact("released-1",PREDECESSOR))[1]
+    rel=wait("Incumbent released active authority",lambda:artifact("released-1",PREDECESSOR),pause=10)[1]
+    print("Incumbent release evidence received",flush=True)
     assert rel["run"]==PREDECESSOR and rel["successor"]==RUN and rel["stopped"]
     def terminated():
         r=json.loads(gh("api",f"repos/{REPO}/actions/runs/{PREDECESSOR}"))
