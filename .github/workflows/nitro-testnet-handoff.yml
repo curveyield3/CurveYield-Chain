@@ -1,5 +1,5 @@
-# v7 — finite live testnet node; driver in Contract-Automation
-name: CurveYield live testnet node v7
+# v8 — finite live testnet node; driver in Contract-Automation
+name: CurveYield live testnet node v8
 on:
   workflow_dispatch:
     inputs:
@@ -27,23 +27,23 @@ on:
   push:
     paths:
       - '.github/workflows/nitro-testnet-handoff.yml'
-      - 'node/testnet-handoff-v8.py'
+      - 'node/testnet-handoff-v9.py'
 permissions:
   contents: read
 jobs:
   testnet-handoff-node:
-    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.event.head_commit.message == 'Live testnet handoff repair and restart campaign 4618771003205')
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.event.head_commit.message == 'Live testnet handoff correct canonical published head campaign 4618771003206')
     runs-on: ubuntu-latest
     timeout-minutes: 360
     concurrency:
-      group: curveyield-7733-handoff-${{ inputs.campaign || '4618771003205' }}-${{ inputs.stage || '1' }}
+      group: curveyield-7733-handoff-${{ inputs.campaign || '4618771003206' }}-${{ inputs.stage || '1' }}
       cancel-in-progress: false
     permissions:
       contents: write
       actions: write
     env:
       GH_TOKEN: ${{ github.token }}
-      CAMPAIGN: ${{ inputs.campaign || '4618771003205' }}
+      CAMPAIGN: ${{ inputs.campaign || '4618771003206' }}
       STAGE: ${{ inputs.stage || '1' }}
       PREDECESSOR: ${{ inputs.predecessor || '0' }}
       SENDER: ${{ inputs.sender }}
@@ -52,12 +52,12 @@ jobs:
         if: github.event_name == 'push'
         run: |
           set -euo pipefail
-          for id in 46190652062 46189162153; do
+          for id in 46206650410 46190652062 46189162153; do
             if [ "$(gh run view "$id" --repo "$GITHUB_REPOSITORY" --json status --jq .status)" != completed ]; then
               gh run cancel "$id" --repo "$GITHUB_REPOSITORY"
             fi
           done
-          for id in 46190652062 46189162153; do
+          for id in 46206650410 46190652062 46189162153; do
             while [ "$(gh run view "$id" --repo "$GITHUB_REPOSITORY" --json status --jq .status)" != completed ]; do
               sleep 5
             done
@@ -168,10 +168,10 @@ jobs:
           if [ "$STAGE" = 2 ]; then [[ "$SENDER" =~ ^0x[0-9a-fA-F]{40}$ ]]; fi
           python3 -m pip install --quiet eth-account==0.13.7
           docker build -t cy-testnet-observer node
-          python3 node/testnet-handoff-v8.py init
+          python3 node/testnet-handoff-v9.py init
       - name: Capture consistent snapshot before active processing
         if: env.STAGE == '1'
-        run: python3 node/testnet-handoff-v8.py snapshot
+        run: python3 node/testnet-handoff-v9.py snapshot
       - uses: actions/upload-artifact@v4
         if: env.STAGE == '1'
         with:
@@ -182,7 +182,7 @@ jobs:
           retention-days: 7
       - name: Synchronize replacement against predecessor's published state
         if: env.STAGE == '2'
-        run: python3 node/testnet-handoff-v8.py standby
+        run: python3 node/testnet-handoff-v9.py standby
       - uses: actions/upload-artifact@v4
         if: env.STAGE == '2'
         with:
@@ -192,7 +192,7 @@ jobs:
           retention-days: 1
       - name: Promote replacement only after incumbent has exited
         if: env.STAGE == '2'
-        run: python3 node/testnet-handoff-v8.py promote
+        run: python3 node/testnet-handoff-v9.py promote
       - uses: actions/upload-artifact@v4
         if: env.STAGE == '2'
         with:
@@ -201,7 +201,7 @@ jobs:
           if-no-files-found: error
           retention-days: 1
       - name: Record active live node readiness after snapshot transfer
-        run: python3 node/testnet-handoff-v8.py ready
+        run: python3 node/testnet-handoff-v9.py ready
       - uses: actions/upload-artifact@v4
         with:
           name: handoff-${{ env.CAMPAIGN }}-ready-${{ env.STAGE }}
@@ -209,7 +209,7 @@ jobs:
           if-no-files-found: error
           retention-days: 1
       - name: Process driver test transaction and dispatch successor at five minutes
-        run: python3 node/testnet-handoff-v8.py process
+        run: python3 node/testnet-handoff-v9.py process
       - uses: actions/upload-artifact@v4
         with:
           name: handoff-${{ env.CAMPAIGN }}-checkpoint-${{ env.STAGE }}
@@ -218,7 +218,7 @@ jobs:
           retention-days: 1
       - name: Release incumbent only after replacement synchronizes
         if: env.STAGE == '1'
-        run: python3 node/testnet-handoff-v8.py release
+        run: python3 node/testnet-handoff-v9.py release
       - uses: actions/upload-artifact@v4
         if: env.STAGE == '1'
         with:

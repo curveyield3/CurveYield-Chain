@@ -40,6 +40,10 @@ def put(name, obj):
         publish(name+"-"+str(STAGE),obj)
     return obj
 def get(name): return json.loads((E/(name+".json")).read_text())
+class RpcError(RuntimeError):
+    def __init__(self, method, code, message):
+        self.method,self.code,self.message=method,code,message
+        super().__init__(f"{method} RPC error {code}: {message[:180]}")
 _parent_next=0.0
 def rpc(url, method, params=()):
     global _parent_next
@@ -50,7 +54,9 @@ def rpc(url, method, params=()):
             _parent_next=time.monotonic()+1.0
         try:
             with urllib.request.urlopen(q,timeout=25) as res: out=json.load(res)
-            if "result" not in out: raise RuntimeError(method+" RPC error: "+str(out.get("error",{}).get("code","unknown")))
+            if "result" not in out:
+                error=out.get("error",{})
+                raise RpcError(method,error.get("code"),str(error.get("message","unknown")))
             return out["result"]
         except urllib.error.HTTPError as e:
             if url!=PARENT or e.code!=429 or attempt==6: raise
@@ -244,13 +250,32 @@ def file_digest(path):
     with path.open("rb") as f: return hashlib.file_digest(f,"sha256").hexdigest()
 def snapshot_config():
     return {p:file_digest(pathlib.Path(p)) for p in ("node/Dockerfile","node/observer-v2.json")}
+def published_head(minimum=1):
+    node_identity()
+    latest=num(CHILD,"eth_blockNumber")
+    if latest<minimum: return None
+    count=batch_count()
+    def posted(n):
+        try: return batch_for(n)<count
+        except RpcError as e:
+            # NodeInterface deliberately reverts for blocks without a published batch.
+            # Do not mistake transport errors or unrelated RPC failures for that condition.
+            if e.method=="eth_call" and e.code in (-32000,3) and "revert" in e.message.lower():
+                return False
+            raise
+    if not posted(minimum): return None
+    lo,hi=minimum,latest
+    while lo<hi:
+        mid=(lo+hi+1)//2
+        if posted(mid): lo=mid
+        else: hi=mid-1
+    ref=block_ref(lo)
+    if ref is None: return None
+    return {"block":ref,"batch":batch_for(lo),"observedLatest":latest,"parentBatchCount":count}
 def snapshot_head():
     node_identity()
     if rpc(CHILD,"eth_syncing") is not False: return None
-    n=num(CHILD,"eth_blockNumber")
-    batch=batch_for(n)
-    if batch_count()!=batch+1: return None
-    return {"block":block_ref(n),"batch":batch}
+    return published_head()
 def clean_stop():
     shell("docker","stop","--time","-1",NODE)
     status=json.loads(subprocess.check_output(["docker","inspect","--format","{{json .State}}",NODE],text=True))
@@ -423,12 +448,12 @@ def stop_a():
     print("Successor synchronization evidence received from run "+rid,flush=True)
     assert synced["predecessor"]==RUN and synced["block"]==check["block"]
     def final():
-        node_identity()
-        head=num(CHILD,"eth_blockNumber")
-        if batch_count()<=batch_for(head): return None
-        return block_ref(head)
-    final_ref=wait("Incumbent published final head",final)
-    print("Final published head confirmed "+str(final_ref["number"]),flush=True)
+        if not match(check): return None
+        return published_head(check["block"]["number"])
+    final=wait("Incumbent published final head",final)
+    final_ref=final["block"]
+    put("published-head",final)
+    print("Final published head confirmed "+str(final_ref["number"])+"; observed local head "+str(final["observedLatest"]),flush=True)
     shell("docker","stop","--time","30",NODE)
     assert not running()
     put("released",{"run":RUN,"successor":rid,"checkpoint":check,"finalHead":final_ref,"stopped":True,"epoch":time.time(),"elapsedSeconds":time.monotonic()-get("ready")["readyMonotonic"]})
