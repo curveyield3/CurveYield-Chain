@@ -1,5 +1,5 @@
-# v20 — retained artifact and factory verification; finite startup preserved
-name: CurveYield bounded node handoff v20
+# v21 — retained artifact and factory verification; finite startup preserved
+name: CurveYield bounded node handoff v21
 on:
   workflow_dispatch:
     inputs:
@@ -27,7 +27,7 @@ on:
       mainnet_config:
         description: Versioned mainnet configuration path
         type: string
-        default: bridge/config-v87.json
+        default: bridge/config-v88.json
       mainnet_deployment:
         description: Receipt-derived mainnet plan path (no credentials)
         type: string
@@ -83,7 +83,7 @@ jobs:
           path: evidence/
           retention-days: 30
   mainnet-validator-build:
-    if: github.event_name == 'workflow_dispatch' && inputs.profile == 'mainnet-validator-build'
+    if: (github.event_name == 'workflow_dispatch' && inputs.profile == 'mainnet-validator-build') || (github.event_name == 'push' && github.event.head_commit.message == 'Qualify replacement validator credential and build genesis-fixed Nitro')
     runs-on: ubuntu-latest
     timeout-minutes: 120
     permissions:
@@ -121,6 +121,7 @@ jobs:
           docker cp "$cid:/workspace/target/bin/nitro" "$GITHUB_WORKSPACE/evidence/nitro-genesis-fixed"
           cd "$GITHUB_WORKSPACE/evidence"
           chmod 755 nitro-genesis-fixed
+          docker run --rm --mount "type=bind,source=$PWD/nitro-genesis-fixed,target=/usr/local/bin/nitro,readonly" offchainlabs/nitro-node:v3.12.4-960ca0a@sha256:bb490fc886460c57f8d10f0cd8df9fc2180ba790583f0c35d89302d954218017 --version
           sha256sum nitro-genesis-fixed > SHA256SUMS
           python3 - "$patch" <<'PY'
           import hashlib,json,os,sys
@@ -217,7 +218,7 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
   mainnet-signer-preflight:
-    if: (github.event_name == 'workflow_dispatch' && inputs.profile == 'mainnet-signer-preflight') || (github.event_name == 'push' && github.event.head_commit.message == 'Verify designated production node signer for mainnet launch preparation' || github.event_name == 'push' && github.event.head_commit.message == 'Verify existing production and validator credentials')
+    if: (github.event_name == 'workflow_dispatch' && inputs.profile == 'mainnet-signer-preflight') || (github.event_name == 'push' && github.event.head_commit.message == 'Verify designated production node signer for mainnet launch preparation' || github.event_name == 'push' && github.event.head_commit.message == 'Verify existing production and validator credentials') || (github.event_name == 'push' && github.event.head_commit.message == 'Qualify replacement validator credential and build genesis-fixed Nitro')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -235,7 +236,7 @@ jobs:
           import json, os
           from pathlib import Path
           from eth_account import Account
-          config = json.loads(Path('bridge/config-v80.json').read_text())
+          config = json.loads(Path('bridge/config-v88.json').read_text())
           roles = config['mainnet']['deploymentPreparation']['roles']
           assert config['mainnet']['parentChainId'] == 42161 and config['mainnet']['childChainId'] == 7333
           assert roles['nodeSignerSecret'] == 'NODE_PRODUCTION_SIGNER'
@@ -258,6 +259,8 @@ jobs:
           except (ValueError, TypeError):
               raise SystemExit('Invalid VALIDATOR_SIGNER format') from None
           del raw
+          if validator.lower() != roles['privateValidator'].lower():
+              raise SystemExit('VALIDATOR_SIGNER does not match replacement validator address')
           if validator.lower() == address.lower():
               raise SystemExit('Active validator must differ from batch poster')
           print(json.dumps({'chainId':7333,'parentChainId':42161,'signer':address,'validator':validator,'matchesBatchPosterAndSequencer':True,'distinctValidator':True,'signed':False,'broadcast':False}))
