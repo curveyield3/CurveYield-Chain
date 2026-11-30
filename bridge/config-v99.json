@@ -1564,22 +1564,25 @@
               "paidFeeWei": "16274354586000",
               "runtimeCodeBytes": 2202,
               "exactCalldata": true
+            },
+            "bridge:parent:custom": {
+              "transactionHash": "0x43a9c88b5d39af6d1b0743bdbb0935dd968f16ae44f158acd9e8030239c3d5c8",
+              "contractAddress": "0xbcc7a976ae0f413e3570cb68fbdfa4fbca2c996c",
+              "status": 1,
+              "nonce": 14,
+              "blockNumber": 528885171,
+              "blockHash": "0x83cc7be333c4dfe53468c0653c5faf01d28692a45c53d2660833746951164b83",
+              "gasUsed": 764774,
+              "effectiveGasPriceWei": 20010000,
+              "paidFeeWei": "15303127740000",
+              "runtimeCodeBytes": 2202,
+              "exactCalldata": true
             }
           },
           "artifactId": 15394750282,
-          "artifactSha256": "fb6407c9d1b828db59e04e0a8438e25884b83d005915f201a0b6aab8c0475a94",
-          "pending": {
-            "id": "bridge:parent:custom",
-            "nonce": 14,
-            "expected": "0xbcC7a976ae0F413E3570CB68FBDfA4fbCa2c996c",
-            "intentSha256": "0x1c4ba2f3ffbc44962299539a6833c9a1acc2f65a44c4c78017239d75a9f00bf1",
-            "gasLimit": "950000",
-            "maxFeePerGasWei": "22047145",
-            "maxPriorityFeePerGasWei": "0",
-            "operationId": "cy7333-ybb-custom-nonce14"
-          }
+          "artifactSha256": "fb6407c9d1b828db59e04e0a8438e25884b83d005915f201a0b6aab8c0475a94"
         },
-        "next": "Parent standard gateway proxy mined and verified; continue parent custom gateway proxy at nonce 14."
+        "next": "Parent custom gateway proxy mined and verified; continue parent vault factory proxy at nonce 15."
       },
       "actualStartupPreparation": {
         "manifest": "node/mainnet-launch-v1.json",
