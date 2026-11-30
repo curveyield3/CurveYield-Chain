@@ -1404,9 +1404,28 @@
             "gasLimit": 500000,
             "simulationReturn": "0xa",
             "status": "prepared"
+          },
+          "depositReceipt": {
+            "transactionHash": "0x1ac8ff3f2ed6a93cd248c2137731c275cf09b3fb7e03fcda339b49b74f54a92e",
+            "status": 1,
+            "nonce": 6,
+            "blockNumber": 528878074,
+            "gasUsed": 118617,
+            "effectiveGasPriceWei": 20010000,
+            "feePaidWei": "2373526170000",
+            "maxFeePerGasWei": "22047145",
+            "priorityFeeWei": "0",
+            "parentSignerCydWei": "0",
+            "bridgeCydWei": "10000124708400000000000",
+            "parentDebitWei": "10000000000000000000000",
+            "bridgeCreditWei": "10000000000000000000000",
+            "delayedMessageIndex": 10,
+            "childSignerNativeWei": "0",
+            "childCreditStatus": "pending",
+            "remainingSignerEthWei": "479505540506000"
           }
         },
-        "next": "Native approval mined and allowance verified. Execute prepared deposit once; verify receipt and exact parent/bridge/child balance deltas. Preserve active main revision."
+        "next": "Native CYD deposit mined; exact parent debit and bridge credit verified. Await and verify child native credit before subsequent bridge deployment. Never repeat the deposit."
       },
       "actualStartupPreparation": {
         "manifest": "node/mainnet-launch-v1.json",
