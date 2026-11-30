@@ -1,5 +1,5 @@
-# v43 — use pinned native ArbOS execution engine for live fork; original runner unchanged
-name: Nitro resource qualification v43
+# v44 — explicit u64 type for simulation parent block coordinate
+name: Nitro resource qualification v44
 on:
   workflow_dispatch:
     inputs:
@@ -2016,6 +2016,9 @@ jobs:
                               let root_l1 = u64::from_be_bytes(mix.as_slice()[8..16].try_into().unwrap());
                               evm_env.block_env.number = U256::from(root_l1.saturating_add(block_number.saturating_sub(fork.block_number())));
                           }''')
+          anchor='        let env_block = evm_env.block_env.number.saturating_to();'
+          assert s.count(anchor)==1
+          s=s.replace(anchor,'        let env_block: u64 = evm_env.block_env.number.saturating_to();')
           anchor='        Some(self.get_fork().map_or(env_block, |fork| fork.block_number().max(env_block)))'
           assert s.count(anchor)==1
           s=s.replace(anchor,'''        if let Some(fork) = self.get_fork()
