@@ -40,7 +40,7 @@ permissions:
   contents: read
 jobs:
   mainnet-artifact-preflight:
-    if: (github.event_name == 'workflow_dispatch' && inputs.profile == 'mainnet-artifact-preflight') || (github.event_name == 'push' && github.event.head_commit.message == 'Verify retained mainnet artifacts and pinned factory bytecode v74')
+    if: (github.event_name == 'workflow_dispatch' && inputs.profile == 'mainnet-artifact-preflight') || (github.event_name == 'push' && github.event.head_commit.message == 'Verify retained mainnet artifacts and pinned factory bytecode v74') || (github.event_name == 'push' && github.ref == 'refs/heads/mainnet-rpc-origin-v1' && github.event.head_commit.message == 'Prepare exact production YBB intents from accepted v37 artifact')
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -51,6 +51,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Recover exact retained token and production pricer artifacts
+        if: ${{ !((github.event_name == 'push' && github.ref == 'refs/heads/mainnet-rpc-origin-v1' && github.event.head_commit.message == 'Prepare exact production YBB intents from accepted v37 artifact')) }}
         run: |
           set -euo pipefail
           mkdir -p evidence "$RUNNER_TEMP/accepted"
@@ -68,6 +69,7 @@ jobs:
           print("Prepared transaction IDs:",[x["id"] for x in d["transactions"]])
           PY
       - name: Compare live factory and templates with published v3.2.0 artifacts
+        if: ${{ !((github.event_name == 'push' && github.ref == 'refs/heads/mainnet-rpc-origin-v1' && github.event.head_commit.message == 'Prepare exact production YBB intents from accepted v37 artifact')) }}
         run: |
           set -euo pipefail
           cd "$RUNNER_TEMP/accepted"
@@ -76,6 +78,34 @@ jobs:
           cd "$GITHUB_WORKSPACE"
           cp "$RUNNER_TEMP/accepted/npm-package.json" evidence/npm-package.json
           python3 bridge/verify-factory-v1.py "$RUNNER_TEMP/accepted/$package"
+      - name: Recover production unsigned bridge intents using unchanged runner planner
+        if: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/mainnet-rpc-origin-v1' && github.event.head_commit.message == 'Prepare exact production YBB intents from accepted v37 artifact') }}
+        run: |
+          set -euo pipefail
+          mkdir -p evidence "$RUNNER_TEMP/accepted" "$RUNNER_TEMP/bridge-deps"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/15313043994/zip" > "$RUNNER_TEMP/accepted/v37.zip"
+          printf '%s  %s\n' '24c309717edef1d356f77be22a672af206cb5ef534583165cba2a4465ba5ed6f' "$RUNNER_TEMP/accepted/v37.zip" | sha256sum -c -
+          npm install --prefix "$RUNNER_TEMP/bridge-deps" --no-save --ignore-scripts ethers@5.7.2
+          export NODE_PATH="$RUNNER_TEMP/bridge-deps/node_modules"
+          node <<'NODE'
+          const fs=require('fs'),path=require('path'),os=require('os'),Module=require('module'),assert=require('assert').strict;
+          const file=path.resolve('bridge/deploy-mainnet-v2.js');
+          const source=fs.readFileSync(file,'utf8');
+          const last="main().catch(e=>{if(e!==pending){console.error(e.message);process.exitCode=1;}});";
+          assert.equal(source.split(last).length,2);
+          process.argv=[process.execPath,file,'--config','bridge/config-v99.json','--evidence-archive',path.join(process.env.RUNNER_TEMP,'accepted/v37.zip'),'--state',path.join(process.env.RUNNER_TEMP,'unsigned-only-state.json')];
+          const mod=new Module(file,module);mod.filename=file;mod.paths=Module._nodeModulePaths(path.dirname(file));
+          mod._compile(source.replace(last,'module.exports={bridgePlan};'),file);
+          const input={parentSender:'0x064256591313eeb86a84a5cbcc4c6460791b96dd',childSender:'0x064256591313eeb86a84a5cbcc4c6460791b96dd',parentNonce:7,childNonce:0,inbox:'0xde4d823525352007e64b9388d4b88bc1cfbba8bc',parentProxyAdmin:'0x7df52a01fa584c26b11b069611d7b7d29d5003e4',parentExecutor:'0xb610162fadcf2378eed64f83ab991f8eb5266752',childOwner:'0x9f2B20A772246960810045905B7daccf960eE288'};
+          const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'cy-bridge-plan-'));
+          (async()=>{try{
+            const q=await mod.exports.bridgePlan(tmp,input);
+            assert.equal(q.parent.length,10);assert.equal(q.child.length,19);
+            fs.writeFileSync('evidence/direct-ybb-production-plan.json',JSON.stringify(q,null,2)+'\n');
+            console.log('CY_PLAN_META '+JSON.stringify({input:q.input,addresses:q.addresses,cloneHash:q.cloneHash}));
+            for(const side of ['parent','child'])for(const t of q[side])console.log('CY_UNSIGNED_'+side+' '+JSON.stringify(t));
+          }finally{fs.rmSync(tmp,{recursive:true,force:true});}})().catch(e=>{console.error(e);process.exitCode=1;});
+          NODE
       - uses: actions/upload-artifact@v4
         if: always()
         with:
