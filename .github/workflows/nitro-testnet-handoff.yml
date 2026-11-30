@@ -156,11 +156,11 @@ jobs:
           if-no-files-found: error
           retention-days: 30
   mainnet-startup:
-    if: github.event_name == 'workflow_dispatch' && inputs.profile == 'mainnet-startup'
+    if: (github.event_name == 'workflow_dispatch' && inputs.profile == 'mainnet-startup') || (github.event_name == 'push' && github.ref == 'refs/heads/main' && github.event.head_commit.message == 'Start funded CurveYield mainnet 7333 handoff v24')
     runs-on: ubuntu-latest
     timeout-minutes: 360
     concurrency:
-      group: curveyield-7333-startup-${{ inputs.stage }}
+      group: curveyield-7333-startup-${{ inputs.stage || '1' }}
       cancel-in-progress: false
     permissions:
       contents: write
@@ -168,10 +168,10 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       CAMPAIGN: ${{ inputs.campaign || github.run_id }}
-      STAGE: ${{ inputs.stage }}
-      PREDECESSOR: ${{ inputs.predecessor }}
-      MAINNET_CONFIG: ${{ inputs.mainnet_config }}
-      MAINNET_DEPLOYMENT: ${{ inputs.mainnet_deployment }}
+      STAGE: ${{ inputs.stage || '1' }}
+      PREDECESSOR: ${{ inputs.predecessor || '0' }}
+      MAINNET_CONFIG: ${{ inputs.mainnet_config || 'bridge/config-v98.json' }}
+      MAINNET_DEPLOYMENT: ${{ inputs.mainnet_deployment || 'node/mainnet-launch-v1.json' }}
     steps:
       - uses: actions/checkout@v4
       - name: Install existing handoff dependencies and initialize evidence
