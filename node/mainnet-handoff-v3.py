@@ -260,7 +260,7 @@ def start_origin(token):
     with binary.open("rb") as f:
         if hashlib.file_digest(f,"sha256").hexdigest()!="97bb3b02d23a5980fc9c15a1a270e692da1923f103f920d5b16d4931d5ab55e7":
             raise SystemExit("Cloudflared binary digest mismatch")
-    env={**os.environ,"TUNNEL_TOKEN":token}
+    env={"PATH":os.environ.get("PATH","/usr/bin:/bin"),"TUNNEL_TOKEN":token}
     proc=subprocess.Popen([str(binary),"tunnel","--no-autoupdate","run"],env=env,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
     def stop():
         if proc.poll() is None:
