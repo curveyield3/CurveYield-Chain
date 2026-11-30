@@ -1541,7 +1541,17 @@
             }
           },
           "artifactId": 15394750282,
-          "artifactSha256": "fb6407c9d1b828db59e04e0a8438e25884b83d005915f201a0b6aab8c0475a94"
+          "artifactSha256": "fb6407c9d1b828db59e04e0a8438e25884b83d005915f201a0b6aab8c0475a94",
+          "pending": {
+            "id": "bridge:parent:router",
+            "nonce": 12,
+            "expected": "0x6A523739d9d3e794690587c0e643D221B5aeEFb0",
+            "intentSha256": "0xad0f3bdeba5af315b52febe1c817368275547aa93a4768931227f756b141ccac",
+            "gasLimit": "900000",
+            "maxFeePerGasWei": "22047145",
+            "maxPriorityFeePerGasWei": "0",
+            "operationId": "cy7333-ybb-router-nonce12"
+          }
         },
         "next": "All five parent YBB implementations mined and verified; continue parent router proxy at nonce 12."
       },
