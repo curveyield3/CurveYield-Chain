@@ -1325,8 +1325,8 @@
           "sha256": "97bb3b02d23a5980fc9c15a1a270e692da1923f103f920d5b16d4931d5ab55e7",
           "officialChecksumMatched": true,
           "githubSecret": "MAINNET_TUNNEL_TOKEN",
-          "githubSecretProvisioned": false,
-          "githubSecretVerification": "Repository Actions secrets settings inspected; MAINNET_TUNNEL_TOKEN absent"
+          "githubSecretProvisioned": true,
+          "githubSecretVerification": "Repository Actions secrets settings inspected after owner reported provisioning; MAINNET_TUNNEL_TOKEN present; value not read or validated"
         },
         "campaign": {
           "runId": 46412175815,
@@ -1335,7 +1335,7 @@
           "status": "in_progress",
           "preparationBranch": "mainnet-rpc-origin-v1"
         },
-        "next": "Securely provision GitHub Actions MAINNET_TUNNEL_TOKEN using Cloudflare and GitHub administrative interfaces; preserve incumbent/successor identical revisions until safe completion or authorized controlled transition. Verify canonical authenticated RPC, then resume existing production runner. No new transaction or workflow started."
+        "next": "GitHub Actions MAINNET_TUNNEL_TOKEN presence verified; preserve incumbent/successor identical revisions until safe completion or authorized controlled transition. Verify canonical authenticated RPC, then resume existing production runner. No new transaction or workflow started."
       },
       "actualStartupPreparation": {
         "manifest": "node/mainnet-launch-v1.json",
