@@ -155,7 +155,11 @@ def runtime(active=False):
             cfg["node"][section]["parent-chain-wallet"]={"private-key":raw.removeprefix("0x")}
     path=STATE/("active.json" if active else "observer.json")
     path.write_text(json.dumps(cfg)); path.chmod(0o444)
-    chain=STATE/"chain-info.json"; chain.write_text(json.dumps(info)); chain.chmod(0o444)
+    chain=STATE/"chain-info.json"
+    if chain.exists():
+        if json.loads(chain.read_text())!=info: raise SystemExit("Existing chain info differs from verified manifest")
+    else:
+        chain.write_text(json.dumps(info)); chain.chmod(0o444)
     h.DB.mkdir(exist_ok=True); h.DB.chmod(0o777)
     # Both observer and active generations use the same verified patched binary.
     binary=STATE/"nitro-genesis-fixed"
