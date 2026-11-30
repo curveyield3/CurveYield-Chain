@@ -5,7 +5,7 @@ Uses the existing testnet handoff transport/checkpoint/receipt helpers.
 No testnet credentials, test transaction driver, or disposable parent.
 Actual execution is explicitly dispatched after deployment; never on push.
 """
-import copy, datetime, hashlib, importlib.util, json, os, pathlib, re, subprocess, sys, time
+import atexit, copy, datetime, hashlib, importlib.util, json, os, pathlib, re, subprocess, sys, time
 import yaml
 from eth_account import Account
 from eth_abi import decode, encode
@@ -253,7 +253,25 @@ def init():
         # promote an unsynchronized observer or overlap active processes.
         h.wait("Successor canonical state and no pending operational nonces",lambda:canonical() if pending_clear() else None)
         record("mainnet-promotion-ready",{"predecessor":PREDECESSOR,"predecessorConclusion":done["conclusion"],"releaseRecorded":bool(release),"checkpoint":check["block"]})
+def start_origin(token):
+    if not token: return None
+    # Named tunnel must already be configured with Access and localhost-only RPC ingress.
+    binary=T/"cloudflared-mainnet"
+    with binary.open("rb") as f:
+        if hashlib.file_digest(f,"sha256").hexdigest()!="97bb3b02d23a5980fc9c15a1a270e692da1923f103f920d5b16d4931d5ab55e7":
+            raise SystemExit("Cloudflared binary digest mismatch")
+    env={**os.environ,"TUNNEL_TOKEN":token}
+    proc=subprocess.Popen([str(binary),"tunnel","--no-autoupdate","run"],env=env,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+    def stop():
+        if proc.poll() is None:
+            proc.terminate()
+            try: proc.wait(timeout=10)
+            except subprocess.TimeoutExpired: proc.kill(); proc.wait()
+    atexit.register(stop)
+    return stop
+
 def activate():
+    tunnel_token=os.environ.pop("MAINNET_TUNNEL_TOKEN","").strip()
     if STAGE==2 and not (E/"mainnet-promotion-ready.json").exists(): raise SystemExit("Successor has not established release and canonical state")
     h.clean_stop()
     verify_parent()
@@ -261,6 +279,8 @@ def activate():
     h.wait("Active authorized Nitro and BoLD readiness",identity)
     active_at=time.time()
     record("mainnet-active-"+str(STAGE),{"batchPoster":poster,"validator":validator,"elapsedSeconds":elapsed()})
+    stop_origin=start_origin(tunnel_token)
+    del tunnel_token
     if STAGE==1:
         while elapsed()<270*60:
             identity(); time.sleep(10)
@@ -275,6 +295,7 @@ def activate():
             # No intentional unposted child state at transfer.
             return x if x and x["block"]["number"]==x["observedLatest"] else None
         f=h.wait("Incumbent published final head",final)
+        if stop_origin: stop_origin()
         h.clean_stop()
         h.wait("Incumbent operational pending nonce drain",pending_clear)
         record("mainnet-release",{"successor":rid,"block":f["block"],"batch":f["batch"],"elapsedSeconds":elapsed(),"dispatchToReleaseSeconds":time.time()-dispatch_at})
@@ -286,6 +307,7 @@ def activate():
         while time.time()<end:
             identity(); time.sleep(10)
         f=h.wait("Final generation published state",canonical)
+        if stop_origin: stop_origin()
         h.clean_stop()
         h.wait("Final operational pending nonce drain",pending_clear)
         record("mainnet-final",{"block":f["block"],"batch":f["batch"],"elapsedSeconds":elapsed()})
