@@ -4,14 +4,14 @@ EVM-compatible optimistic L3 development using upstream Arbitrum Nitro / Orbit. 
 
 ## Resume work here
 
-**[Launch handoff v23 — accepted v37 simulation, exact artifacts and remaining mainnet deployment](docs/launch-handoff-v23.md).** Read this before any implementation. It supersedes historical pending labels, preserves actual qualification scope and prevents repeated work. [Agent continuation instructions](AGENTS.md).
+**[Launch handoff v24 — accepted v37 simulation, exact artifacts and remaining mainnet deployment](docs/launch-handoff-v24.md).** Read this before any implementation. It supersedes historical pending labels, preserves actual qualification scope and prevents repeated work. [Agent continuation instructions](AGENTS.md).
 
 ## Documentation
 
 The complete project plan, architecture, research, benchmark measurements, recovery evidence and pending milestones are maintained in [docs/](docs/README.md).
 
 - [Master plan and architecture](docs/master-plan-v22.md)
-- [Historical mainnet deployment roadmap v56](docs/mainnet-deployment-roadmap-v56.md) (current execution order is in handoff v23)
+- [Historical mainnet deployment roadmap v56](docs/mainnet-deployment-roadmap-v56.md) (current execution order is in handoff v24)
 - [Phase 1 contract assembly v8](docs/phase1-contract-assembly-v8.md) — historical build and component qualification evidence; election work retired from launch
 - [Infrastructure research and cost estimates](docs/research-v1.md)
 - [Verified benchmark history, v1–v6](docs/benchmarks-v1.md)
@@ -24,7 +24,7 @@ The complete project plan, architecture, research, benchmark measurements, recov
 - [Active observer configuration v2](node/observer-v2.json)
 - [Single-sequencer qualification overlay v2](node/sequencer-v2.json)
 - [Launch design v39](docs/yield-bridge-v39.md)
-- [Launch configuration v97](bridge/config-v97.json)
+- [Launch configuration v98](bridge/config-v98.json)
 - [v37-derived production deployment runner (no live WETH smoke deposit)](bridge/deploy-mainnet-v2.js)
 - [Production infrastructure v4](docs/production-infrastructure-v4.md)
 - [Candidate RPC configuration](docs/parent-rpc-v2.yaml)
@@ -76,4 +76,4 @@ Tradable token design requires an immediate-transfer tax and public delayed unta
 Permanent freezer v35: one existing wCYDx feeRecipient configured to the local freezer for all transferred taxes; 0.125% transfer tax and burn caps, 3.5% total withdrawal fee cap with equal actual burn/transfer split, withdrawal whitelist based on current share-holding wallet at execution; home MegaFreezer and LayerZero reporting; 0.5% of all returned CYD staking collateral goes to the home MegaFreezer; vault and net LayerZero bridge revenue buy-and-freeze; cross-chain productive wCYDx liquidity network direction; implementation pending.
 
 
-**Production status:** The owner accepts successful integrated Nitro simulation [v37](https://github.com/curveyield3/CurveYield-Chain/actions/runs/46269331363) as the functional baseline; the owner-requested [deployment-only native replay v49](https://github.com/curveyield3/CurveYield-Chain/actions/runs/46397477701) also passed without the WETH deposit; no further emulator or gas-comparison qualification is required. Both distinct GitHub operator credentials are verified. CYD, pricer, mint, pricer ownership, factory allowance and mainnet rollup creation are confirmed. Rollup: `0xac3ec15201a21feed4600424ffa36531ac29a9b0`; [successful creation receipt](https://arbiscan.io/tx/0xabb7581e7f5bb52df572ceeb6e1860cbb3dba8af935dc907ee7a15256d8e865b). Signer 1 post-creation balance 0.000482837112590 ETH. Continue operating funding, native CYD deposit, private startup and direct bridge deployment as documented in handoff v23 and config v97. No repeated rollup creation.
+**Production status:** The owner accepts successful integrated Nitro simulation [v37](https://github.com/curveyield3/CurveYield-Chain/actions/runs/46269331363) as the functional baseline; the owner-requested [deployment-only native replay v49](https://github.com/curveyield3/CurveYield-Chain/actions/runs/46397477701) also passed without the WETH deposit; no further emulator or gas-comparison qualification is required. Both distinct GitHub operator credentials are verified. CYD, pricer, mint, pricer ownership, factory allowance and mainnet rollup creation are confirmed. Rollup: `0xac3ec15201a21feed4600424ffa36531ac29a9b0`; [successful creation receipt](https://arbiscan.io/tx/0xabb7581e7f5bb52df572ceeb6e1860cbb3dba8af935dc907ee7a15256d8e865b). Signer 1 post-creation balance 0.000482837112590 ETH. Continue operating funding, native CYD deposit, private startup and direct bridge deployment as documented in handoff v24 and config v98. No repeated rollup creation.
