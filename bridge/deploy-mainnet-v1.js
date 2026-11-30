@@ -74,7 +74,7 @@ async function action(t){
   t=fees(t);
   const old=state.receipts[t.id];
   if(old){same(old.intent.data,t.data,t.id+' calldata');same(old.intent.from,t.from,t.id+' sender');same(old.intent.to||zero,t.to||zero,t.id+' target');assert(eq(old.intent.value||0,t.value||0),'recorded value mismatch');if(t.nonce!==undefined)assert(eq(old.intent.nonce,t.nonce),'recorded nonce mismatch');return old.receipt;}
-  if(state.pending){same(state.pending.id,t.id,'pending intent; record its actual receipt before proceeding');same(state.pending.data,t.data,'pending calldata');t=state.pending;}
+  if(state.pending){same(state.pending.id,t.id,'pending intent; record its actual receipt before proceeding');same(state.pending.data,t.data,'pending calldata');same(state.pending.from,t.from,'pending sender');same(state.pending.to||zero,t.to||zero,'pending recipient');assert(eq(state.pending.value||0,t.value||0),'pending value');t=state.pending;}
   else {
     if(t.from.toLowerCase()!==safe.toLowerCase()||t.chainId!==42161){
       const p=provider(t.chainId);assert(p,'Required RPC missing');
@@ -83,14 +83,6 @@ async function action(t){
       else t.nonce=nonce;
     }
     state.pending=t;save();
-  }
-  if(args.record){
-    same(args.record,t.id,'recorded action');assert(args.hash,'Supply --hash with --record');
-    const r=await verifyReceipt(t,args.hash);
-    assert(!Object.values(state.receipts).some(x=>x.receipt.transactionHash.toLowerCase()===r.transactionHash.toLowerCase()),'Receipt already recorded for another action');
-    state.receipts[t.id]={intent:t,receipt:r};delete state.pending;save();
-    delete args.record;delete args.hash;
-    return r;
   }
   const route=t.chainId===42161&&t.from.toLowerCase()===safe.toLowerCase()?'Safe single CALL':t.from.toLowerCase()===primary.toLowerCase()?'Hub signerIndex 1':'designated owner/authorized signer';
   const extra={route,intent:t};
@@ -157,7 +149,13 @@ async function main(){
   same((await parent.getNetwork()).chainId,42161,'parent network');
   if(child)same((await child.getNetwork()).chainId,7333,'child network');
   // Validate newly supplied receipts against their durable pending intent before continuing.
-  if(args.record)assert(state.pending&&state.pending.id===args.record,'No matching pending action; recover original receipt record first');
+  if(args.record){
+    assert(state.pending&&state.pending.id===args.record&&args.hash,'Supply a hash for the recorded pending action');
+    const t=state.pending, r=await verifyReceipt(t,args.hash);
+    assert(!Object.values(state.receipts).some(x=>x.receipt.transactionHash.toLowerCase()===r.transactionHash.toLowerCase()),'Receipt already recorded for another action');
+    state.receipts[t.id]={intent:t,receipt:r};delete state.pending;save();
+    delete args.record;delete args.hash;
+  }
   const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'cy-mainnet-v1-'));
   try{
     let p=corePlan(tmp);
@@ -253,8 +251,9 @@ async function main(){
     await check(child,wr.contractAddress,'function symbol() view returns(string)','wCYD');
     if(!state.receipts['child-fee']){
       if(state.observations.ownerFunding===undefined){
-        const b=await child.getBalance(owner);const a=utils.parseEther('100');
-        state.observations.ownerFunding=a.gt(b)?a.sub(b).toString():'0';save();
+        const b=await child.getBalance(owner);
+        if(!args['child-owner-funding-wei']&&b.isZero())halt('Designated child owner needs native CYD for the fee-setting transaction; supply the actual required funding via --child-owner-funding-wei.');
+        state.observations.ownerFunding=BN.from(args['child-owner-funding-wei']||0).toString();assert(BN.from(state.observations.ownerFunding).gte(0),'Nonnegative owner funding required');save();
       }
       if(BN.from(state.observations.ownerFunding).gt(0))await action({id:'child-owner-funding',chainId:7333,from:primary,to:owner,data:'0x',value:state.observations.ownerFunding});
     }
