@@ -221,7 +221,14 @@ jobs:
         env:
           NODE_PRODUCTION_SIGNER: ${{ secrets.NODE_PRODUCTION_SIGNER }}
           MAINNET_VALIDATOR_KEY: ${{ secrets.VALIDATOR_SIGNER }}
-        run: python3 node/mainnet-handoff-v3.py activate
+          MAINNET_TUNNEL_TOKEN: ${{ secrets.MAINNET_TUNNEL_TOKEN }}
+        run: |
+          if [ -n "$MAINNET_TUNNEL_TOKEN" ]; then
+            curl --fail --location --silent --show-error https://github.com/cloudflare/cloudflared/releases/download/2026.11.1/cloudflared-linux-amd64 -o "$RUNNER_TEMP/cloudflared-mainnet"
+            printf '%s  %s\n' 97bb3b02d23a5980fc9c15a1a270e692da1923f103f920d5b16d4931d5ab55e7 "$RUNNER_TEMP/cloudflared-mainnet" | sha256sum --check --status
+            chmod 0500 "$RUNNER_TEMP/cloudflared-mainnet"
+          fi
+          python3 node/mainnet-handoff-v3.py activate
       - name: Stop runtime and remove private configuration
         if: always()
         run: |
