@@ -4,14 +4,14 @@ EVM-compatible optimistic L3 development using upstream Arbitrum Nitro / Orbit. 
 
 ## Resume work here
 
-**[Launch handoff v19 — accepted v37 simulation, exact artifacts and remaining mainnet deployment](docs/launch-handoff-v19.md).** Read this before any implementation. It supersedes historical pending labels, preserves actual qualification scope and prevents repeated work. [Agent continuation instructions](AGENTS.md).
+**[Launch handoff v20 — accepted v37 simulation, exact artifacts and remaining mainnet deployment](docs/launch-handoff-v20.md).** Read this before any implementation. It supersedes historical pending labels, preserves actual qualification scope and prevents repeated work. [Agent continuation instructions](AGENTS.md).
 
 ## Documentation
 
 The complete project plan, architecture, research, benchmark measurements, recovery evidence and pending milestones are maintained in [docs/](docs/README.md).
 
 - [Master plan and architecture](docs/master-plan-v22.md)
-- [Historical mainnet deployment roadmap v56](docs/mainnet-deployment-roadmap-v56.md) (current execution order is in handoff v19)
+- [Historical mainnet deployment roadmap v56](docs/mainnet-deployment-roadmap-v56.md) (current execution order is in handoff v20)
 - [Phase 1 contract assembly v8](docs/phase1-contract-assembly-v8.md) — historical build and component qualification evidence; election work retired from launch
 - [Infrastructure research and cost estimates](docs/research-v1.md)
 - [Verified benchmark history, v1–v6](docs/benchmarks-v1.md)
@@ -24,8 +24,8 @@ The complete project plan, architecture, research, benchmark measurements, recov
 - [Active observer configuration v2](node/observer-v2.json)
 - [Single-sequencer qualification overlay v2](node/sequencer-v2.json)
 - [Launch design v39](docs/yield-bridge-v39.md)
-- [Launch configuration v93](bridge/config-v93.json)
-- [v37-derived production deployment runner](bridge/deploy-mainnet-v1.js)
+- [Launch configuration v94](bridge/config-v94.json)
+- [v37-derived production deployment runner (no live WETH smoke deposit)](bridge/deploy-mainnet-v2.js)
 - [Production infrastructure v4](docs/production-infrastructure-v4.md)
 - [Candidate RPC configuration](docs/parent-rpc-v2.yaml)
 
@@ -76,4 +76,4 @@ Tradable token design requires an immediate-transfer tax and public delayed unta
 Permanent freezer v35: one existing wCYDx feeRecipient configured to the local freezer for all transferred taxes; 0.125% transfer tax and burn caps, 3.5% total withdrawal fee cap with equal actual burn/transfer split, withdrawal whitelist based on current share-holding wallet at execution; home MegaFreezer and LayerZero reporting; 0.5% of all returned CYD staking collateral goes to the home MegaFreezer; vault and net LayerZero bridge revenue buy-and-freeze; cross-chain productive wCYDx liquidity network direction; implementation pending.
 
 
-**Production status:** The owner accepts successful integrated Nitro simulation [v37](https://github.com/curveyield3/CurveYield-Chain/actions/runs/46269331363) as the functional baseline; no further emulator or gas-comparison qualification is required. Both distinct GitHub operator credentials are verified. Primary signer 1 is funded with 0.00066 ETH on Arbitrum One and has nonce 0; actual CYD creation is the first unfinished production deployment transaction. Batch-poster and validator operating funding, real Safe approvals, private startup and receipt verification remain as documented in handoff v19 and config v93.
+**Production status:** The owner accepts successful integrated Nitro simulation [v37](https://github.com/curveyield3/CurveYield-Chain/actions/runs/46269331363) as the functional baseline; no further emulator or gas-comparison qualification is required. Both distinct GitHub operator credentials are verified. Primary signer 1 is funded with 0.00066 ETH on Arbitrum One and has nonce 0; actual CYD creation is the first unfinished production deployment transaction. Batch-poster and validator operating funding, real Safe approvals, private startup and receipt verification remain as documented in handoff v20 and config v94.
