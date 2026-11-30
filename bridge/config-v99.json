@@ -1502,7 +1502,17 @@
             }
           },
           "artifactId": 15394750282,
-          "artifactSha256": "fb6407c9d1b828db59e04e0a8438e25884b83d005915f201a0b6aab8c0475a94"
+          "artifactSha256": "fb6407c9d1b828db59e04e0a8438e25884b83d005915f201a0b6aab8c0475a94",
+          "pending": {
+            "id": "bridge:parent:customLogic",
+            "nonce": 9,
+            "expected": "0xa2C0398549960e511Bd6F579Fb3a932D1e58426a",
+            "intentSha256": "0xe9c68730fb9514680c70c6a0488e06022c8e1f363a0ccca4be38762193662b88",
+            "gasLimit": "3350000",
+            "maxFeePerGasWei": "22047145",
+            "maxPriorityFeePerGasWei": "0",
+            "operationId": "cy7333-ybb-customlogic-nonce9"
+          }
         },
         "next": "Parent standardLogic mined and verified; continue exact accepted parent customLogic creation at nonce 9."
       },
