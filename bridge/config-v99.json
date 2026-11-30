@@ -1512,22 +1512,25 @@
               "paidFeeWei": "60334752300000",
               "runtimeCodeBytes": 13331,
               "exactCalldata": true
+            },
+            "bridge:parent:vaultFactoryLogic": {
+              "transactionHash": "0xf6ec93d2e1605dc759c9b84132e5f550444ae686791f032acd853623cff956b7",
+              "contractAddress": "0x32675fd3705a4f9f57721cebeee0dbf755b28f91",
+              "status": 1,
+              "nonce": 10,
+              "blockNumber": 528883969,
+              "blockHash": "0x4e897f690018b5c4a35b4dc40b8bf62a0a5fa6516b8a70e22de4365ee9c33056",
+              "gasUsed": 3998231,
+              "effectiveGasPriceWei": 20016000,
+              "paidFeeWei": "80028591696000",
+              "runtimeCodeBytes": 17934,
+              "exactCalldata": true
             }
           },
           "artifactId": 15394750282,
-          "artifactSha256": "fb6407c9d1b828db59e04e0a8438e25884b83d005915f201a0b6aab8c0475a94",
-          "pending": {
-            "id": "bridge:parent:vaultFactoryLogic",
-            "nonce": 10,
-            "expected": "0x32675fD3705a4f9f57721CeBeEe0DBf755b28f91",
-            "intentSha256": "0x320d4a93e7541b32c08c1dc3e66fd05a9efb215ac26c018b4f3068e6692f0dcc",
-            "gasLimit": "4500000",
-            "maxFeePerGasWei": "22047145",
-            "maxPriorityFeePerGasWei": "0",
-            "operationId": "cy7333-ybb-vaultfactorylogic-nonce10"
-          }
+          "artifactSha256": "fb6407c9d1b828db59e04e0a8438e25884b83d005915f201a0b6aab8c0475a94"
         },
-        "next": "Parent customLogic mined and verified; continue exact accepted parent vaultFactoryLogic creation at nonce 10."
+        "next": "Parent vaultFactoryLogic mined and verified; continue exact accepted parent vaultLogic creation at nonce 11."
       },
       "actualStartupPreparation": {
         "manifest": "node/mainnet-launch-v1.json",
