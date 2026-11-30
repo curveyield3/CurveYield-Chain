@@ -1489,7 +1489,17 @@
             }
           },
           "artifactId": 15394750282,
-          "artifactSha256": "fb6407c9d1b828db59e04e0a8438e25884b83d005915f201a0b6aab8c0475a94"
+          "artifactSha256": "fb6407c9d1b828db59e04e0a8438e25884b83d005915f201a0b6aab8c0475a94",
+          "pending": {
+            "id": "bridge:parent:standardLogic",
+            "nonce": 8,
+            "expected": "0x6d993dFbED58174eb1231a1213E3963B1e8fE5dE",
+            "intentSha256": "0xaba3418a9ee43a010fd0fb9afa5a8126560a50dfe8c545409223c018d842a561",
+            "gasLimit": "3500000",
+            "maxFeePerGasWei": "22047145",
+            "maxPriorityFeePerGasWei": "0",
+            "operationId": "cy7333-ybb-standardlogic-nonce8"
+          }
         },
         "next": "Parent routerLogic mined and verified; continue exact accepted parent standardLogic creation at nonce 8."
       },
