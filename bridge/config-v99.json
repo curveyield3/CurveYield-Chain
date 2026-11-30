@@ -1428,7 +1428,63 @@
             "remainingSignerEthWei": "479505540506000"
           }
         },
-        "next": "Exact 10,000 native CYD credit verified on chain 7333. Resume direct YBB parent routerLogic creation at nonce 7; preserve exact accepted artifacts and current fee cap. Never repeat native funding."
+        "directYbbProductionPlan": {
+          "runId": 46450588674,
+          "jobId": 141959704098,
+          "sourceCommit": "8804681c7ba13bc47042b8ba59416f1b238d9c93",
+          "archiveSha256": "24c309717edef1d356f77be22a672af206cb5ef534583165cba2a4465ba5ed6f",
+          "input": {
+            "parentSender": "0x064256591313eeb86a84a5cbcc4c6460791b96dd",
+            "childSender": "0x064256591313eeb86a84a5cbcc4c6460791b96dd",
+            "parentNonce": 7,
+            "childNonce": 0,
+            "inbox": "0xde4d823525352007e64b9388d4b88bc1cfbba8bc",
+            "parentProxyAdmin": "0x7df52a01fa584c26b11b069611d7b7d29d5003e4",
+            "parentExecutor": "0xb610162fadcf2378eed64f83ab991f8eb5266752",
+            "childOwner": "0x9f2B20A772246960810045905B7daccf960eE288"
+          },
+          "addresses": {
+            "parent": {
+              "routerLogic": "0xB730db2de60877961dd90D1FbF37830F64616DF4",
+              "standardLogic": "0x6d993dFbED58174eb1231a1213E3963B1e8fE5dE",
+              "customLogic": "0xa2C0398549960e511Bd6F579Fb3a932D1e58426a",
+              "vaultFactoryLogic": "0x32675fD3705a4f9f57721CeBeEe0DBf755b28f91",
+              "vaultLogic": "0x3B31cDD315848672ef23c3a5f83509c452846002",
+              "router": "0x6A523739d9d3e794690587c0e643D221B5aeEFb0",
+              "standard": "0x8B072cFfB174339A90eC790c68d8EEcDF5462A9D",
+              "custom": "0xbcC7a976ae0F413E3570CB68FBDfA4fbCa2c996c",
+              "vaultFactory": "0xe8BF43C497b4F312C61DE817f89065B6B7b98711"
+            },
+            "child": {
+              "proxyAdmin": "0xcD01EE483a91177DFD70E4Feea4f9DFE150f3078",
+              "executorLogic": "0x34AC1f4E8Ae118871E72445360D70e06E98445AF",
+              "routerLogic": "0x63767d13315B0918Be5DE5F5e1bD574462Ffe8c4",
+              "standardLogic": "0xFe786bEf58ce39FB4E6154c7C38275A4a71bf922",
+              "customLogic": "0xc4999C9452fae94083156b22d8229f90336fD4A1",
+              "tokenLogic": "0x94AF5729526B718cD20F5B00135803bC728fbb5e",
+              "beacon": "0x4acf365867446c73F7B95A23F8066eC9f80eE9E7",
+              "beaconFactory": "0xB730db2de60877961dd90D1FbF37830F64616DF4",
+              "executor": "0xa2C0398549960e511Bd6F579Fb3a932D1e58426a",
+              "router": "0x32675fD3705a4f9f57721CeBeEe0DBf755b28f91",
+              "standard": "0x3B31cDD315848672ef23c3a5f83509c452846002",
+              "custom": "0x6A523739d9d3e794690587c0e643D221B5aeEFb0",
+              "multicall": "0xd3554fDe56c0Ba78a05Abb54d3B002D16e5b43b1"
+            }
+          },
+          "cloneHash": "0xce61ab08155a3a368bfd165ba9e1151d023608a155fce1ec0d87bba89a59cb4d",
+          "scope": "Exact unchanged runner bridgePlan function; accepted v37 bytecode/calldata identity verification; no compilation, tests or signing in preparation job.",
+          "receipts": {},
+          "pending": {
+            "id": "bridge:parent:routerLogic",
+            "nonce": 7,
+            "expected": "0xB730db2de60877961dd90D1FbF37830F64616DF4",
+            "intentSha256": "0xeb3a6a1523a9b0517866a9601dfa223df106ac170d818b87cc82adf6bb999c9d",
+            "gasLimit": "2500000",
+            "maxFeePerGasWei": "22047145",
+            "maxPriorityFeePerGasWei": "0"
+          }
+        },
+        "next": "Execute prepared parent routerLogic at nonce 7 once; verify actual receipt and deployed bytecode before continuing."
       },
       "actualStartupPreparation": {
         "manifest": "node/mainnet-launch-v1.json",
