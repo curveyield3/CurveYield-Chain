@@ -1,5 +1,5 @@
-# v47 — increase only disposable child RPC computation cap for native fee readback
-name: Nitro resource qualification v47
+# v48 — size local fee-activation transaction from the preceding native receipt
+name: Nitro resource qualification v48
 on:
   workflow_dispatch:
     inputs:
@@ -2122,7 +2122,7 @@ jobs:
             test "$i" -lt 60
             sleep 2
           done
-          python3 bridge/live-fork-rollout-v7.py 2>&1 | tee evidence/rollout.log
+          python3 bridge/live-fork-rollout-v8.py 2>&1 | tee evidence/rollout.log
           test -s evidence/deployment-bridge.json
           test -s evidence/deployment-bridge-smoke.json
       - name: Preserve deployment gas ledger before cleanup
