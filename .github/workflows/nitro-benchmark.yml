@@ -1,5 +1,5 @@
-# v40 — simulation-only native ArbOS header construction
-name: Nitro resource qualification v40
+# v41 — measure full deployment without simulation wallet budget constraint
+name: Nitro resource qualification v41
 on:
   workflow_dispatch:
     inputs:
@@ -2043,7 +2043,7 @@ jobs:
             test "$i" -lt 60
             sleep 2
           done
-          python3 bridge/live-fork-rollout-v3.py 2>&1 | tee evidence/rollout.log
+          python3 bridge/live-fork-rollout-v4.py 2>&1 | tee evidence/rollout.log
           jq -e '.complete == true' evidence/rollout-summary.json
       - name: Collect runtime logs and remove disposable node
         if: always()
