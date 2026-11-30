@@ -1,5 +1,5 @@
-# v45 — preserve live ArbOS minimum fee and correct insufficient-gas estimate probes
-name: Nitro resource qualification v45
+# v46 — activate native fee on a quiet child and collect complete simulated ETH ledger
+name: Nitro resource qualification v46
 on:
   workflow_dispatch:
     inputs:
@@ -2122,7 +2122,7 @@ jobs:
             test "$i" -lt 60
             sleep 2
           done
-          python3 bridge/live-fork-rollout-v5.py 2>&1 | tee evidence/rollout.log
+          python3 bridge/live-fork-rollout-v6.py 2>&1 | tee evidence/rollout.log
           test -s evidence/deployment-bridge.json
           test -s evidence/deployment-bridge-smoke.json
       - name: Preserve deployment gas ledger before cleanup
@@ -2147,9 +2147,9 @@ jobs:
               if "error" in out: raise RuntimeError(str(out["error"]))
               return out["result"]
           def num(v): return int(v,16) if isinstance(v,str) and v.startswith("0x") else int(v or 0)
-          def collect(name,port,start,chain,owner,child=False):
+          def collect(name,port,start,chain,owner,child=False,full=False):
               assert num(rpc(port,"eth_chainId"))==chain
-              end=b.get("childDeploymentEnd" if child else "parentDeploymentEnd",num(rpc(port,"eth_blockNumber")))
+              end=num(rpc(port,"eth_blockNumber")) if full else b.get("childDeploymentEnd" if child else "parentDeploymentEnd",num(rpc(port,"eth_blockNumber")))
               rows=[]
               data={"chainId":chain,"startBlock":start,"endBlock":end,"transactions":rows}
               result[name]=data
@@ -2159,7 +2159,7 @@ jobs:
                   for block in range(start+1,end+1):
                       obj=rpc(port,"eth_getBlockByNumber",[hex(block),True])
                       for tx in obj["transactions"]:
-                          if not child and tx.get("from","").lower() not in owner: continue
+                          if not full and not child and tx.get("from","").lower() not in owner: continue
                           r=rpc(port,"eth_getTransactionReceipt",[tx["hash"]])
                           if not r: raise RuntimeError("Missing receipt "+tx["hash"])
                           gas=num(r["gasUsed"]); price=num(r.get("effectiveGasPrice"))
@@ -2173,7 +2173,7 @@ jobs:
           save()
           if account.exists():
               a=json.loads(account.read_text())
-              for args in [("parent",18545,int(a["parentStart"]),42161,{a["address"].lower(),a["governance"].lower()},False),("child",8649,0,7333,a["address"].lower(),True)]:
+              for args in [("parent",18545,int(a["parentStart"]),42161,{a["address"].lower(),a["governance"].lower()},False),("child",8649,0,7333,a["address"].lower(),True),("parentFull",18545,int(a["parentStart"]),42161,set(),False,True)]:
                   try: collect(*args)
                   except Exception as e:
                       result["errors"].append({"chain":args[0],"error":str(e)})
@@ -2187,7 +2187,20 @@ jobs:
               governance=[x for x in rows if x["from"].lower()==a["governance"].lower()]
               paid=sum(int(x["feeWei"]) for x in primary)
               result["productionBudgetComparison"]={"referenceWei":str(reference),"primaryFeesWei":str(paid),"governanceFeesWei":str(sum(int(x["feeWei"]) for x in governance)),"headroomWei":str(reference-paid),"fitsReference":paid<=reference,"simulationBudgetEnforced":False}
-          result["complete"]=bool(b and (p/"deployment-bridge-smoke.json").exists() and not result["errors"] and result.get("parent",{}).get("transactions") and result.get("child",{}).get("transactions") and all(any(x["hash"]==b[k]["hash"] and x["status"]==1 for x in result["child"]["transactions"]) for k in ("w",)) and os.environ.get("DEPLOYMENT_STEP_OUTCOME")=="success")
+          if account.exists() and "parentFull" in result:
+              end=b.get("parentDeploymentEnd",result["parentFull"]["endBlock"])
+              groups={}
+              for x in result["parentFull"]["transactions"]:
+                  who=x["from"].lower()
+                  role="primary" if who==a["address"].lower() else "governance" if who==a["governance"].lower() else "batchPoster" if who==a["operator"].lower() else "other"
+                  phase="deployment" if x["block"]<=end else "postDeployment"
+                  k=role+":"+phase
+                  g=groups.setdefault(k,{"transactions":0,"gasUsed":0,"paidFeeWei":"0"})
+                  g["transactions"]+=1
+                  g["gasUsed"]+=x["gasUsed"]
+                  g["paidFeeWei"]=str(int(g["paidFeeWei"])+int(x["feeWei"]))
+              result["fullEthCost"]={"scope":"All local Arbitrum One receipts from the fork boundary through ledger collection, including batch posting and bridge smoke; estimated fork execution and posting fees, not production settlement.","totalWei":result["parentFull"]["paidFeeWei"],"groups":groups}
+          result["complete"]=bool(b and (p/"deployment-bridge-smoke.json").exists() and not result["errors"] and result.get("parent",{}).get("transactions") and result.get("child",{}).get("transactions") and result.get("parentFull",{}).get("transactions") and all(any(x["hash"]==b[k]["hash"] and x["status"]==1 for x in result["child"]["transactions"]) for k in ("w",)) and os.environ.get("DEPLOYMENT_STEP_OUTCOME")=="success")
           save()
           print(json.dumps({"complete":result["complete"],"parentGas":result.get("parent",{}).get("gasUsed"),"childGas":result.get("child",{}).get("gasUsed"),"errors":result["errors"]}))
           if os.environ.get("DEPLOYMENT_STEP_OUTCOME")=="success" and not result["complete"]: raise SystemExit("Successful deployment lacks complete receipt ledger")
