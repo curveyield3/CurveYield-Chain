@@ -1567,7 +1567,17 @@
             }
           },
           "artifactId": 15394750282,
-          "artifactSha256": "fb6407c9d1b828db59e04e0a8438e25884b83d005915f201a0b6aab8c0475a94"
+          "artifactSha256": "fb6407c9d1b828db59e04e0a8438e25884b83d005915f201a0b6aab8c0475a94",
+          "pending": {
+            "id": "bridge:parent:custom",
+            "nonce": 14,
+            "expected": "0xbcC7a976ae0F413E3570CB68FBDfA4fbCa2c996c",
+            "intentSha256": "0x1c4ba2f3ffbc44962299539a6833c9a1acc2f65a44c4c78017239d75a9f00bf1",
+            "gasLimit": "950000",
+            "maxFeePerGasWei": "22047145",
+            "maxPriorityFeePerGasWei": "0",
+            "operationId": "cy7333-ybb-custom-nonce14"
+          }
         },
         "next": "Parent standard gateway proxy mined and verified; continue parent custom gateway proxy at nonce 14."
       },
