@@ -39,7 +39,7 @@ Stage 0.0.7: local eRPC fallback, batch publication and native replay verified; 
 
 Stage 0.0.8: permanent testnet RPC edge verified offline; origin not connected. Stage 0.0.9: Active testnet v2: chain ID 7733 on Arbitrum Sepolia, parent deployment block 333243714, rollup 0x5ae53523bf38044375de1be2d97bbcbe1fc79790, 0.01 WETH initial validator bond. Mainnet ID 7333 on Arbitrum One: rollup deployed, child startup pending. Original Sepolia v1 and 7333 v3 are historical. Current testnet deployment is parent-finalized as of finalized block 333244023. Paced Tenderly RPC qualification and short no-wallet Watchtower startup passed ([run 46071346350](https://github.com/curveyield3/CurveYield-Chain/actions/runs/46071346350)). Authenticated signing, batch publication and independent replay subsequently passed in [run 46087750119](https://github.com/curveyield3/CurveYield-Chain/actions/runs/46087750119). Active staking, live origin and persistent hosting remain pending.
 
-Local development chain ID 333333 unchanged. **Testnet chain ID 7733** (Arbitrum Sepolia; v2 deployed). **Mainnet chain ID 7333** (Arbitrum One rollup deployed; startup campaign in progress; protected RPC origin provisioned, connector pending).
+Local development chain ID 333333 unchanged. **Testnet chain ID 7733** (Arbitrum Sepolia; v2 deployed). **Mainnet chain ID 7333** (Arbitrum One rollup deployed; canonical mainnet RPC live; native CYD deposit mined on parent, child credit pending).
 
 [Benchmark workflow](.github/workflows/nitro-benchmark.yml)
 
