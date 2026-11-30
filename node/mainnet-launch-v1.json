@@ -1,0 +1,65 @@
+{
+  "receiptDerived": {
+    "rollup": "0xAC3ec15201A21feed4600424ffA36531ac29a9B0",
+    "nativeToken": "0xcD01EE483a91177DFD70E4Feea4f9DFE150f3078",
+    "deployedAt": 528827944,
+    "transactionHash": "0xabb7581e7f5bb52df572ceeb6e1860cbb3dba8af935dc907ee7a15256d8e865b",
+    "inbox": "0xdE4d823525352007E64B9388d4b88Bc1cFbbA8bc",
+    "outbox": "0xf9FcE1b2857e08D4cFAFfd7274449b92E4ea5Eea",
+    "rollupEventInbox": "0x03Ddb6bA53A394C8b88010C4B8B3A8e63436df1D",
+    "challengeManager": "0x2B0958BA01D9c1475bD22182dD936D0D343db7Fb",
+    "adminProxy": "0x7df52a01fa584C26B11b069611d7B7D29d5003E4",
+    "sequencerInbox": "0xD5Ad6Ca18c956772BF98D20B46D662D0B410D765",
+    "bridge": "0xC1066F2Cd8D340456450224c5D46921b3FbE3CAd",
+    "upgradeExecutor": "0xb610162fadCf2378eeD64F83Ab991F8eb5266752",
+    "validatorWalletCreator": "0xB7FE37712e46F28C8f22Ec4bAA33A09fb8B52BD0"
+  },
+  "chainInfo": [
+    {
+      "chain-id": 7333,
+      "parent-chain-id": 42161,
+      "parent-chain-is-arbitrum": true,
+      "chain-name": "CurveYield",
+      "chain-config": {
+        "chainId": 7333,
+        "homesteadBlock": 0,
+        "daoForkBlock": null,
+        "daoForkSupport": true,
+        "eip150Block": 0,
+        "eip150Hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+        "eip155Block": 0,
+        "eip158Block": 0,
+        "byzantiumBlock": 0,
+        "constantinopleBlock": 0,
+        "petersburgBlock": 0,
+        "istanbulBlock": 0,
+        "muirGlacierBlock": 0,
+        "berlinBlock": 0,
+        "londonBlock": 0,
+        "clique": {
+          "period": 0,
+          "epoch": 0
+        },
+        "arbitrum": {
+          "EnableArbOS": true,
+          "AllowDebugPrecompiles": false,
+          "DataAvailabilityCommittee": false,
+          "InitialArbOSVersion": 51,
+          "InitialChainOwner": "0x9f2B20A772246960810045905B7daccf960eE288",
+          "GenesisBlockNum": 0,
+          "MaxCodeSize": 24576,
+          "MaxInitCodeSize": 49152
+        }
+      },
+      "rollup": {
+        "bridge": "0xC1066F2Cd8D340456450224c5D46921b3FbE3CAd",
+        "inbox": "0xdE4d823525352007E64B9388d4b88Bc1cFbbA8bc",
+        "sequencer-inbox": "0xD5Ad6Ca18c956772BF98D20B46D662D0B410D765",
+        "rollup": "0xAC3ec15201A21feed4600424ffA36531ac29a9B0",
+        "validator-wallet-creator": "0xB7FE37712e46F28C8f22Ec4bAA33A09fb8B52BD0",
+        "stake-token": "0xcD01EE483a91177DFD70E4Feea4f9DFE150f3078",
+        "deployed-at": 528827944
+      }
+    }
+  ]
+}
