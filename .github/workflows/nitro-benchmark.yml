@@ -1,5 +1,5 @@
-# v44 — explicit u64 type for simulation parent block coordinate
-name: Nitro resource qualification v44
+# v45 — preserve live ArbOS minimum fee and correct insufficient-gas estimate probes
+name: Nitro resource qualification v45
 on:
   workflow_dispatch:
     inputs:
@@ -2040,7 +2040,43 @@ jobs:
                           u64::from_be_bytes(mix.as_slice()[8..16].try_into().unwrap())
                       } else { number };
                       block.other.insert("l1BlockNumber".to_string(), l1_number.into());''')
-          p.write_text(s)
+          # Preserve the observed live ArbOS minimum when mining the disposable
+          # fork. The Ethereum fee controller must not decay below that floor.
+          start=s.index('    async fn do_mine_block(')
+          end=s.index('    /// Reorg the chain',start)
+          section=s[start:end]
+          anchor='        self.fees.set_base_fee(next_block_base_fee);'
+          assert section.count(anchor)==1
+          section=section.replace(anchor,'''        let next_block_base_fee = if self.protocol_chain_id() == 42161
+                      && self.get_fork().is_some()
+                      && let Ok(minimum) = std::env::var("CURVEYIELD_SIM_ARBOS_MIN_BASE_FEE")
+                  {
+                      next_block_base_fee.max(minimum.parse::<u64>().expect("fork minimum base fee"))
+                  } else { next_block_base_fee };
+                  self.fees.set_base_fee(next_block_base_fee);''')
+          p.write_text(s[:start]+section+s[end:])
+          # Anvil's Arbitrum binary search treats insufficient execution gas as
+          # fatal when revm returns the calldata gas-floor error as Internal.
+          # Only classify that precise error as a failed search probe, after
+          # the initial high-gas call has already succeeded. Real transaction
+          # validation and unrelated RPC errors remain unchanged.
+          api=p.parents[2]/"api.rs"
+          s=api.read_text()
+          anchor='            match ethres.try_into()? {\n                GasEstimationCallResult::Success(_) => {'
+          assert s.count(anchor)==1
+          s=s.replace(anchor,'''            let probe = match ethres {
+                              Err(BlockchainError::Internal(ref msg))
+                                  if self.backend.is_arbitrum()
+                                      && msg.starts_with("transaction validation error: gas floor (")
+                                      && msg.contains(") exceeds the gas limit (") =>
+                              {
+                                  GasEstimationCallResult::OutOfGas
+                              }
+                              other => other.try_into()?,
+                          };
+                          match probe {
+                              GasEstimationCallResult::Success(_) => {''')
+          api.write_text(s)
           PY
           git -C "$foundry_src" diff --check
           git -C "$foundry_src" diff > evidence/anvil-arbos-header.patch
@@ -2063,6 +2099,9 @@ jobs:
           test "$(cast chain-id --rpc-url "$rpc")" = 42161
           block="$(cast block-number --rpc-url "$rpc")"
           cast block "$block" --rpc-url "$rpc" --json > evidence/parent-fork-block.json
+          export CURVEYIELD_SIM_ARBOS_MIN_BASE_FEE="$(cast call --rpc-url "$rpc" --block "$block" 0x000000000000000000000000000000000000006c 'getMinimumGasPrice()(uint256)' | awk 'NR==1 {print $1}')"
+          [[ "$CURVEYIELD_SIM_ARBOS_MIN_BASE_FEE" =~ ^[1-9][0-9]*$ ]]
+          printf '%s\n' "$CURVEYIELD_SIM_ARBOS_MIN_BASE_FEE" > evidence/parent-arbos-minimum-base-fee-wei.txt
           export CURVEYIELD_SIM_ARBOS_HEADER="$(python3 - <<'PY'
           import json
           h=json.load(open("evidence/parent-fork-block.json"))
@@ -2099,7 +2138,7 @@ jobs:
           target=p/"deployment-gas-ledger.json"
           b=json.loads((p/"deployment-bridge.json").read_text()) if (p/"deployment-bridge.json").exists() else {}
           retry=json.loads((p/"deployment-retryables.json").read_text()) if (p/"deployment-retryables.json").exists() else {}
-          result={"complete":False,"deploymentStepOutcome":os.environ.get("DEPLOYMENT_STEP_OUTCOME"),"scope":"Live Arbitrum One simulation fork and receipt-derived Nitro child; receipts only; parent operator background transactions excluded; governance and primary deployment fees identified separately. Anvil omits actual L1 posting charges. Child system/automatic redemption receipts included; post-deployment WETH smoke excluded by recorded block bounds. Deferred economics and actual validator stake/asset activation excluded.","errors":[],"bridge":b.get("bridgeCreator",retry.get("bridgeCreator")),"parentCydRetryableDebit":b.get("parentCydRetryableDebit")}
+          result={"complete":False,"deploymentStepOutcome":os.environ.get("DEPLOYMENT_STEP_OUTCOME"),"scope":"Live Arbitrum One simulation fork and receipt-derived Nitro child; receipts only; parent operator background transactions excluded; governance and primary deployment fees identified separately. ArbOS Foundry simulates compressed-data fees; local receipts do not represent actual Ethereum settlement. Child system/automatic redemption receipts included; post-deployment WETH smoke excluded by recorded block bounds. Deferred economics and actual validator stake/asset activation excluded.","errors":[],"bridge":b.get("bridgeCreator",retry.get("bridgeCreator")),"parentCydRetryableDebit":b.get("parentCydRetryableDebit")}
           def save():
               target.write_text(json.dumps(result,indent=2)+"\n")
           def rpc(port,method,params=[]):
