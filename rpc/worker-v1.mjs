@@ -25,6 +25,8 @@ function config(env,hostname) {
   if (!raw) return null;
   try {
     const c=JSON.parse(raw), u=new URL(c.url);
+    if(hostname==="rpc.curveyield.org" && !Object.hasOwn(c,"accessClientSecret"))
+      c.accessClientSecret=env.MAINNET_ACCESS_CLIENT_SECRET;
     if(u.protocol!=="https:" || u.username || u.password || u.hash ||
        ["rpc.curveyield.org","testnet-rpc.curveyield.org"].includes(u.hostname) ||
        !/^0x[1-9a-f][0-9a-f]*$/i.test(c.chainId) ||
