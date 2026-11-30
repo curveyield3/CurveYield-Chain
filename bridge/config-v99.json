@@ -1473,18 +1473,25 @@
           },
           "cloneHash": "0xce61ab08155a3a368bfd165ba9e1151d023608a155fce1ec0d87bba89a59cb4d",
           "scope": "Exact unchanged runner bridgePlan function; accepted v37 bytecode/calldata identity verification; no compilation, tests or signing in preparation job.",
-          "receipts": {},
-          "pending": {
-            "id": "bridge:parent:routerLogic",
-            "nonce": 7,
-            "expected": "0xB730db2de60877961dd90D1FbF37830F64616DF4",
-            "intentSha256": "0xeb3a6a1523a9b0517866a9601dfa223df106ac170d818b87cc82adf6bb999c9d",
-            "gasLimit": "2500000",
-            "maxFeePerGasWei": "22047145",
-            "maxPriorityFeePerGasWei": "0"
-          }
+          "receipts": {
+            "bridge:parent:routerLogic": {
+              "transactionHash": "0x8cc37c5289cf4381eb25fcb993dc497f5e783b27f0ae2912e2f914e70a74a3e7",
+              "contractAddress": "0xb730db2de60877961dd90d1fbf37830f64616df4",
+              "status": 1,
+              "nonce": 7,
+              "blockNumber": 528883210,
+              "blockHash": "0xa627f3816076139c7849240152b5fcedce1104e711fa4c869346a6d57fac76b2",
+              "gasUsed": 2255685,
+              "effectiveGasPriceWei": 20066000,
+              "paidFeeWei": "45262575210000",
+              "runtimeCodeBytes": 9909,
+              "exactCalldata": true
+            }
+          },
+          "artifactId": 15394750282,
+          "artifactSha256": "fb6407c9d1b828db59e04e0a8438e25884b83d005915f201a0b6aab8c0475a94"
         },
-        "next": "Execute prepared parent routerLogic at nonce 7 once; verify actual receipt and deployed bytecode before continuing."
+        "next": "Parent routerLogic mined and verified; continue exact accepted parent standardLogic creation at nonce 8."
       },
       "actualStartupPreparation": {
         "manifest": "node/mainnet-launch-v1.json",
