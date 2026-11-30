@@ -1,5 +1,5 @@
-# v39 — recognize current cast output and isolate rehearsal trigger
-name: Nitro resource qualification v39
+# v40 — simulation-only native ArbOS header construction
+name: Nitro resource qualification v40
 on:
   workflow_dispatch:
     inputs:
@@ -1901,7 +1901,7 @@ jobs:
   deployment-live-fork:
     if: (github.event_name == 'push' && startsWith(github.event.head_commit.message, 'Run integrated live fork deployment')) || (github.event_name == 'workflow_dispatch' && inputs.profile == 'deployment-live-fork')
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 100
     permissions:
       contents: read
       actions: read
@@ -1913,7 +1913,7 @@ jobs:
           persist-credentials: false
       - uses: foundry-rs/foundry-toolchain@v1
         with:
-          version: stable
+          version: v1.10.1
       - uses: actions/setup-node@v4
         with:
           node-version: '20'
@@ -1959,6 +1959,63 @@ jobs:
               out.parent.mkdir(parents=True,exist_ok=True)
               out.write_text(json.dumps(ex))
           PY
+      - name: Build pinned simulation-only Anvil with native ArbOS header encoding
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          foundry_src="$RUNNER_TEMP/foundry-arbos-sim"
+          git init "$foundry_src"
+          git -C "$foundry_src" remote add origin https://github.com/foundry-rs/foundry.git
+          git -C "$foundry_src" fetch --depth 1 origin 7c15a1dd0ca75f2b4d6d7961ac55aacbe5cf6378
+          git -C "$foundry_src" checkout --detach FETCH_HEAD
+          test "$(git -C "$foundry_src" rev-parse HEAD)" = 7c15a1dd0ca75f2b4d6d7961ac55aacbe5cf6378
+          python3 - "$foundry_src/crates/anvil/src/eth/backend/mem/mod.rs" <<'PY'
+          import pathlib,sys
+          p=pathlib.Path(sys.argv[1])
+          s=p.read_text()
+          start=s.index('    fn build_block_info(')
+          end=s.index('    async fn do_mine_block(',start)
+          section=s[start:end]
+          assert section.count('let header = Header {')==1
+          section=section.replace('let header = Header {','let mut header = Header {')
+          anchor='        let block = create_block(foundry_header(&self.networks, header), transactions);'
+          assert section.count(anchor)==1
+          # Encode metadata before sealing the header. Inherit the fork's send
+          # root/count and format version; the local parent has no new ArbOS
+          # L2-to-L1 sends in this deployment rehearsal. The EVM NUMBER comes
+          # directly from the actual execution environment, never a guessed hash.
+          patch="""        if self.protocol_chain_id() == 42161
+                      && self.get_fork().is_some_and(|fork| number > fork.block_number())
+                      && let Ok(meta) = std::env::var("CURVEYIELD_SIM_ARBOS_HEADER")
+                  {
+                      let (send_root, mix_digest) = meta.split_once(':').expect("fork ArbOS metadata");
+                      let send_root: B256 = send_root.parse().expect("fork send root");
+                      let mix_digest: B256 = mix_digest.parse().expect("fork mix digest");
+                      let mut mix = mix_digest.0;
+                      let l1_number: u64 = evm_env.block_env.number.saturating_to();
+                      mix[8..16].copy_from_slice(&l1_number.to_be_bytes());
+                      header.difficulty = U256::ONE;
+                      header.extra_data = Bytes::copy_from_slice(send_root.as_slice());
+                      header.mix_hash = B256::from(mix);
+                  }
+
+          """
+          section=section.replace(anchor,patch+anchor)
+          p.write_text(s[:start]+section+s[end:])
+          PY
+          git -C "$foundry_src" diff --check
+          git -C "$foundry_src" diff > evidence/anvil-arbos-header.patch
+          (
+            cd "$foundry_src"
+            rustup toolchain install 1.100.0 --profile minimal
+            export CARGO_PROFILE_RELEASE_LTO=false
+            export CARGO_PROFILE_RELEASE_OPT_LEVEL=1
+            export CARGO_PROFILE_RELEASE_CODEGEN_UNITS=64
+            cargo +1.100.0 build --locked --release -p anvil --bin anvil
+          ) 2>&1 | tee evidence/anvil-build.log
+          install -m 755 "$foundry_src/target/release/anvil" "$RUNNER_TEMP/anvil-arbos-sim"
+          "$RUNNER_TEMP/anvil-arbos-sim" --version | tee evidence/anvil-version.txt
+          sha256sum "$RUNNER_TEMP/anvil-arbos-sim" > evidence/anvil-sha256.txt
       - name: Fork current Arbitrum One and run sequential parent and Nitro child deployment
         run: |
           set -euo pipefail
@@ -1966,7 +2023,19 @@ jobs:
           test "$(cast chain-id --rpc-url "$rpc")" = 42161
           block="$(cast block-number --rpc-url "$rpc")"
           cast block "$block" --rpc-url "$rpc" --json > evidence/parent-fork-block.json
-          anvil --host 127.0.0.1 --fork-url "$rpc" --fork-block-number "$block" --chain-id 42161 --port 18545 --block-time 1 > evidence/parent-anvil.log 2>&1 &
+          export CURVEYIELD_SIM_ARBOS_HEADER="$(python3 - <<'PY'
+          import json
+          h=json.load(open("evidence/parent-fork-block.json"))
+          h=h.get("data",h)
+          root=h["extraData"]; mix=h["mixHash"]
+          assert len(root)==66 and len(mix)==66
+          assert int(h["difficulty"],0)==1
+          assert int(mix[34:50],16)>0
+          assert int(mix[18:34],16)==int(h["l1BlockNumber"],0)
+          print(root+":"+mix)
+          PY
+          )"
+          "$RUNNER_TEMP/anvil-arbos-sim" --host 127.0.0.1 --fork-url "$rpc" --fork-block-number "$block" --chain-id 42161 --port 18545 --block-time 1 > evidence/parent-anvil.log 2>&1 &
           pid=$!
           trap 'kill "$pid" 2>/dev/null || true' EXIT
           for i in $(seq 1 60); do
@@ -1974,7 +2043,7 @@ jobs:
             test "$i" -lt 60
             sleep 2
           done
-          python3 bridge/live-fork-rollout-v2.py 2>&1 | tee evidence/rollout.log
+          python3 bridge/live-fork-rollout-v3.py 2>&1 | tee evidence/rollout.log
           jq -e '.complete == true' evidence/rollout-summary.json
       - name: Collect runtime logs and remove disposable node
         if: always()
