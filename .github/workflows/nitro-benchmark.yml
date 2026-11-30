@@ -1,5 +1,5 @@
-# v41 — measure full deployment without simulation wallet budget constraint
-name: Nitro resource qualification v41
+# v42 — restore original full bridge runner and ledger for live fork
+name: Nitro resource qualification v42
 on:
   workflow_dispatch:
     inputs:
@@ -2017,6 +2017,7 @@ jobs:
           "$RUNNER_TEMP/anvil-arbos-sim" --version | tee evidence/anvil-version.txt
           sha256sum "$RUNNER_TEMP/anvil-arbos-sim" > evidence/anvil-sha256.txt
       - name: Fork current Arbitrum One and run sequential parent and Nitro child deployment
+        id: deployment
         run: |
           set -euo pipefail
           rpc=https://arb1.arbitrum.io/rpc
@@ -2037,21 +2038,90 @@ jobs:
           )"
           "$RUNNER_TEMP/anvil-arbos-sim" --host 127.0.0.1 --fork-url "$rpc" --fork-block-number "$block" --chain-id 42161 --port 18545 --block-time 1 > evidence/parent-anvil.log 2>&1 &
           pid=$!
-          trap 'kill "$pid" 2>/dev/null || true' EXIT
+          echo "$pid" > "$RUNNER_TEMP/rollout/parent.pid"
           for i in $(seq 1 60); do
             if [ "$(cast chain-id --rpc-url http://127.0.0.1:18545 2>/dev/null || true)" = 42161 ]; then break; fi
             test "$i" -lt 60
             sleep 2
           done
-          python3 bridge/live-fork-rollout-v4.py 2>&1 | tee evidence/rollout.log
-          jq -e '.complete == true' evidence/rollout-summary.json
+          python3 bridge/live-fork-rollout-v5.py 2>&1 | tee evidence/rollout.log
+          test -s evidence/deployment-bridge.json
+          test -s evidence/deployment-bridge-smoke.json
+      - name: Preserve deployment gas ledger before cleanup
+        if: always()
+        env:
+          DEPLOYMENT_STEP_OUTCOME: ${{ steps.deployment.outcome }}
+        run: |
+          mkdir -p evidence
+          python3 - <<'PY'
+          import json, os, pathlib, urllib.request
+          p=pathlib.Path("evidence")
+          account=pathlib.Path(os.environ["RUNNER_TEMP"])/"rollout"/"deployment-account.private.json"
+          target=p/"deployment-gas-ledger.json"
+          b=json.loads((p/"deployment-bridge.json").read_text()) if (p/"deployment-bridge.json").exists() else {}
+          retry=json.loads((p/"deployment-retryables.json").read_text()) if (p/"deployment-retryables.json").exists() else {}
+          result={"complete":False,"deploymentStepOutcome":os.environ.get("DEPLOYMENT_STEP_OUTCOME"),"scope":"Live Arbitrum One simulation fork and receipt-derived Nitro child; receipts only; parent operator background transactions excluded; governance and primary deployment fees identified separately. Anvil omits actual L1 posting charges. Child system/automatic redemption receipts included; post-deployment WETH smoke excluded by recorded block bounds. Deferred economics and actual validator stake/asset activation excluded.","errors":[],"bridge":b.get("bridgeCreator",retry.get("bridgeCreator")),"parentCydRetryableDebit":b.get("parentCydRetryableDebit")}
+          def save():
+              target.write_text(json.dumps(result,indent=2)+"\n")
+          def rpc(port,method,params=[]):
+              req=urllib.request.Request(f"http://127.0.0.1:{port}",data=json.dumps({"jsonrpc":"2.0","id":1,"method":method,"params":params}).encode(),headers={"Content-Type":"application/json"})
+              with urllib.request.urlopen(req,timeout=15) as r: out=json.load(r)
+              if "error" in out: raise RuntimeError(str(out["error"]))
+              return out["result"]
+          def num(v): return int(v,16) if isinstance(v,str) and v.startswith("0x") else int(v or 0)
+          def collect(name,port,start,chain,owner,child=False):
+              assert num(rpc(port,"eth_chainId"))==chain
+              end=b.get("childDeploymentEnd" if child else "parentDeploymentEnd",num(rpc(port,"eth_blockNumber")))
+              rows=[]
+              data={"chainId":chain,"startBlock":start,"endBlock":end,"transactions":rows}
+              result[name]=data
+              def totals():
+                  data.update(gasUsed=sum(x["gasUsed"] for x in rows),gasUsedForL1=sum(x["gasUsedForL1"] for x in rows),paidFeeWei=str(sum(int(x["feeWei"]) for x in rows)),successfulGas=sum(x["gasUsed"] for x in rows if x["status"]==1),failedGas=sum(x["gasUsed"] for x in rows if x["status"]==0))
+              try:
+                  for block in range(start+1,end+1):
+                      obj=rpc(port,"eth_getBlockByNumber",[hex(block),True])
+                      for tx in obj["transactions"]:
+                          if not child and tx.get("from","").lower() not in owner: continue
+                          r=rpc(port,"eth_getTransactionReceipt",[tx["hash"]])
+                          if not r: raise RuntimeError("Missing receipt "+tx["hash"])
+                          gas=num(r["gasUsed"]); price=num(r.get("effectiveGasPrice"))
+                          rows.append({"hash":tx["hash"],"block":block,"from":tx.get("from"),"to":tx.get("to"),"type":tx.get("type"),"selector":tx.get("input","")[:10],"contract":r.get("contractAddress"),"status":num(r["status"]),"gasUsed":gas,"gasUsedForL1":num(r.get("gasUsedForL1")),"effectiveGasPrice":str(price),"feeWei":str(gas*price)})
+                      data["lastCollectedBlock"]=block
+                      totals()
+                      save()
+              finally:
+                  totals()
+                  save()
+          save()
+          if account.exists():
+              a=json.loads(account.read_text())
+              for args in [("parent",18545,int(a["parentStart"]),42161,{a["address"].lower(),a["governance"].lower()},False),("child",8649,0,7333,a["address"].lower(),True)]:
+                  try: collect(*args)
+                  except Exception as e:
+                      result["errors"].append({"chain":args[0],"error":str(e)})
+                      save()
+          else: result["errors"].append({"error":"Deployment account evidence missing; no ledger start coordinate"})
+          if account.exists():
+              ctx=json.loads((p/"rollout-context.json").read_text())
+              reference=int(ctx["productionBudgetReferenceWei"])
+              rows=result.get("parent",{}).get("transactions",[])
+              primary=[x for x in rows if x["from"].lower()==a["address"].lower()]
+              governance=[x for x in rows if x["from"].lower()==a["governance"].lower()]
+              paid=sum(int(x["feeWei"]) for x in primary)
+              result["productionBudgetComparison"]={"referenceWei":str(reference),"primaryFeesWei":str(paid),"governanceFeesWei":str(sum(int(x["feeWei"]) for x in governance)),"headroomWei":str(reference-paid),"fitsReference":paid<=reference,"simulationBudgetEnforced":False}
+          result["complete"]=bool(b and (p/"deployment-bridge-smoke.json").exists() and not result["errors"] and result.get("parent",{}).get("transactions") and result.get("child",{}).get("transactions") and all(any(x["hash"]==b[k]["hash"] and x["status"]==1 for x in result["child"]["transactions"]) for k in ("w",)) and os.environ.get("DEPLOYMENT_STEP_OUTCOME")=="success")
+          save()
+          print(json.dumps({"complete":result["complete"],"parentGas":result.get("parent",{}).get("gasUsed"),"childGas":result.get("child",{}).get("gasUsed"),"errors":result["errors"]}))
+          if os.environ.get("DEPLOYMENT_STEP_OUTCOME")=="success" and not result["complete"]: raise SystemExit("Successful deployment lacks complete receipt ledger")
+          PY
       - name: Collect runtime logs and remove disposable node
         if: always()
         run: |
           mkdir -p evidence
           docker logs --tail 2000 curveyield-live-fork-child > evidence/child-nitro.log 2>&1 || true
           docker rm -f curveyield-live-fork-child >/dev/null 2>&1 || true
-          rm -f "$RUNNER_TEMP/rollout/node.private.json"
+          if [ -f "$RUNNER_TEMP/rollout/parent.pid" ]; then kill "$(cat "$RUNNER_TEMP/rollout/parent.pid")" 2>/dev/null || true; fi
+          rm -f "$RUNNER_TEMP/rollout/node.private.json" "$RUNNER_TEMP/rollout/deployment-account.private.json"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
