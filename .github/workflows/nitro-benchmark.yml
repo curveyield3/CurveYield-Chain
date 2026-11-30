@@ -1,5 +1,5 @@
-# v42 — restore original full bridge runner and ledger for live fork
-name: Nitro resource qualification v42
+# v43 — use pinned native ArbOS execution engine for live fork; original runner unchanged
+name: Nitro resource qualification v43
 on:
   workflow_dispatch:
     inputs:
@@ -1959,16 +1959,16 @@ jobs:
               out.parent.mkdir(parents=True,exist_ok=True)
               out.write_text(json.dumps(ex))
           PY
-      - name: Build pinned simulation-only Anvil with native ArbOS header encoding
+      - name: Build pinned ArbOS Foundry simulation parent with existing header encoding
         run: |
           set -euo pipefail
           mkdir -p evidence
           foundry_src="$RUNNER_TEMP/foundry-arbos-sim"
           git init "$foundry_src"
-          git -C "$foundry_src" remote add origin https://github.com/foundry-rs/foundry.git
-          git -C "$foundry_src" fetch --depth 1 origin 7c15a1dd0ca75f2b4d6d7961ac55aacbe5cf6378
+          git -C "$foundry_src" remote add origin https://github.com/iosiro/arbos-foundry.git
+          git -C "$foundry_src" fetch --depth 1 origin de883eff2cc69ed294ab47fb16a3dad1e5cc3584
           git -C "$foundry_src" checkout --detach FETCH_HEAD
-          test "$(git -C "$foundry_src" rev-parse HEAD)" = 7c15a1dd0ca75f2b4d6d7961ac55aacbe5cf6378
+          test "$(git -C "$foundry_src" rev-parse HEAD)" = de883eff2cc69ed294ab47fb16a3dad1e5cc3584
           python3 - "$foundry_src/crates/anvil/src/eth/backend/mem/mod.rs" <<'PY'
           import pathlib,sys
           p=pathlib.Path(sys.argv[1])
@@ -2001,7 +2001,43 @@ jobs:
 
           """
           section=section.replace(anchor,patch+anchor)
-          p.write_text(s[:start]+section+s[end:])
+          s=s[:start]+section+s[end:]
+          # Preserve the previously qualified fork L1/L2 coordinate split:
+          # the upstream ArbOS Foundry miner otherwise uses the RPC L2 height
+          # for EVM NUMBER and the RPC l1BlockNumber field.
+          anchor='                evm_env.block_env.number = U256::from(block_number);'
+          assert s.count(anchor)==1
+          s=s.replace(anchor,'''                evm_env.block_env.number = U256::from(block_number);
+                          if let Some(fork) = self.get_fork()
+                              && let Ok(meta) = std::env::var("CURVEYIELD_SIM_ARBOS_HEADER")
+                          {
+                              let (_, mix) = meta.split_once(':').expect("fork ArbOS metadata");
+                              let mix: B256 = mix.parse().expect("fork mix digest");
+                              let root_l1 = u64::from_be_bytes(mix.as_slice()[8..16].try_into().unwrap());
+                              evm_env.block_env.number = U256::from(root_l1.saturating_add(block_number.saturating_sub(fork.block_number())));
+                          }''')
+          anchor='        Some(self.get_fork().map_or(env_block, |fork| fork.block_number().max(env_block)))'
+          assert s.count(anchor)==1
+          s=s.replace(anchor,'''        if let Some(fork) = self.get_fork()
+                      && let Ok(meta) = std::env::var("CURVEYIELD_SIM_ARBOS_HEADER")
+                      && env_block < fork.block_number()
+                  {
+                      let (_, mix) = meta.split_once(':').expect("fork ArbOS metadata");
+                      let mix: B256 = mix.parse().expect("fork mix digest");
+                      let root_l1 = u64::from_be_bytes(mix.as_slice()[8..16].try_into().unwrap());
+                      return Some(fork.block_number().saturating_add(env_block.saturating_sub(root_l1)));
+                  }
+                  Some(self.get_fork().map_or(env_block, |fork| fork.block_number().max(env_block)))''')
+          anchor='            block.other.insert("l1BlockNumber".to_string(), number.into());'
+          assert s.count(anchor)==1
+          s=s.replace(anchor,'''            let l1_number = if self.get_fork().is_some_and(|fork| number > fork.block_number())
+                          && std::env::var_os("CURVEYIELD_SIM_ARBOS_HEADER").is_some()
+                      {
+                          let mix = block.inner.header.mix_hash().unwrap_or_default();
+                          u64::from_be_bytes(mix.as_slice()[8..16].try_into().unwrap())
+                      } else { number };
+                      block.other.insert("l1BlockNumber".to_string(), l1_number.into());''')
+          p.write_text(s)
           PY
           git -C "$foundry_src" diff --check
           git -C "$foundry_src" diff > evidence/anvil-arbos-header.patch
@@ -2011,9 +2047,9 @@ jobs:
             export CARGO_PROFILE_RELEASE_LTO=false
             export CARGO_PROFILE_RELEASE_OPT_LEVEL=1
             export CARGO_PROFILE_RELEASE_CODEGEN_UNITS=64
-            cargo +1.100.0 build --locked --release -p anvil --bin anvil
+            cargo +1.100.0 build --locked --release -p anvil --bin arbos-anvil
           ) 2>&1 | tee evidence/anvil-build.log
-          install -m 755 "$foundry_src/target/release/anvil" "$RUNNER_TEMP/anvil-arbos-sim"
+          install -m 755 "$foundry_src/target/release/arbos-anvil" "$RUNNER_TEMP/anvil-arbos-sim"
           "$RUNNER_TEMP/anvil-arbos-sim" --version | tee evidence/anvil-version.txt
           sha256sum "$RUNNER_TEMP/anvil-arbos-sim" > evidence/anvil-sha256.txt
       - name: Fork current Arbitrum One and run sequential parent and Nitro child deployment
@@ -2036,7 +2072,7 @@ jobs:
           print(root+":"+mix)
           PY
           )"
-          "$RUNNER_TEMP/anvil-arbos-sim" --host 127.0.0.1 --fork-url "$rpc" --fork-block-number "$block" --chain-id 42161 --port 18545 --block-time 1 > evidence/parent-anvil.log 2>&1 &
+          "$RUNNER_TEMP/anvil-arbos-sim" --host 127.0.0.1 --fork-url "$rpc" --fork-block-number "$block" --chain-id 42161 --network arbitrum --port 18545 --block-time 1 > evidence/parent-anvil.log 2>&1 &
           pid=$!
           echo "$pid" > "$RUNNER_TEMP/rollout/parent.pid"
           for i in $(seq 1 60); do
