@@ -1,6 +1,6 @@
 {
   "version": 99,
-  "status": "mainnet-incumbent-terminated-rpc-origin-provisioned-replacement-pending",
+  "status": "mainnet-rpc-live-native-deposit-and-bridge-pending",
   "upstream": {
     "repository": "https://github.com/OffchainLabs/token-bridge-contracts.git",
     "commit": "353bdb157f5b0e0300397406b140866782dfb183",
@@ -1348,7 +1348,38 @@
           "operatingLatestPendingNonces": {"batchPoster": 1, "validator": 1},
           "unpublishedChildStateVerified": false
         },
-        "next": "Incumbent cancelled and cleanup verified. Recover published canonical child state and verify genesis and operating nonces before activating the prepared replacement. Verify authenticated RPC, then resume the existing production runner."
+        "liveVerification": {
+          "observedAt": "2026-11-30T15:01:27Z",
+          "runId": 46444630217,
+          "jobId": 141938605693,
+          "revision": "dd7062962f372980b577f53de1919c594059da6d",
+          "status": "active",
+          "recoveryEvidence": "https://github.com/curveyield3/CurveYield-Chain/blob/handoff-evidence-46444630217/handoff-evidence/mainnet-recovery.json",
+          "canonicalBlock": 8,
+          "canonicalBlockHash": "0x16ed3f06281cc5c94248e1d815245226f94c3242c25878df974985e31ac93f6e",
+          "canonicalStateRoot": "0xd82fb60b244b66a0267579d277615b0f5513c0b6c3be4efc76276672e6d5b14d",
+          "canonicalTransactionsRoot": "0xede0f6aa27434b4e738ea49312b4761e76a5f7f4a5f6415c94fe9c0575f2d91b",
+          "canonicalReceiptsRoot": "0x3a71274452f4cba93b05453c60d5a9e2fc12eacdc956983aaf8da0cc43e61ed2",
+          "parentBatchCount": 2,
+          "publicHead": 9,
+          "genesisMatched": true,
+          "tunnelConfigurationVersion": 2,
+          "originHostHeader": "127.0.0.1",
+          "activeConnectorId": "a9053175-5027-417f-94ed-46661d192084",
+          "activeConnections": 4,
+          "unauthenticatedOriginStatus": 403,
+          "publicHealth": "ready",
+          "hubWorkerVersionId": "f35ce2df-8349-44c7-9391-f6de443711a4",
+          "hubDeploymentId": "3517158d-40af-4c78-aa76-61818c006bd2",
+          "hubHealthyProviders": 1,
+          "childDeploymentSignerNativeWei": "0",
+          "directEthSyncingRead": "Hub method denied; observer recovery verified",
+          "parentSignerBalanceWei": "482837112590000",
+          "parentSignerCydWei": "10000000000000000000000",
+          "parentInboxAllowanceWei": "0",
+          "parentSignerNonce": 5
+        },
+        "next": "Authenticated canonical mainnet RPC verified; resume existing production runner at child-deposit-approval. Keep active main revision pinned until safe campaign termination. No duplicate deployment or WETH deposit."
       },
       "actualStartupPreparation": {
         "manifest": "node/mainnet-launch-v1.json",
