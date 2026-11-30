@@ -1,5 +1,5 @@
-# v46 — activate native fee on a quiet child and collect complete simulated ETH ledger
-name: Nitro resource qualification v46
+# v47 — increase only disposable child RPC computation cap for native fee readback
+name: Nitro resource qualification v47
 on:
   workflow_dispatch:
     inputs:
@@ -2122,7 +2122,7 @@ jobs:
             test "$i" -lt 60
             sleep 2
           done
-          python3 bridge/live-fork-rollout-v6.py 2>&1 | tee evidence/rollout.log
+          python3 bridge/live-fork-rollout-v7.py 2>&1 | tee evidence/rollout.log
           test -s evidence/deployment-bridge.json
           test -s evidence/deployment-bridge-smoke.json
       - name: Preserve deployment gas ledger before cleanup
