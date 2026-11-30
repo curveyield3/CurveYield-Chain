@@ -1577,22 +1577,25 @@
               "paidFeeWei": "15303127740000",
               "runtimeCodeBytes": 2202,
               "exactCalldata": true
+            },
+            "bridge:parent:vaultFactory": {
+              "transactionHash": "0xb32cda549e698b0cb455c3b717615b002cb1fec148708465de4b32b43e2702be",
+              "contractAddress": "0xe8bf43c497b4f312c61de817f89065b6b7b98711",
+              "status": 1,
+              "nonce": 15,
+              "blockNumber": 528885405,
+              "blockHash": "0x75f3859585cfb2f5ff77a1c68a7231ef4d4b9a112fe6eae0b23789f0fc8cdb3e",
+              "gasUsed": 2646572,
+              "effectiveGasPriceWei": 20000000,
+              "paidFeeWei": "52931440000000",
+              "runtimeCodeBytes": 2202,
+              "exactCalldata": true
             }
           },
           "artifactId": 15394750282,
-          "artifactSha256": "fb6407c9d1b828db59e04e0a8438e25884b83d005915f201a0b6aab8c0475a94",
-          "pending": {
-            "id": "bridge:parent:vaultFactory",
-            "nonce": 15,
-            "expected": "0xe8BF43C497b4F312C61DE817f89065B6B7b98711",
-            "intentSha256": "0x09c861d88d9e3a1fc120b28675c982fecc63a88ec49e4005821024701ddedf30",
-            "gasLimit": "3000000",
-            "maxFeePerGasWei": "22047145",
-            "maxPriorityFeePerGasWei": "0",
-            "operationId": "cy7333-ybb-vaultfactory-nonce15"
-          }
+          "artifactSha256": "fb6407c9d1b828db59e04e0a8438e25884b83d005915f201a0b6aab8c0475a94"
         },
-        "next": "Parent custom gateway proxy mined and verified; continue parent vault factory proxy at nonce 15."
+        "next": "All nine parent YBB contracts mined and verified; continue parent router logic lock at nonce 16."
       },
       "actualStartupPreparation": {
         "manifest": "node/mainnet-launch-v1.json",
