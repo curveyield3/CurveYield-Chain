@@ -1605,7 +1605,23 @@
             }
           },
           "artifactId": 15394750282,
-          "artifactSha256": "fb6407c9d1b828db59e04e0a8438e25884b83d005915f201a0b6aab8c0475a94"
+          "artifactSha256": "fb6407c9d1b828db59e04e0a8438e25884b83d005915f201a0b6aab8c0475a94",
+          "parentConfigurationVerified": {
+            "checks": 15,
+            "passed": 15,
+            "remainingParentEthWei": "51415971480000",
+            "checkedAt": "2026-11-30T15:40:21Z"
+          },
+          "pending": {
+            "id": "bridge:child:proxyAdmin",
+            "nonce": 0,
+            "expected": "0xcD01EE483a91177DFD70E4Feea4f9DFE150f3078",
+            "intentSha256": "0x297e2898fbb9092a481ecf37c9f9d2d2e943fd9557b1d4ae9394abf077dad8c7",
+            "gasLimit": "1227449417",
+            "maxFeePerGasWei": "200000000",
+            "maxPriorityFeePerGasWei": "0",
+            "operationId": "cy7333-ybb-child-proxyadmin-nonce0"
+          }
         },
         "next": "All 10 parent YBB transactions mined and verified. Verify parent configuration, then continue child bridge proxyAdmin at nonce 0."
       },
