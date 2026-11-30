@@ -1515,7 +1515,17 @@
             }
           },
           "artifactId": 15394750282,
-          "artifactSha256": "fb6407c9d1b828db59e04e0a8438e25884b83d005915f201a0b6aab8c0475a94"
+          "artifactSha256": "fb6407c9d1b828db59e04e0a8438e25884b83d005915f201a0b6aab8c0475a94",
+          "pending": {
+            "id": "bridge:parent:vaultFactoryLogic",
+            "nonce": 10,
+            "expected": "0x32675fD3705a4f9f57721CeBeEe0DBf755b28f91",
+            "intentSha256": "0x320d4a93e7541b32c08c1dc3e66fd05a9efb215ac26c018b4f3068e6692f0dcc",
+            "gasLimit": "4500000",
+            "maxFeePerGasWei": "22047145",
+            "maxPriorityFeePerGasWei": "0",
+            "operationId": "cy7333-ybb-vaultfactorylogic-nonce10"
+          }
         },
         "next": "Parent customLogic mined and verified; continue exact accepted parent vaultFactoryLogic creation at nonce 10."
       },
