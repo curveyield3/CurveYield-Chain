@@ -156,7 +156,7 @@ jobs:
           if-no-files-found: error
           retention-days: 30
   mainnet-startup:
-    if: (github.event_name == 'workflow_dispatch' && inputs.profile == 'mainnet-startup') || (github.event_name == 'push' && github.ref == 'refs/heads/main' && github.event.head_commit.message == 'Start funded CurveYield mainnet 7333 handoff v24')
+    if: (github.event_name == 'workflow_dispatch' && inputs.profile == 'mainnet-startup') || (github.event_name == 'push' && github.ref == 'refs/heads/main' && github.event.head_commit.message == 'Retry funded CurveYield mainnet 7333 handoff after read-only chain info repair')
     runs-on: ubuntu-latest
     timeout-minutes: 360
     concurrency:
