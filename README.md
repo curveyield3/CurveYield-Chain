@@ -4,14 +4,14 @@ EVM-compatible optimistic L3 development using upstream Arbitrum Nitro / Orbit. 
 
 ## Resume work here
 
-**[Launch handoff v17 — accepted work, exact artifacts and remaining launch sequence](docs/launch-handoff-v17.md).** Read this before any implementation. It supersedes historical pending labels, preserves actual qualification scope and prevents repeated work. [Agent continuation instructions](AGENTS.md).
+**[Launch handoff v18 — accepted v37 simulation, exact artifacts and remaining mainnet deployment](docs/launch-handoff-v18.md).** Read this before any implementation. It supersedes historical pending labels, preserves actual qualification scope and prevents repeated work. [Agent continuation instructions](AGENTS.md).
 
 ## Documentation
 
 The complete project plan, architecture, research, benchmark measurements, recovery evidence and pending milestones are maintained in [docs/](docs/README.md).
 
 - [Master plan and architecture](docs/master-plan-v22.md)
-- [Mainnet deployment roadmap v56](docs/mainnet-deployment-roadmap-v56.md)
+- [Historical mainnet deployment roadmap v56](docs/mainnet-deployment-roadmap-v56.md) (current execution order is in handoff v18)
 - [Phase 1 contract assembly v8](docs/phase1-contract-assembly-v8.md) — historical build and component qualification evidence; election work retired from launch
 - [Infrastructure research and cost estimates](docs/research-v1.md)
 - [Verified benchmark history, v1–v6](docs/benchmarks-v1.md)
@@ -24,7 +24,7 @@ The complete project plan, architecture, research, benchmark measurements, recov
 - [Active observer configuration v2](node/observer-v2.json)
 - [Single-sequencer qualification overlay v2](node/sequencer-v2.json)
 - [Launch design v39](docs/yield-bridge-v39.md)
-- [Launch configuration v91](bridge/config-v91.json)
+- [Launch configuration v92](bridge/config-v92.json)
 - [Production infrastructure v4](docs/production-infrastructure-v4.md)
 - [Candidate RPC configuration](docs/parent-rpc-v2.yaml)
 
@@ -75,4 +75,4 @@ Tradable token design requires an immediate-transfer tax and public delayed unta
 Permanent freezer v35: one existing wCYDx feeRecipient configured to the local freezer for all transferred taxes; 0.125% transfer tax and burn caps, 3.5% total withdrawal fee cap with equal actual burn/transfer split, withdrawal whitelist based on current share-holding wallet at execution; home MegaFreezer and LayerZero reporting; 0.5% of all returned CYD staking collateral goes to the home MegaFreezer; vault and net LayerZero bridge revenue buy-and-freeze; cross-chain productive wCYDx liquidity network direction; implementation pending.
 
 
-**Production signer status:** The GitHub batch-poster signer is verified. Pinned Nitro v3.12.4 rejects an identical active validator and batch-poster sender; the separate validator signer is not yet designated. See configuration v91 and roadmap v56 for evidence and remaining funding/deployment preparation. No mainnet transaction has been submitted.
+**Production status:** The owner accepts successful integrated Nitro simulation [v37](https://github.com/curveyield3/CurveYield-Chain/actions/runs/46269331363) as the functional baseline; no further emulator or gas-comparison qualification is required. Both distinct GitHub operator credentials are verified. Primary signer 1 is funded with 0.00066 ETH on Arbitrum One and has nonce 0; actual CYD creation is the first unfinished production deployment transaction. Batch-poster and validator operating funding, real Safe approvals, private startup and receipt verification remain as documented in handoff v18 and config v92.
