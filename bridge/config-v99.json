@@ -1593,7 +1593,17 @@
             }
           },
           "artifactId": 15394750282,
-          "artifactSha256": "fb6407c9d1b828db59e04e0a8438e25884b83d005915f201a0b6aab8c0475a94"
+          "artifactSha256": "fb6407c9d1b828db59e04e0a8438e25884b83d005915f201a0b6aab8c0475a94",
+          "pending": {
+            "id": "bridge:parent:lockRouterLogic",
+            "nonce": 16,
+            "to": "0xB730db2de60877961dd90D1FbF37830F64616DF4",
+            "intentSha256": "0x9d47167931b7a9623ac5dc820b41661a9ae9374d38d21b4513308f426961512e",
+            "gasLimit": "180000",
+            "maxFeePerGasWei": "22047145",
+            "maxPriorityFeePerGasWei": "0",
+            "operationId": "cy7333-ybb-lockrouterlogic-nonce16"
+          }
         },
         "next": "All nine parent YBB contracts mined and verified; continue parent router logic lock at nonce 16."
       },
