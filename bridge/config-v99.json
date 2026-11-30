@@ -1590,22 +1590,24 @@
               "paidFeeWei": "52931440000000",
               "runtimeCodeBytes": 2202,
               "exactCalldata": true
+            },
+            "bridge:parent:lockRouterLogic": {
+              "transactionHash": "0xedb573649a1da867040d7d85d1424b76ffe90ccf48c966871880bf4e5cd6cd40",
+              "to": "0xb730db2de60877961dd90d1fbf37830f64616df4",
+              "status": 1,
+              "nonce": 16,
+              "blockNumber": 528885557,
+              "blockHash": "0x4ebdd5acd08ba0b3a60b74a79a0c06a4b8b61e31533d5b18d1af72ece583b825",
+              "gasUsed": 118125,
+              "effectiveGasPriceWei": 20000000,
+              "paidFeeWei": "2362500000000",
+              "exactCalldata": true
             }
           },
           "artifactId": 15394750282,
-          "artifactSha256": "fb6407c9d1b828db59e04e0a8438e25884b83d005915f201a0b6aab8c0475a94",
-          "pending": {
-            "id": "bridge:parent:lockRouterLogic",
-            "nonce": 16,
-            "to": "0xB730db2de60877961dd90D1FbF37830F64616DF4",
-            "intentSha256": "0x9d47167931b7a9623ac5dc820b41661a9ae9374d38d21b4513308f426961512e",
-            "gasLimit": "180000",
-            "maxFeePerGasWei": "22047145",
-            "maxPriorityFeePerGasWei": "0",
-            "operationId": "cy7333-ybb-lockrouterlogic-nonce16"
-          }
+          "artifactSha256": "fb6407c9d1b828db59e04e0a8438e25884b83d005915f201a0b6aab8c0475a94"
         },
-        "next": "All nine parent YBB contracts mined and verified; continue parent router logic lock at nonce 16."
+        "next": "All 10 parent YBB transactions mined and verified. Verify parent configuration, then continue child bridge proxyAdmin at nonce 0."
       },
       "actualStartupPreparation": {
         "manifest": "node/mainnet-launch-v1.json",
