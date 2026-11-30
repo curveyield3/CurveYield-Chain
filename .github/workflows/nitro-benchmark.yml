@@ -1,5 +1,5 @@
-# v48 — size local fee-activation transaction from the preceding native receipt
-name: Nitro resource qualification v48
+# v49 — original native Nitro v37 deployment replay without WETH deposit
+name: Nitro resource qualification v49
 on:
   workflow_dispatch:
     inputs:
@@ -1103,6 +1103,7 @@ jobs:
         shell: bash
         env:
           COMPONENT: ${{ matrix.component }}
+          CYD_SKIP_WETH_SMOKE: ${{ startsWith(github.event.head_commit.message, 'Phase 1 contract build deployment-gas no-weth') && '1' || '0' }}
         run: |
           set -euo pipefail
           mkdir -p evidence
@@ -1335,11 +1336,21 @@ jobs:
                     cd bridge/upstream
                     yarn install --frozen-lockfile
                     yarn build
-                    cp ../deploy-direct-ybb-v5.js scripts/deploy-direct-ybb-v5.js
-                    node scripts/deploy-direct-ybb-v5.js --nitro
+                    if [ "$CYD_SKIP_WETH_SMOKE" = 1 ]; then
+                      cp ../deploy-direct-ybb-v10.js scripts/deploy-direct-ybb-v10.js
+                      node scripts/deploy-direct-ybb-v10.js --nitro
+                    else
+                      cp ../deploy-direct-ybb-v5.js scripts/deploy-direct-ybb-v5.js
+                      node scripts/deploy-direct-ybb-v5.js --nitro
+                    fi
                   ) 2>&1 | tee evidence/deployment-bridge.log
                   test -s evidence/deployment-bridge.json
-                  test -s evidence/deployment-bridge-smoke.json
+                  if [ "$CYD_SKIP_WETH_SMOKE" = 1 ]; then
+                    test ! -e evidence/deployment-bridge-smoke.json
+                    jq -e '.wethSmoke == "excluded"' evidence/deployment-bridge.json >/dev/null
+                  else
+                    test -s evidence/deployment-bridge-smoke.json
+                  fi
                 fi
                 if [ "$COMPONENT" = fee-runtime ]; then
                   (
@@ -1816,6 +1827,7 @@ jobs:
         if: always() && matrix.component == 'deployment-gas'
         env:
           DEPLOYMENT_STEP_OUTCOME: ${{ steps.deployment.outcome }}
+          CYD_SKIP_WETH_SMOKE: ${{ startsWith(github.event.head_commit.message, 'Phase 1 contract build deployment-gas no-weth') && '1' || '0' }}
         run: |
           mkdir -p evidence
           python3 - <<'PY'
@@ -1866,7 +1878,12 @@ jobs:
                       result["errors"].append({"chain":args[0],"error":str(e)})
                       save()
           else: result["errors"].append({"error":"Deployment account evidence missing; no ledger start coordinate"})
-          result["complete"]=bool(b and (p/"deployment-bridge-smoke.json").exists() and not result["errors"] and result.get("parent",{}).get("transactions") and result.get("child",{}).get("transactions") and all(any(x["hash"]==b[k]["hash"] and x["status"]==1 for x in result["child"]["transactions"]) for k in ("w",)) and os.environ.get("DEPLOYMENT_STEP_OUTCOME")=="success")
+          no_smoke=os.environ.get("CYD_SKIP_WETH_SMOKE")=="1"
+          smoke_ok=(b.get("wethSmoke")=="excluded" and not (p/"deployment-bridge-smoke.json").exists()) if no_smoke else (p/"deployment-bridge-smoke.json").exists()
+          if no_smoke:
+              result["wethSmoke"]="excluded"
+              result["scope"]=result["scope"].replace("post-deployment WETH smoke excluded by recorded block bounds","WETH smoke not executed")
+          result["complete"]=bool(b and smoke_ok and not result["errors"] and result.get("parent",{}).get("transactions") and result.get("child",{}).get("transactions") and all(any(x["hash"]==b[k]["hash"] and x["status"]==1 for x in result["child"]["transactions"]) for k in ("w",)) and os.environ.get("DEPLOYMENT_STEP_OUTCOME")=="success")
           save()
           print(json.dumps({"complete":result["complete"],"parentGas":result.get("parent",{}).get("gasUsed"),"childGas":result.get("child",{}).get("gasUsed"),"errors":result["errors"]}))
           if os.environ.get("DEPLOYMENT_STEP_OUTCOME")=="success" and not result["complete"]: raise SystemExit("Successful deployment lacks complete receipt ledger")
