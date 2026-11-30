@@ -4,14 +4,14 @@ EVM-compatible optimistic L3 development using upstream Arbitrum Nitro / Orbit. 
 
 ## Resume work here
 
-**[Launch handoff v21 — accepted v37 simulation, exact artifacts and remaining mainnet deployment](docs/launch-handoff-v21.md).** Read this before any implementation. It supersedes historical pending labels, preserves actual qualification scope and prevents repeated work. [Agent continuation instructions](AGENTS.md).
+**[Launch handoff v22 — accepted v37 simulation, exact artifacts and remaining mainnet deployment](docs/launch-handoff-v22.md).** Read this before any implementation. It supersedes historical pending labels, preserves actual qualification scope and prevents repeated work. [Agent continuation instructions](AGENTS.md).
 
 ## Documentation
 
 The complete project plan, architecture, research, benchmark measurements, recovery evidence and pending milestones are maintained in [docs/](docs/README.md).
 
 - [Master plan and architecture](docs/master-plan-v22.md)
-- [Historical mainnet deployment roadmap v56](docs/mainnet-deployment-roadmap-v56.md) (current execution order is in handoff v21)
+- [Historical mainnet deployment roadmap v56](docs/mainnet-deployment-roadmap-v56.md) (current execution order is in handoff v22)
 - [Phase 1 contract assembly v8](docs/phase1-contract-assembly-v8.md) — historical build and component qualification evidence; election work retired from launch
 - [Infrastructure research and cost estimates](docs/research-v1.md)
 - [Verified benchmark history, v1–v6](docs/benchmarks-v1.md)
@@ -24,7 +24,7 @@ The complete project plan, architecture, research, benchmark measurements, recov
 - [Active observer configuration v2](node/observer-v2.json)
 - [Single-sequencer qualification overlay v2](node/sequencer-v2.json)
 - [Launch design v39](docs/yield-bridge-v39.md)
-- [Launch configuration v95](bridge/config-v95.json)
+- [Launch configuration v96](bridge/config-v96.json)
 - [v37-derived production deployment runner (no live WETH smoke deposit)](bridge/deploy-mainnet-v2.js)
 - [Production infrastructure v4](docs/production-infrastructure-v4.md)
 - [Candidate RPC configuration](docs/parent-rpc-v2.yaml)
@@ -37,9 +37,9 @@ Six of nine qualification stages completed: local baseline, resource measurement
 
 Stage 0.0.7: local eRPC fallback, batch publication and native replay verified; read-only public parent probes passed within scope. Private BlockPI/other account qualification, archive state availability and quota measurement remain open. Authenticated provider setup is explicitly deferred by user.
 
-Stage 0.0.8: permanent testnet RPC edge verified offline; origin not connected. Stage 0.0.9: Active testnet v2: chain ID 7733 on Arbitrum Sepolia, parent deployment block 333243714, rollup 0x5ae53523bf38044375de1be2d97bbcbe1fc79790, 0.01 WETH initial validator bond. Mainnet ID 7333 on Arbitrum One, not deployed. Original Sepolia v1 and 7333 v3 are historical. Current testnet deployment is parent-finalized as of finalized block 333244023. Paced Tenderly RPC qualification and short no-wallet Watchtower startup passed ([run 46071346350](https://github.com/curveyield3/CurveYield-Chain/actions/runs/46071346350)). Authenticated signing, batch publication and independent replay subsequently passed in [run 46087750119](https://github.com/curveyield3/CurveYield-Chain/actions/runs/46087750119). Active staking, live origin and persistent hosting remain pending.
+Stage 0.0.8: permanent testnet RPC edge verified offline; origin not connected. Stage 0.0.9: Active testnet v2: chain ID 7733 on Arbitrum Sepolia, parent deployment block 333243714, rollup 0x5ae53523bf38044375de1be2d97bbcbe1fc79790, 0.01 WETH initial validator bond. Mainnet ID 7333 on Arbitrum One: rollup deployed, child startup pending. Original Sepolia v1 and 7333 v3 are historical. Current testnet deployment is parent-finalized as of finalized block 333244023. Paced Tenderly RPC qualification and short no-wallet Watchtower startup passed ([run 46071346350](https://github.com/curveyield3/CurveYield-Chain/actions/runs/46071346350)). Authenticated signing, batch publication and independent replay subsequently passed in [run 46087750119](https://github.com/curveyield3/CurveYield-Chain/actions/runs/46087750119). Active staking, live origin and persistent hosting remain pending.
 
-Local development chain ID 333333 unchanged. **Testnet chain ID 7733** (Arbitrum Sepolia; v2 deployed). **Mainnet chain ID 7333** (planned Arbitrum One; not deployed).
+Local development chain ID 333333 unchanged. **Testnet chain ID 7733** (Arbitrum Sepolia; v2 deployed). **Mainnet chain ID 7333** (Arbitrum One rollup deployed; child startup pending).
 
 [Benchmark workflow](.github/workflows/nitro-benchmark.yml)
 
@@ -76,4 +76,4 @@ Tradable token design requires an immediate-transfer tax and public delayed unta
 Permanent freezer v35: one existing wCYDx feeRecipient configured to the local freezer for all transferred taxes; 0.125% transfer tax and burn caps, 3.5% total withdrawal fee cap with equal actual burn/transfer split, withdrawal whitelist based on current share-holding wallet at execution; home MegaFreezer and LayerZero reporting; 0.5% of all returned CYD staking collateral goes to the home MegaFreezer; vault and net LayerZero bridge revenue buy-and-freeze; cross-chain productive wCYDx liquidity network direction; implementation pending.
 
 
-**Production status:** The owner accepts successful integrated Nitro simulation [v37](https://github.com/curveyield3/CurveYield-Chain/actions/runs/46269331363) as the functional baseline; the owner-requested [deployment-only native replay v49](https://github.com/curveyield3/CurveYield-Chain/actions/runs/46397477701) also passed without the WETH deposit; no further emulator or gas-comparison qualification is required. Both distinct GitHub operator credentials are verified. Primary signer 1 is funded with 0.00066 ETH on Arbitrum One and has nonce 0; actual CYD creation is the first unfinished production deployment transaction. Batch-poster and validator operating funding, real Safe approvals, private startup and receipt verification remain as documented in handoff v21 and config v95.
+**Production status:** The owner accepts successful integrated Nitro simulation [v37](https://github.com/curveyield3/CurveYield-Chain/actions/runs/46269331363) as the functional baseline; the owner-requested [deployment-only native replay v49](https://github.com/curveyield3/CurveYield-Chain/actions/runs/46397477701) also passed without the WETH deposit; no further emulator or gas-comparison qualification is required. Both distinct GitHub operator credentials are verified. CYD, pricer, mint, pricer ownership, factory allowance and mainnet rollup creation are confirmed. Rollup: `0xac3ec15201a21feed4600424ffa36531ac29a9b0`; [successful creation receipt](https://arbiscan.io/tx/0xabb7581e7f5bb52df572ceeb6e1860cbb3dba8af935dc907ee7a15256d8e865b). Signer 1 post-creation balance 0.000482837112590 ETH. Continue operating funding, native CYD deposit, private startup and direct bridge deployment as documented in handoff v22 and config v96. No repeated rollup creation.
