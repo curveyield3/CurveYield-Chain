@@ -1630,6 +1630,16 @@
             "workerVersion": "e47d6aff-de87-4eb3-8d3e-502aeddcaeec",
             "deploymentId": "75e4575b-5859-466c-9c9a-8477add50c4c",
             "scope": "Curveyield 7333 only; separate Nitro call gas semantics from authorized total transaction gas, enforce fresh estimate <= exact approved gas limit; all signing and nonce checks preserved"
+          },
+          "pending": {
+            "id": "bridge:child:executorLogic",
+            "nonce": 1,
+            "expected": "0x34AC1f4E8Ae118871E72445360D70e06E98445AF",
+            "intentSha256": "0xbf2a3ccb92673a5d8de4aa84852dc531967d4f2c040c3162a5339fe6d6583ef7",
+            "gasLimit": "2824891600",
+            "maxFeePerGasWei": "200000000",
+            "maxPriorityFeePerGasWei": "0",
+            "operationId": "cy7333-ybb-child-executorlogic-nonce1"
           }
         },
         "next": "Parent bridge complete and child ProxyAdmin included and verified. Continue child executorLogic at nonce 1."
