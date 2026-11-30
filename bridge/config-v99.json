@@ -1,6 +1,6 @@
 {
   "version": 99,
-  "status": "mainnet-startup-active-rpc-origin-provisioned-connector-and-bridge-pending",
+  "status": "mainnet-incumbent-terminated-rpc-origin-provisioned-replacement-pending",
   "upstream": {
     "repository": "https://github.com/OffchainLabs/token-bridge-contracts.git",
     "commit": "353bdb157f5b0e0300397406b140866782dfb183",
@@ -1332,10 +1332,23 @@
           "runId": 46412175815,
           "jobId": 141825625048,
           "revision": "e5eb74471a16b26271c0184084584a4a95cb18fc",
-          "status": "in_progress",
+          "status": "completed",
+          "conclusion": "cancelled",
+          "cleanup": "success",
+          "artifactId": 15390098380,
           "preparationBranch": "mainnet-rpc-origin-v1"
         },
-        "next": "GitHub Actions MAINNET_TUNNEL_TOKEN presence verified; preserve incumbent/successor identical revisions until safe completion or authorized controlled transition. Verify canonical authenticated RPC, then resume existing production runner. No new transaction or workflow started."
+        "earlyTransition": {
+          "incumbentRunId": 46412175815,
+          "incumbentGenesis": {
+            "hash": "0xd879ff05b6abcf544a885315d6fa500582d327fada5036983a230d705c977392",
+            "stateRoot": "0xc26f04274d08ded9e86ae3999573871c4b61f1c394506bdeb7b1e59bd72a0e55"
+          },
+          "minimumParentBatchCount": 2,
+          "operatingLatestPendingNonces": {"batchPoster": 1, "validator": 1},
+          "unpublishedChildStateVerified": false
+        },
+        "next": "Incumbent cancelled and cleanup verified. Recover published canonical child state and verify genesis and operating nonces before activating the prepared replacement. Verify authenticated RPC, then resume the existing production runner."
       },
       "actualStartupPreparation": {
         "manifest": "node/mainnet-launch-v1.json",
