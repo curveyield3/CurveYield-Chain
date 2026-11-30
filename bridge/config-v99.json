@@ -1602,6 +1602,20 @@
               "effectiveGasPriceWei": 20000000,
               "paidFeeWei": "2362500000000",
               "exactCalldata": true
+            },
+            "bridge:child:proxyAdmin": {
+              "transactionHash": "0x899b19ec8c192eea2941d8f0f5a090fac380e6962a43ad72be790cc005ef6596",
+              "contractAddress": "0xcd01ee483a91177dfd70e4feea4f9dfe150f3078",
+              "status": 1,
+              "nonce": 0,
+              "blockNumber": 12,
+              "blockHash": "0xb352b483e82d12f7d06c5f5debad528f8b42b7e0d306b7a3eecc038dbe87c370",
+              "gasUsed": "897262866",
+              "effectiveGasPriceWei": "100000000",
+              "paidFeeWei": "89726286600000000",
+              "runtimeCodeBytes": 1681,
+              "exactCalldata": true,
+              "finality": "included"
             }
           },
           "artifactId": 15394750282,
@@ -1612,18 +1626,13 @@
             "remainingParentEthWei": "51415971480000",
             "checkedAt": "2026-11-30T15:40:21Z"
           },
-          "pending": {
-            "id": "bridge:child:proxyAdmin",
-            "nonce": 0,
-            "expected": "0xcD01EE483a91177DFD70E4Feea4f9DFE150f3078",
-            "intentSha256": "0x297e2898fbb9092a481ecf37c9f9d2d2e943fd9557b1d4ae9394abf077dad8c7",
-            "gasLimit": "1227449417",
-            "maxFeePerGasWei": "200000000",
-            "maxPriorityFeePerGasWei": "0",
-            "operationId": "cy7333-ybb-child-proxyadmin-nonce0"
+          "childSimulationRepair": {
+            "workerVersion": "e47d6aff-de87-4eb3-8d3e-502aeddcaeec",
+            "deploymentId": "75e4575b-5859-466c-9c9a-8477add50c4c",
+            "scope": "Curveyield 7333 only; separate Nitro call gas semantics from authorized total transaction gas, enforce fresh estimate <= exact approved gas limit; all signing and nonce checks preserved"
           }
         },
-        "next": "All 10 parent YBB transactions mined and verified. Verify parent configuration, then continue child bridge proxyAdmin at nonce 0."
+        "next": "Parent bridge complete and child ProxyAdmin included and verified. Continue child executorLogic at nonce 1."
       },
       "actualStartupPreparation": {
         "manifest": "node/mainnet-launch-v1.json",
