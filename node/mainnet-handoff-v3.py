@@ -231,7 +231,16 @@ def init():
     runtime(False)
     g=h.wait("Receipt-derived mainnet observer readiness",identity)
     ref={"hash":g["hash"],"stateRoot":g["stateRoot"]}
-    if STAGE==1: record("mainnet-genesis",ref)
+    if STAGE==1:
+        transition=d.get("rpcOrigin",{}).get("earlyTransition")
+        if transition:
+            if ref!=transition["incumbentGenesis"]: raise SystemExit("Early transition genesis mismatch")
+            def recovered():
+                x=canonical()
+                return x if x and x["parentBatchCount"]>=transition["minimumParentBatchCount"] and pending_clear() else None
+            recovered_head=h.wait("Early transition published state and drained operational nonces",recovered)
+            record("mainnet-recovery",{"incumbent":transition["incumbentRunId"],"checkpoint":recovered_head})
+        record("mainnet-genesis",ref)
     else:
         rid,first=h.wait("Incumbent genesis evidence",lambda:evidence("mainnet-genesis"))
         if rid!=PREDECESSOR or any(first[k]!=v for k,v in ref.items()): raise SystemExit("Independent genesis mismatch")
