@@ -1379,7 +1379,34 @@
           "parentInboxAllowanceWei": "0",
           "parentSignerNonce": 5
         },
-        "next": "Authenticated canonical mainnet RPC verified; resume existing production runner at child-deposit-approval. Keep active main revision pinned until safe campaign termination. No duplicate deployment or WETH deposit."
+        "nativeFunding": {
+          "approval": {
+            "transactionHash": "0x0efc8fcab194f8404e4ff925ff80146f17defa198d99f6364d41dc3e6a06c5ea",
+            "status": 1,
+            "nonce": 5,
+            "blockNumber": 528877863,
+            "gasUsed": 47821,
+            "effectiveGasPriceWei": 20034000,
+            "feePaidWei": "958045914000",
+            "allowanceWei": "10000000000000000000000",
+            "maxFeePerGasWei": "22047145",
+            "priorityFeeWei": "0"
+          },
+          "preDeposit": {
+            "parentSignerCydWei": "10000000000000000000000",
+            "bridgeCydWei": "124708400000000000",
+            "childSignerNativeWei": "0",
+            "parentSignerEthWei": "481879066676000",
+            "nonce": 6
+          },
+          "preparedDeposit": {
+            "intentSha256": "0x96adbd66695c296bdb162e569d6ba9e46d07efc6a109652eda040a98569b1a1c",
+            "gasLimit": 500000,
+            "simulationReturn": "0xa",
+            "status": "prepared"
+          }
+        },
+        "next": "Native approval mined and allowance verified. Execute prepared deposit once; verify receipt and exact parent/bridge/child balance deltas. Preserve active main revision."
       },
       "actualStartupPreparation": {
         "manifest": "node/mainnet-launch-v1.json",
