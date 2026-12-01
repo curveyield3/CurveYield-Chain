@@ -2,13 +2,14 @@
 pragma solidity ^0.8.25;
 
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
+import {IERC4626} from "@openzeppelin/contracts/interfaces/IERC4626.sol";
 
 /// @notice Permanent side-chain custody of wCYD and wCYDx.
-contract SidechainFreezerV1 {
+contract SidechainFreezerV2 {
     IERC20 private immutable wcyd;
-    IERC20 private immutable wcydx;
+    IERC4626 private immutable wcydx;
 
-    constructor(IERC20 wcyd_, IERC20 wcydx_) {
+    constructor(IERC20 wcyd_, IERC4626 wcydx_) {
         wcyd = wcyd_;
         wcydx = wcydx_;
     }
@@ -23,8 +24,8 @@ contract SidechainFreezerV1 {
         return wcydx.balanceOf(address(this));
     }
 
-    /// @notice Raw token balances in wCYD, wCYDx order for the messaging sender.
-    function Frozen() external view returns (uint256 frozenWCYD, uint256 frozenWCYDx) {
-        return (FrozenCYD(), FrozenwCYDx());
+    /// @notice Frozen wCYD and CYD-equivalent wCYDx assets, in that order.
+    function frozenBalances() external view returns (uint256 frozenWCYD, uint256 frozenWCYDxAssets) {
+        return (FrozenCYD(), wcydx.convertToAssets(FrozenwCYDx()));
     }
 }
