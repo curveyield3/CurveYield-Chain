@@ -3,11 +3,6 @@ pragma solidity ^0.8.25;
 
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 
-/// @dev Local read interface for authenticated canonical CYD supply from Arbitrum One.
-interface ICYDSupply {
-    function totalSupply() external view returns (uint256);
-}
-
 interface IWCYDx is IERC20 {
     function convertToAssets(uint256 shares) external view returns (uint256);
 }
@@ -19,12 +14,14 @@ interface IFreezerReporter {
         uint256 totalFrozenWCYD,
         uint256 totalFrozenWCYDxAssets
     );
+
+    /// @notice Latest authenticated canonical CYD total supply from Arbitrum One.
+    function totalSupply() external view returns (uint256);
 }
 
 /// @notice Permanent custody and freeze-adjusted CYD supply/valuation.
-contract MegaFreezerV6 {
+contract MegaFreezerV7 {
     uint256 private constant MAX_SUPPLY = 1_000_000_000 ether;
-    ICYDSupply private immutable supply;
     IERC20 private immutable wcyd;
     IWCYDx private immutable wcydx;
     address private immutable administrator;
@@ -57,12 +54,11 @@ contract MegaFreezerV6 {
     event OracleConfigured(address indexed target, bytes4 selector, uint256 scale);
     event MessagingContractConfigured(address indexed reporter);
 
-    /// @dev CurveYield Chain uses native CYD; supply_ reads canonical issuance locally.
+    /// @dev CurveYield Chain uses native CYD; canonical issuance comes from the reporter.
     /// Absent local wCYD/wCYDx may be zero; configured tokens must be distinct.
-    constructor(ICYDSupply supply_, IERC20 wcyd_, IWCYDx wcydx_, address administrator_) {
-        require(address(supply_) != address(0) && administrator_ != address(0));
+    constructor(IERC20 wcyd_, IWCYDx wcydx_, address administrator_) {
+        require(administrator_ != address(0));
         require(address(wcyd_) == address(0) || address(wcyd_) != address(wcydx_));
-        supply = supply_;
         wcyd = wcyd_;
         wcydx = wcydx_;
         administrator = administrator_;
@@ -86,7 +82,8 @@ contract MegaFreezerV6 {
         emit OracleConfigured(target, selector, scale);
     }
 
-    /// @notice Configure the sole aggregate remote reporter; zero clears it.
+    /// @notice Configure the sole reporter for remote balances and canonical supply.
+    /// @dev Zero clears it; statistics require a configured reporter.
     function setMessagingContract(IFreezerReporter reporter_) external onlyAdministrator {
         reporter = reporter_;
         emit MessagingContractConfigured(address(reporter_));
@@ -105,13 +102,11 @@ contract MegaFreezerV6 {
             }
         }
 
-        if (address(reporter) != address(0)) {
-            (uint256 remoteWCYD, uint256 remoteWCYDxAssets) = reporter.frozenBalances();
-            s.globalWcyd += remoteWCYD;
-            s.globalWcydxAssets += remoteWCYDxAssets;
-        }
+        (uint256 remoteWCYD, uint256 remoteWCYDxAssets) = reporter.frozenBalances();
+        s.globalWcyd += remoteWCYD;
+        s.globalWcydxAssets += remoteWCYDxAssets;
 
-        s.mintedSupply = supply.totalSupply();
+        s.mintedSupply = reporter.totalSupply();
         s.maximumSupply = MAX_SUPPLY;
         s.frozenSupply = s.globalCyd + s.globalWcyd + s.globalWcydxAssets;
         s.effectiveSupply = s.mintedSupply - s.frozenSupply;
