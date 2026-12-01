@@ -414,25 +414,33 @@ def journal_cutover():
     transition=d["rpcOrigin"]["earlyTransition"]
     checkpoint=transition["checkpoint"]["block"]
     url=origins[0]+"/"
+    def public_rpc(method,params):
+        # Reuse the scanner's established public RPC client identity; do not
+        # send private origin credentials or modify the shared parent client.
+        q=h.urllib.request.Request(url,data=json.dumps({"jsonrpc":"2.0","id":1,"method":method,"params":params}).encode(),
+            headers={"Content-Type":"application/json","User-Agent":"CurveYield-Scan-Verifier/1"})
+        with h.urllib.request.urlopen(q,timeout=25) as response: result=json.load(response)
+        if "result" not in result: raise RuntimeError("Cutover RPC "+method+" failed: "+str(result.get("error",{}).get("code")))
+        return result["result"]
     def inspect_head():
-        b=rpc(url,"eth_getBlockByNumber",[hex(checkpoint["number"]),False])
+        b=public_rpc("eth_getBlockByNumber",[hex(checkpoint["number"]),False])
         if not b or any(b[k]!=checkpoint[k] for k in ("hash","stateRoot","receiptsRoot","transactionsRoot")):
             raise SystemExit("Published checkpoint changed; no cancellation performed")
-        g=rpc(url,"eth_getBlockByNumber",["0x0",False])
+        g=public_rpc("eth_getBlockByNumber",["0x0",False])
         if not g or g["hash"]!=transition["incumbentGenesis"]["hash"]:
             raise SystemExit("Genesis differs; no cancellation performed")
-        head=int(rpc(url,"eth_blockNumber",[]),16)
+        head=int(public_rpc("eth_blockNumber",[]),16)
         for n in range(checkpoint["number"]+1,head+1):
-            block=rpc(url,"eth_getBlockByNumber",[hex(n),True])
+            block=public_rpc("eth_getBlockByNumber",[hex(n),True])
             if not block: raise SystemExit("Cannot reconcile incumbent block")
             for tx in block["transactions"]:
                 if tx["type"]!="0x6a" or tx["from"].lower()!="0x00000000000000000000000000000000000a4b05":
                     raise SystemExit("Unjournaled non-system transaction exists; preserve it before cutover")
-        pending=rpc(url,"eth_getBlockByNumber",["pending",True])
+        pending=public_rpc("eth_getBlockByNumber",["pending",True])
         if pending and any(t["type"]!="0x6a" for t in pending.get("transactions",[])):
             raise SystemExit("Pending user transaction exists; no cancellation performed")
         for account in (addr(roles["deploymentSender"]),poster,validator):
-            if rpc(url,"eth_getTransactionCount",[account,"latest"])!=rpc(url,"eth_getTransactionCount",[account,"pending"]):
+            if public_rpc("eth_getTransactionCount",[account,"latest"])!=public_rpc("eth_getTransactionCount",[account,"pending"]):
                 raise SystemExit("Pending operational transaction exists; no cancellation performed")
         return head
     first=inspect_head()
