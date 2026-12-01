@@ -155,7 +155,7 @@ async function freezerStep(storage,p,env,job,safe,dex,market){
  const tx=rec.transaction,rc=rec.receipt;
  demand(fzMatch(tx,t)&&rc&&lower(tx.blockHash)===lower(rec.canonicalBlockHash),'Receipt does not match the prepared freezer operation');
  if(rec.state==='reverted'){
-  j.receipts[t.id+' reverted '+j.attempt]={hash:t.hash};j.pending=null;j.attempt++;j.phase='recover';j.status=t.id+' reverted. Retry after repairing the reported cause.';if(k===5){j.claimSignature=null;j.typed=null;}return save();
+  j.receipts[t.id+' reverted '+j.attempt]={hash:t.hash};j.pending=null;j.attempt++;j.phase='recover';j.status=t.id+' reverted. Retry after repairing the reported cause.';if(k===5){j.claimSignature=null;j.typed=null;}return save({retry:true});
  }
  const receipt={hash:t.hash,nonce:t.nonce,block:rc.blockNumber};
  if(t.artifact){
