@@ -6,7 +6,6 @@ import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 /// @dev Local read interface for authenticated canonical CYD supply from Arbitrum One.
 interface ICYDSupply {
     function totalSupply() external view returns (uint256);
-    function cap() external view returns (uint256);
 }
 
 interface IWCYDx is IERC20 {
@@ -23,7 +22,8 @@ interface IFreezerReporter {
 }
 
 /// @notice Permanent custody and freeze-adjusted CYD supply/valuation.
-contract MegaFreezerV5 {
+contract MegaFreezerV6 {
+    uint256 private constant MAX_SUPPLY = 1_000_000_000 ether;
     ICYDSupply private immutable supply;
     IERC20 private immutable wcyd;
     IWCYDx private immutable wcydx;
@@ -112,7 +112,7 @@ contract MegaFreezerV5 {
         }
 
         s.mintedSupply = supply.totalSupply();
-        s.maximumSupply = supply.cap();
+        s.maximumSupply = MAX_SUPPLY;
         s.frozenSupply = s.globalCyd + s.globalWcyd + s.globalWcydxAssets;
         s.effectiveSupply = s.mintedSupply - s.frozenSupply;
         s.effectiveMaximumSupply = s.maximumSupply - s.frozenSupply;
