@@ -132,21 +132,27 @@ def verify_parent():
     # Do not require an unused full stake balance on the successor after staking.
     # Native BoLD handles stake creation and existing on-chain stake recovery.
 
-def runtime(active=False):
+def runtime(active=False, flush=False):
     cfg=copy.deepcopy(BASE)
+    saved=json.loads((STATE/"active.json").read_text()) if flush else None
     cfg["chain"]["info-files"]=["/etc/curveyield/chain-info.json"]
     cfg["persistent"]["chain"]="/var/lib/curveyield/chain"
     cfg["persistent"]["global-config"]="/var/lib/curveyield/global"
     cfg["node"]["sequencer"]=active
-    cfg["node"]["delayed-sequencer"]["enable"]=active
-    cfg["node"]["batch-poster"]["enable"]=active
+    cfg["node"]["delayed-sequencer"]["enable"]=active and not flush
+    # Only slot B opens a publication window, after the public origin is closed.
+    cfg["node"]["batch-poster"]["enable"]=active and flush
+    cfg["node"]["batch-poster"]["max-empty-batch-delay"]="1s" if flush else "0s"
+    if flush:
+        cfg["node"]["batch-poster"]["max-delay"]="0s"
+        cfg["node"]["batch-poster"]["wait-for-max-delay"]=False
     cfg["node"]["staker"]["enable"]=active
     cfg["node"]["staker"]["use-smart-contract-wallet"]=False
     cfg["execution"]["sequencer"]["enable"]=active
     cfg["execution"]["forwarding-target"]="" if active else "null"
     if active:
         for env,expected,section in (("NODE_PRODUCTION_SIGNER",poster,"batch-poster"),("MAINNET_VALIDATOR_KEY",validator,"staker")):
-            raw=os.environ.pop(env,"").strip()
+            raw=(saved["node"][section]["parent-chain-wallet"]["private-key"] if flush else os.environ.pop(env,"")).strip()
             if not raw: raise SystemExit("Missing active signing credential: "+env)
             try:
                 actual=Account.from_key(raw).address
@@ -155,6 +161,7 @@ def runtime(active=False):
             if actual!=expected: raise SystemExit("Active signer address mismatch: "+env)
             cfg["node"][section]["parent-chain-wallet"]={"private-key":raw.removeprefix("0x")}
     path=STATE/("active.json" if active else "observer.json")
+    if path.exists(): path.chmod(0o600)
     path.write_text(json.dumps(cfg)); path.chmod(0o444)
     chain=STATE/"chain-info.json"
     if chain.exists():
@@ -213,6 +220,65 @@ def dispatch():
             "--ref",os.environ["GITHUB_REF_NAME"],"-f","profile=mainnet-startup",
             "-f","campaign="+CAMPAIGN,"-f","stage="+str(3-STAGE),"-f","predecessor="+RUN,
             "-f","mainnet_config="+CONFIG,"-f","mainnet_deployment="+DEPLOYMENT)
+def capture_cycle_snapshot():
+    # Copy only the existing approved Nitro database roots, never signer
+    # configuration, private keys or runner environment. A clean stop is required.
+    head=h.block_ref(h.num(CHILD,"eth_blockNumber"))
+    if not head: raise SystemExit("Cannot establish pre-stop child head")
+    genesis=json.loads((STATE/"genesis.json").read_text())
+    layout=h.discover_databases()
+    h.clean_stop()
+    h.SNAP.mkdir(exist_ok=False)
+    archive=h.SNAP/"snapshot.tar.gz"
+    dirs=[str(pathlib.PurePosixPath(layout["instance"])/name) for name in layout["dirs"]]
+    h.shell("sudo","tar","--numeric-owner","-czf",str(archive),"-C",str(h.DB/"chain"),*dirs)
+    h.shell("sudo","chown",f"{os.getuid()}:{os.getgid()}",str(archive))
+    h.inspect_archive(archive,layout)
+    manifest={"version":1,"campaign":CAMPAIGN,"run":RUN,"chainId":7333,"parentChainId":42161,
+              "configSha":os.environ["GITHUB_SHA"],"genesis":genesis,"block":head,"layout":layout,
+              "bytes":archive.stat().st_size,"sha256":h.file_digest(archive)}
+    (h.SNAP/"manifest.json").write_text(json.dumps(manifest,indent=2)+"\n")
+    return manifest
+
+def restore_cycle_snapshot(manifest):
+    if (manifest["version"]!=1 or manifest["run"]!=PREDECESSOR or manifest["campaign"]!=CAMPAIGN
+        or manifest["chainId"]!=7333 or manifest["parentChainId"]!=42161
+        or manifest["configSha"]!=os.environ["GITHUB_SHA"]
+        or manifest["genesis"]!=json.loads((STATE/"genesis.json").read_text())):
+        raise SystemExit("Snapshot identity differs from predecessor release")
+    name="mainnet-cycle-snapshot-"+PREDECESSOR
+    h.SNAP.mkdir(exist_ok=False)
+    h.gh("run","download",PREDECESSOR,"--name",name,"--dir",str(h.SNAP),"--repo",REPO)
+    archive=h.SNAP/"snapshot.tar.gz"
+    if (json.loads((h.SNAP/"manifest.json").read_text())!=manifest
+        or archive.stat().st_size!=manifest["bytes"] or h.file_digest(archive)!=manifest["sha256"]):
+        raise SystemExit("Predecessor snapshot integrity mismatch")
+    layout=manifest["layout"]
+    h.inspect_archive(archive,layout)
+    # The observer was needed only to prove the published checkpoint.
+    # Replace that disposable local database with the verified stopped snapshot.
+    h.clean_stop()
+    h.shell("sudo","rm","-rf","--",str(h.DB))
+    h.DB.mkdir(); h.DB.chmod(0o777)
+    root=h.DB/"chain"; root.mkdir(); root.chmod(0o777)
+    dest=root/pathlib.PurePosixPath(layout["instance"])
+    dest.mkdir(parents=True,exist_ok=True)
+    h.shell("sudo","chown",f'{layout["uid"]}:{layout["gid"]}',str(dest))
+    h.shell("sudo","chmod",layout["mode"],str(dest))
+    h.shell("sudo","tar","--numeric-owner","--same-owner","-xzf",str(archive),"-C",str(root))
+    (STATE/"restored-snapshot.json").write_text(json.dumps(manifest))
+    # This copy is no longer needed locally; the immutable predecessor artifact remains.
+    archive.unlink()
+    (h.SNAP/"manifest.json").unlink()
+    h.SNAP.rmdir()
+
+def snapshot_matches(manifest):
+    if not identity(): return None
+    b=h.block_ref(manifest["block"]["number"])
+    if b is None: return None
+    if b!=manifest["block"]: raise SystemExit("Unpublished child checkpoint differs from snapshot")
+    return True
+
 def init():
     (STATE/"job-start").write_text(str(job_epoch()))
     # Two alternating slots, with immutable evidence scoped to each run.
@@ -253,16 +319,20 @@ def init():
         record("mainnet-synced",{"predecessor":PREDECESSOR,"block":check["block"],"batch":check["batch"]},PREDECESSOR)
         done=h.wait("Incumbent job terminated",predecessor_complete)
         release=evidence("mainnet-release",PREDECESSOR)
-        if release:
-            rid,rel=release
-            if rid!=PREDECESSOR or rel["successor"]!=RUN: raise SystemExit("Unexpected incumbent release")
-            h.wait("Final incumbent canonical head",lambda:match(rel))
-        elif done["conclusion"] not in ("timed_out","cancelled","failure"):
-            raise SystemExit("Incumbent ended without release evidence")
-        # On hosted-job interruption, recover the published state, never
-        # promote an unsynchronized observer or overlap active processes.
+        # Published-only fallback would discard the intentionally unposted A/B state.
+        # Keep the archived snapshot for recovery if the predecessor did not finish.
+        if not release:
+            raise SystemExit("Incumbent ended without release evidence; recover its cycle snapshot before promotion")
+        rid,rel=release
+        if rid!=PREDECESSOR or rel["successor"]!=RUN: raise SystemExit("Unexpected incumbent release")
+        h.wait("Final incumbent canonical head",lambda:match(rel))
         h.wait("Successor canonical state and no pending operational nonces",lambda:canonical() if pending_clear() else None)
-        record("mainnet-promotion-ready",{"predecessor":PREDECESSOR,"predecessorConclusion":done["conclusion"],"releaseRecorded":bool(release),"checkpoint":check["block"]})
+        if STAGE==2:
+            if not rel.get("snapshot"): raise SystemExit("Slot A release lacks unpublished-state snapshot")
+            restore_cycle_snapshot(rel["snapshot"])
+        elif rel.get("snapshot"):
+            raise SystemExit("Slot B release must be published before slot A promotion")
+        record("mainnet-promotion-ready",{"predecessor":PREDECESSOR,"predecessorConclusion":done["conclusion"],"releaseRecorded":True,"checkpoint":check["block"]})
 def start_origin(token):
     if not token: return None
     # Named tunnel must already be configured with Access and localhost-only RPC ingress.
@@ -283,10 +353,13 @@ def start_origin(token):
 def activate():
     tunnel_token=os.environ.pop("MAINNET_TUNNEL_TOKEN","").strip()
     if PREDECESSOR!="0" and not (E/"mainnet-promotion-ready.json").exists(): raise SystemExit("Successor has not established release and canonical state")
-    h.clean_stop()
+    restored=STATE/"restored-snapshot.json"
+    if not restored.exists(): h.clean_stop()
     verify_parent()
     runtime(True)
     h.wait("Active authorized Nitro and BoLD readiness",identity)
+    if restored.exists():
+        h.wait("Restored unpublished child checkpoint",lambda:snapshot_matches(json.loads(restored.read_text())))
     record("mainnet-active-"+str(STAGE),{"batchPoster":poster,"validator":validator,"elapsedSeconds":elapsed()})
     stop_origin=start_origin(tunnel_token)
     del tunnel_token
@@ -298,15 +371,38 @@ def activate():
     record("mainnet-checkpoint",{"block":cp["block"],"batch":cp["batch"],"dispatchEpoch":dispatch_at,"elapsedSeconds":elapsed()})
     rid,sync=h.wait("Successor synchronized",lambda:evidence("mainnet-synced",RUN))
     if sync["predecessor"]!=RUN or sync["block"]!=cp["block"] or sync["batch"]!=cp["batch"]: raise SystemExit("Replacement checkpoint mismatch")
-    def final():
-        x=canonical()
-        # No intentional unposted child state at transfer.
-        return x if x and x["block"]["number"]==x["observedLatest"] else None
-    f=h.wait("Incumbent published final head",final)
     if stop_origin: stop_origin()
-    h.clean_stop()
+    # Persist a clean checkpoint before the artifact upload and any B publication.
+    # This also retains unpublished state if the B batch poster cannot finish.
+    snapshot=capture_cycle_snapshot()
+    (STATE/"cycle-handoff.json").write_text(json.dumps({"successor":rid,"checkpoint":cp,"snapshot":snapshot,"dispatchEpoch":dispatch_at}))
+
+def finish():
+    # The workflow uploads the snapshot before entering this step. No publication
+    # happens during A, or during the public serving interval of B.
+    state=json.loads((STATE/"cycle-handoff.json").read_text())
+    snapshot=state["snapshot"]
+    cp=state["checkpoint"]
+    if h.file_digest(h.SNAP/"snapshot.tar.gz")!=snapshot["sha256"]:
+        raise SystemExit("Local cycle snapshot changed before release")
+    if STAGE==1:
+        f=cp
+    else:
+        # Native Nitro posts only if its message count exceeds the posted
+        # message count; no empty transaction when no new blocks exist.
+        # Shut the delayed sequencer off during this window and leave RPC closed
+        # so incoming activity cannot move the target while publication drains.
+        runtime(True,flush=True)
+        h.wait("Slot B restored publication target",lambda:snapshot_matches(snapshot))
+        def final():
+            x=canonical()
+            return x if x and x["block"]["number"]==x["observedLatest"] else None
+        f=h.wait("Slot B published final head",final)
+        h.clean_stop()
     h.wait("Incumbent operational pending nonce drain",pending_clear)
-    record("mainnet-release",{"successor":rid,"block":f["block"],"batch":f["batch"],"elapsedSeconds":elapsed(),"dispatchToReleaseSeconds":time.time()-dispatch_at})
+    record("mainnet-release",{"successor":state["successor"],"block":f["block"],"batch":f["batch"],
+          **({"snapshot":snapshot} if STAGE==1 else {}),
+          "elapsedSeconds":elapsed(),"dispatchToReleaseSeconds":time.time()-state["dispatchEpoch"]})
 
 def cleanup():
     # Do not print private configuration, environment, or full docker inspect.
@@ -314,4 +410,4 @@ def cleanup():
     for n in ("active.json","erpc.yaml"):
         (STATE/n).unlink(missing_ok=True)
 
-if __name__=="__main__": {"init":init,"activate":activate,"cleanup":cleanup}[sys.argv[1]]()
+if __name__=="__main__": {"init":init,"activate":activate,"finish":finish,"cleanup":cleanup}[sys.argv[1]]()
