@@ -1645,6 +1645,33 @@ jobs:
                   forge build src/WETH9.sol --use 0.5.17 --evm-version istanbul --out out-legacy --build-info --sizes
                   forge test --use 0.8.25 --evm-version cancun --via-ir --optimizer-runs 1 --skip WETH9.sol --match-path test/CurveYieldXTokenQualificationV1.t.sol --fork-url https://arb1.arbitrum.io/rpc -vv
                 ) 2>&1 | tee evidence/cydx-qualification.log
+                # Preserve the four qualified freezer artifacts; replace only the CYDx artifact.
+                python3 - <<'PY'
+          import base64,gzip,hashlib,json,pathlib
+          p=pathlib.Path("contracts/deployment/freezer-artifacts-v2.b64")
+          raw=gzip.decompress(base64.b64decode(p.read_bytes()))
+          assert hashlib.sha256(raw).hexdigest()=="dd43a40809a937d2eeff30a8ec3a6640d73bf33baf55ee3629dc5559b27aa698"
+          bundle=json.loads(raw)
+          a=json.loads(pathlib.Path("contracts/out-modern/cydx-ir-1/CurveYieldXToken.sol/CurveYieldXToken.json").read_text())
+          c=a["bytecode"]["object"];r=a["deployedBytecode"]["object"];refs=a["deployedBytecode"].get("immutableReferences",{})
+          assert c.startswith("0x") and r.startswith("0x")
+          bytes.fromhex(c[2:]);bytes.fromhex(r[2:])
+          h=r[2:].lower()
+          for group in refs.values():
+              for ref in group:
+                  i=ref["start"]*2;n=ref["length"]*2
+                  h=h[:i]+"0"*n+h[i+n:]
+          bundle["CurveYieldXToken"]={"creation":c.lower(),"runtimeBytes":(len(r)-2)//2,"refs":refs,"normalizedSha256":"0x"+hashlib.sha256(("0x"+h).encode()).hexdigest()}
+          funcs={x["name"] for x in a["abi"] if x["type"]=="function"}
+          assert {"addRewards","lockedRewards","setRewardUnlockTime","rewardUnlockTime","rewardUnlockEnd","convertToAssets","deposit","mint","withdraw","redeem"}<=funcs
+          assert not {"sushi","enter","leave"}&funcs
+          raw=json.dumps(bundle,separators=(",",":")).encode()
+          pathlib.Path("evidence/freezer-artifacts-v3.json").write_bytes(raw)
+          print("FREEZER_BUNDLE_SHA256="+hashlib.sha256(raw).hexdigest())
+          data=base64.b64encode(gzip.compress(raw,mtime=0)).decode()
+          for i in range(0,len(data),3000): print("FREEZER_BUNDLE_CHUNK="+data[i:i+3000])
+          print("FREEZER_BUNDLE_END="+str(len(data)))
+          PY
               elif [[ "$(jq -r '.head_commit.message // ""' "$GITHUB_EVENT_PATH")" == "Phase 1 contract build wCYDx optimize"* ]]; then
                 (
                   cd contracts
