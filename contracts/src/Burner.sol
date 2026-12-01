@@ -19,7 +19,7 @@ contract Burner {
     using SafeERC20 for IERC20;
     IERC20 private constant CYD = IERC20(0xcD01EE483a91177DFD70E4Feea4f9DFE150f3078);
     address private constant INBOX = 0xdE4d823525352007E64B9388d4b88Bc1cFbbA8bc;
-    IOrbitBurnRouter private constant ROUTER = IOrbitBurnRouter(0x6a523739d9d3e794690587c0e643d221b5aeefb0);
+    IOrbitBurnRouter private constant ROUTER = IOrbitBurnRouter(address(uint160(0x006a523739d9d3e794690587c0e643d221b5aeefb0)));
     address public constant BURN_DESTINATION = 0x000000000000000000000000000000000000dEaD;
     ICYDxBridgeToken public immutable cydx;
 
