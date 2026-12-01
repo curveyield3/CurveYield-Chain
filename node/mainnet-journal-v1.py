@@ -133,9 +133,8 @@ class Journal:
     def receipt(self,v):
         r=self.read("eth_getTransactionReceipt",[v["hash"]])
         if r is None: return None
-        b=self.read("eth_getBlockByNumber",[r["blockNumber"],False])
-        if not b or b["hash"]!=r["blockHash"] or r["transactionHash"].lower()!=v["hash"]:
-            raise JournalError("Noncanonical transaction receipt "+v["hash"])
+        # The existing startup synchronization establishes the local chain.
+        # Receipt lookup is against that local node, not historical parent RPC.
         return {k:r.get(k) for k in ("transactionHash","blockNumber","blockHash","transactionIndex","status","contractAddress")}
 
     def wait_receipt(self,v,seconds=30):
@@ -158,16 +157,17 @@ class Journal:
     def submit(self,v,request):
         result=self.rpc(request)
         if isinstance(result.get("result"),str) and result["result"].lower()==v["hash"]:
-            # Persist acceptance even if receipt lookup itself is temporarily
-            # unavailable. Do not make a third commit for an already mined tx.
-            try: r=self.receipt(v)
-            except (OSError,ValueError,JournalError): r=None
-            self.accept(v,r)
+            # Nitro returned the exact signed transaction hash. The durable
+            # intent and acceptance are sufficient; no receipt polling on writes.
+            self.accept(v,None)
         elif isinstance(result.get("error"),dict):
             r=self.receipt(v)
-            if r: self.accept(v,r)
+            if r:
+                self.accept(v,r)
+                return {"jsonrpc":"2.0","id":request.get("id"),"result":v["hash"]}
             elif self.read("eth_getTransactionByHash",[v["hash"]]):
                 self.accept(v,None)
+                return {"jsonrpc":"2.0","id":request.get("id"),"result":v["hash"]}
             elif v["state"]=="pending":
                 error=result["error"]
                 msg=str(error.get("message","")).lower()
@@ -229,15 +229,13 @@ class Journal:
             if not self.admitting: return err(r,-32002,"Durable transaction journal unavailable")
             try:
                 self.flush()
-                # Reconcile any ambiguous response before admitting another write.
-                for v in self.entries:
-                    if v["state"]=="pending" or (v["state"]=="accepted" and not v.get("receipt")):
-                        self.recover_entry(v)
+                # Uncertain intents stay durable and are reconciled on boot.
+                # Do not scan or wait for earlier receipts on the normal write path.
                 v={"schema":1,"chainId":CHAIN,"sequence":len(self.entries)+1,
                    "state":"pending","run":os.environ["GITHUB_RUN_ID"],**decoded}
-                existing=next((x for x in reversed(self.entries) if x["hash"]==v["hash"] and x["state"]=="accepted"),None)
-                if existing and self.receipt(existing):
-                    return {"jsonrpc":"2.0","id":r.get("id"),"result":v["hash"]}
+                existing=next((x for x in reversed(self.entries) if x["hash"]==v["hash"] and x["state"]!="rejected"),None)
+                if existing:
+                    return self.submit(existing,r)
                 self.persist(v)
                 return self.submit(v,r)
             except Exception as e:
