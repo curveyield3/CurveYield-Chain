@@ -27,7 +27,7 @@ on:
       mainnet_config:
         description: Versioned mainnet configuration path
         type: string
-        default: bridge/config-v101.json
+        default: bridge/config-v102.json
       mainnet_deployment:
         description: Receipt-derived mainnet plan path (no credentials)
         type: string
@@ -170,7 +170,7 @@ jobs:
       CAMPAIGN: ${{ inputs.campaign || github.run_id }}
       STAGE: ${{ inputs.stage || '1' }}
       PREDECESSOR: ${{ inputs.predecessor || '0' }}
-      MAINNET_CONFIG: ${{ inputs.mainnet_config || 'bridge/config-v101.json' }}
+      MAINNET_CONFIG: ${{ inputs.mainnet_config || 'bridge/config-v102.json' }}
       MAINNET_DEPLOYMENT: ${{ inputs.mainnet_deployment || 'node/mainnet-launch-v1.json' }}
     steps:
       - uses: actions/checkout@v4
