@@ -1,0 +1,36 @@
+{
+  "version": 1,
+  "layerzeroSource": "9c741e7f9790639537b1710a203bcdfd73b0b9ac",
+  "addressBook": "https://github.com/LayerZero-Labs/lz-address-book/blob/c7c7c8f1cde9612fee901d81bffd1c9cb7f724d3/src/generated/LZAddresses.sol",
+  "requiredDVNCount": 4,
+  "optionalDVNCount": 255,
+  "optionalDVNThreshold": 0,
+  "chains": {
+    "base": {
+      "chainId": 8453,
+      "eid": 30184,
+      "remoteEid": 30110,
+      "endpoint": "0x1a44076050125825900e736c501f859c50fE728c",
+      "sendLibrary": "0xB5320B0B3a13cC860893E2Bd79FCd7e13484Dda2",
+      "receiveLibrary": "0xc70AB6f32772f59fBfc23889Caf4Ba3376C84bAf",
+      "externalDVNs": {
+        "google": "0xD56e4eAb23cb81f43168F9F45211Eb027b9aC7cc",
+        "telekom": "0xc2A0C36f5939A14966705c7Cec813163FaEEa1F0",
+        "layerzero": "0x9e059a54699a285714207b43b055483e78faac25"
+      }
+    },
+    "arbitrum": {
+      "chainId": 42161,
+      "eid": 30110,
+      "remoteEid": 30184,
+      "endpoint": "0x1a44076050125825900e736c501f859c50fE728c",
+      "sendLibrary": "0x975bcD720be66659e3EB3C0e4F1866a3020E493A",
+      "receiveLibrary": "0x7B9E184e07a6EE1aC23eAe0fe8D6Be2f663f05e6",
+      "externalDVNs": {
+        "google": "0xD56e4eAb23cb81f43168F9F45211Eb027b9aC7cc",
+        "telekom": "0xEae839784e5F6C79bBaf34b6023a2f62e134AB39",
+        "layerzero": "0x2f55c492897526677c5b68fb199ea31e2c126416"
+      }
+    }
+  }
+}

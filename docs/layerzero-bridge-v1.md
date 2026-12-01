@@ -1,0 +1,27 @@
+# Base ↔ Arbitrum LayerZero V2 bridge v1
+
+Separate from CurveYield's existing Orbit/native bridge, vault, token deployment and freezer paths. Uses the official deployed EndpointV2 and ULN302 libraries; no new LayerZero endpoint, library registration or other protocol governance needed.
+
+## Contracts
+
+- `CurveYieldMessageV1`: native OApp with fee quote and arbitrary authenticated callback messages. Callback receives original source EID, original sender, GUID and data; recipient contracts must authenticate the local messenger and source sender. Never grant the generic messenger unconditional privileged access.
+- `CurveYieldOFTAdapterV1`: locks/releases a canonical lossless ERC20. One adapter only per token mesh. `CurveYieldOFTV1`: zero-supply counterpart, native burn/mint and compose support. Native OFT rounds to six shared decimals; truncating amounts above uint64 shared units is rejected. No fee-on-transfer/rebasing tokens, no CYDx vault or mint-authority changes.
+- `CurveYieldDVNV1`: independent minimal public-interface implementation. The destination receive library records the contract's attestation; only the dedicated verifier may call attest. This is one CurveYield DVN, not four internal signers.
+- `CurveYieldExecutorV1`: optional self-operated assignment/fee endpoint. No privileged execution path; native permissionless commit/deliver/compose. Fixed configurable native fees, not a commercial gas guarantee. The keeper funds bounded delivery; it must independently budget real gas, reject unsupported execution requests, and support permissionless retry. No claim that execution costs disappear.
+
+The pinned upstream OApp/OFT code is MIT. The pinned reference DVN/Executor implementation is LZBL-1.2 (non-production use until applicable change date or commercial license); the workers here are independent implementations of the public interface, not copies of those contracts.
+
+## Configuration and deployment
+
+The route manifest `bridge/layerzero-config-v1.json` pins both local EIDs, existing official libraries and the three selected external DVNs. Both LayerZero Labs addresses are the standard messaging entries observed in the respective chain's default ULN configuration. Google, Telekom and LayerZero Labs source fee calls returned successfully in both directions. Existing defaults are NOT our requested quorum.
+
+1. Deploy the independent DVN and executor on each chain with its local send library, receive library (DVN), opposite EID, explicit owner, dedicated verifier, and chosen local fee in wei. Deploy messenger on each chain; deploy adapter on the actual canonical ERC20 origin, and OFT on its counterpart. Owner is also initial Endpoint delegate. Do not assume token origin or invent owner/credential addresses.
+2. Supply deployment JSON with keys base/arbitrum, each containing owner, verifier, dvn, executor, messenger, tokenApp, confirmations (local SOURCE block policy), maxMessageSize, and rpc for verification. Run `python3 bridge/layerzero-v1.py deployments.json plan`. The result contains unsigned native Endpoint transactions and separate peer activation calls. No signing/broadcast.
+3. Apply configuration on both sides. Run the same command with verify to inspect effective live send/receive libraries, exact sorted required DVN addresses, zero optional threshold/count, matching per-direction source confirmation policy, executor and worker identities. Explicit optional count 255 in stored config means NONE, not the default inheritance sentinel 0. Effective readback is zero. Activate both reciprocal peers only after verifying both chains; repeat verification and check both peers equal their intended counterparts before accepting transfers.
+4. Keep owner/delegate credentials separate from the DVN verifier and executor hot wallets. Native owner/delegate can change the security configuration; the quorum is configured, not immutable. No fallback route or optional DVN can substitute for a required DVN.
+
+## Existing Cloudflare DVN integration boundary
+
+Reuse the existing dvn Worker's packet discovery and finality observation. For each assigned packet, verify native PacketSent from configured official endpoint, exact packet bytes/GUID/payload hash, correct source/receiver peers, the specific DVNFeePaid assignment, actual receipt/canonical block, independent RPC agreement and configured source finality. Only then submit `CurveYieldDVNV1.attest(header,payloadHash,confirmations)` on destination using dedicated verifier. Do not reuse the prior unsigned direct-ReceiveULN verification call as an attestation: it would record the caller instead of the DVN contract. Confirm actual hashLookup entry for the destination DVN and all required attestations, then native commitVerification and lzReceive, optionally lzCompose; use actual packet GUID and payload, check delivery status, retry reverted delivery without repeating completed actions. Source fee quote, destination gas and user amount/slippage must remain separate. The existing Worker is read-only until credentialed transaction submission and this adapter integration are implemented/authorized; no live delivery is implied by this source commit.
+
+No production contracts deployed, keys provisioned or public transactions authorized by this change. Asset choice, governance and dedicated signing addresses, finality parameters and fee inputs remain explicit deployment inputs. Fork qualification simulates external DVN attestations, not actual external provider operation.
