@@ -1650,18 +1650,16 @@ jobs:
               mkdir -p "$LZ_BUILD/src"
               cp -R "$LZ_ROOT/packages/layerzero-v2/evm/protocol" "$LZ_BUILD/src/protocol"
               cp -R "$LZ_ROOT/packages/layerzero-v2/evm/messagelib" "$LZ_BUILD/src/messagelib"
-              cat > "$LZ_BUILD/foundry.toml" <<'EOF'
-              [profile.default]
-              src = "src"
-              out = "out"
-              libs = ["node_modules"]
-              auto_detect_remappings = false
-              optimizer = true
-              optimizer_runs = 1000
-              via_ir = true
-              evm_version = "cancun"
-              remappings = ["@openzeppelin/contracts/=node_modules/@openzeppelin/contracts/", "@openzeppelin/contracts-upgradeable/=node_modules/@openzeppelin/contracts-upgradeable/", "solidity-bytes-utils/=node_modules/solidity-bytes-utils/", "hardhat-deploy/=node_modules/hardhat-deploy/", "@layerzerolabs/lz-evm-v1-0.7/=node_modules/@layerzerolabs/lz-evm-v1-0.7/", "@layerzerolabs/lz-evm-protocol-v2/=src/protocol/"]
-              EOF
+              printf '%s\n' '[profile.default]' \
+                'src = "src"' \
+                'out = "out"' \
+                'libs = ["node_modules"]' \
+                'auto_detect_remappings = false' \
+                'optimizer = true' \
+                'optimizer_runs = 1000' \
+                'via_ir = true' \
+                'evm_version = "cancun"' \
+                'remappings = ["@openzeppelin/contracts/=node_modules/@openzeppelin/contracts/", "@openzeppelin/contracts-upgradeable/=node_modules/@openzeppelin/contracts-upgradeable/", "solidity-bytes-utils/=node_modules/solidity-bytes-utils/", "hardhat-deploy/=node_modules/hardhat-deploy/", "@layerzerolabs/lz-evm-v1-0.7/=node_modules/@layerzerolabs/lz-evm-v1-0.7/", "@layerzerolabs/lz-evm-protocol-v2/=src/protocol/"]' > "$LZ_BUILD/foundry.toml"
               (
                 cd "$LZ_BUILD"
                 forge build src/protocol/contracts/EndpointV2.sol src/messagelib/contracts/uln/uln302/SendUln302.sol src/messagelib/contracts/uln/uln302/ReceiveUln302.sol src/messagelib/contracts/uln/dvn/DVN.sol src/messagelib/contracts/uln/dvn/DVNFeeLib.sol src/messagelib/contracts/Executor.sol src/messagelib/contracts/ExecutorFeeLib.sol src/messagelib/contracts/PriceFeed.sol src/messagelib/contracts/Treasury.sol node_modules/@openzeppelin/contracts/proxy/ERC1967/ERC1967Proxy.sol --use 0.8.25 --sizes --build-info
