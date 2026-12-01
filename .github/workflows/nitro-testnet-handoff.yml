@@ -1,5 +1,5 @@
-# v26 — rolling mainnet deployment handoff; testnet remains bounded
-name: CurveYield node handoff v26
+# v27 — alternating mainnet publication at the end of slot B; testnet remains bounded
+name: CurveYield node handoff v27
 on:
   workflow_dispatch:
     inputs:
@@ -229,6 +229,16 @@ jobs:
             chmod 0500 "$RUNNER_TEMP/cloudflared-mainnet"
           fi
           python3 node/mainnet-handoff-v3.py activate
+      - name: Preserve clean mainnet cycle database before publication or transfer
+        uses: actions/upload-artifact@v4
+        with:
+          name: mainnet-cycle-snapshot-${{ github.run_id }}
+          path: ${{ runner.temp }}/handoff-snapshot/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+      - name: Finish alternating handoff and publish only at end of slot B
+        run: python3 node/mainnet-handoff-v3.py finish
       - name: Stop runtime and remove private configuration
         if: always()
         run: |
