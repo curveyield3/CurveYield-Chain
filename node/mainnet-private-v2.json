@@ -34,7 +34,7 @@
     },
     "batch-poster": {
       "enable": false,
-      "max-calldata-batch-size": 90000,
+      "max-calldata-batch-size": 93000,
       "max-delay": "30s",
       "poll-interval": "5s",
       "post-4844-blobs": false,
