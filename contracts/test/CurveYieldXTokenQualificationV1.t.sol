@@ -10,6 +10,7 @@ interface VmX {
     function prank(address sender) external;
     function roll(uint256 number) external;
     function warp(uint256 timestamp) external;
+    function getBlockTimestamp() external view returns (uint256);
     function createSelectFork(string calldata url) external returns (uint256);
     function expectRevert() external;
     function expectRevert(bytes4 selector) external;
@@ -56,7 +57,8 @@ contract CurveYieldXTokenQualificationV1 {
         require(x.deposit(500 ether, holder) == 500 ether);
     }
 
-    function _eq(uint256 a, uint256 b) private pure { require(a == b, "not equal"); }
+    error Unequal(uint256 actual, uint256 expected);
+    function _eq(uint256 a, uint256 b) private pure { if (a != b) revert Unequal(a,b); }
 
     function testDepositMintMetadataAndBacking() public {
         require(keccak256(bytes(x.name())) == keccak256("CurveYield Vault"));
@@ -236,7 +238,7 @@ contract CurveYieldXTokenQualificationV1 {
     }
 
     function testLinearRewardUnlockAndOverlap() public {
-        uint256 t=block.timestamp;
+        uint256 t=vm.getBlockTimestamp();
         vm.expectRevert();
         vm.prank(A);
         x.setRewardUnlockTime(1000);
@@ -285,7 +287,7 @@ contract CurveYieldXTokenQualificationV1 {
     }
 
     function testRewardReserveDuringMintWithdrawAndFullExit() public {
-        uint256 t=block.timestamp;
+        uint256 t=vm.getBlockTimestamp();
         x.setRewardUnlockTime(100);
         vm.prank(A);
         x.addRewards(100 ether);
@@ -327,7 +329,7 @@ contract CurveYieldXTokenQualificationV1 {
         require(cyd.approve(address(vault),1100 ether));
         _eq(vault.deposit(1000 ether,address(this)),1000 ether);
         vault.setRewardUnlockTime(100);
-        uint256 t=block.timestamp;
+        uint256 t=vm.getBlockTimestamp();
         vault.addRewards(100 ether);
         _eq(vault.convertToAssets(1 ether),1 ether);
         vm.warp(t+50);
@@ -350,7 +352,7 @@ contract CurveYieldXTokenQualificationV1 {
         require(wcyd.approve(address(vault),1100 ether));
         _eq(vault.deposit(1000 ether,address(this)),1000 ether);
         vault.setRewardUnlockTime(100);
-        uint256 t=block.timestamp;
+        uint256 t=vm.getBlockTimestamp();
         vault.addRewards(100 ether);
         _eq(vault.convertToAssets(1 ether),1 ether);
         vm.warp(t+50);
