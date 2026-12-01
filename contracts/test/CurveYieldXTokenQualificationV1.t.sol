@@ -9,6 +9,8 @@ interface VmX {
     function deal(address account, uint256 balance) external;
     function prank(address sender) external;
     function roll(uint256 number) external;
+    function warp(uint256 timestamp) external;
+    function createSelectFork(string calldata url) external returns (uint256);
     function expectRevert() external;
     function expectRevert(bytes4 selector) external;
 }
@@ -232,4 +234,132 @@ contract CurveYieldXTokenQualificationV1 {
         _eq(saved.length,0);
         _eq(cursor,0);
     }
+
+    function testLinearRewardUnlockAndOverlap() public {
+        uint256 t=block.timestamp;
+        vm.expectRevert();
+        vm.prank(A);
+        x.setRewardUnlockTime(1000);
+        vm.expectRevert(CurveYieldXToken.InvalidConfiguration.selector);
+        vm.prank(A);
+        x.addRewards(100 ether);
+        x.setRewardUnlockTime(1000);
+        vm.expectRevert(CurveYieldXToken.InvalidConfiguration.selector);
+        vm.prank(A);
+        x.addRewards(0);
+        vm.prank(A);
+        x.addRewards(100 ether);
+        _eq(x.totalSupply(),1000 ether);
+        _eq(x.totalAssets(),1000 ether);
+        _eq(x.lockedRewards(),100 ether);
+        _eq(x.rewardUnlockEnd(),t+1000);
+        vm.warp(t+400);
+        _eq(x.totalAssets(),1040 ether);
+        _eq(x.convertToAssets(1 ether),1.04 ether);
+        _eq(x.lockedRewards(),60 ether);
+        vm.prank(B);
+        x.addRewards(60 ether);
+        _eq(x.rewardUnlockEnd(),t+1200);
+        _eq(x.totalAssets(),1040 ether);
+        _eq(x.lockedRewards(),120 ether);
+        x.setRewardUnlockTime(200);
+        _eq(x.rewardUnlockTime(),200);
+        _eq(x.rewardUnlockEnd(),t+1200);
+        vm.warp(t+800);
+        _eq(x.totalAssets(),1100 ether);
+        vm.prank(A);
+        x.addRewards(60 ether);
+        _eq(x.rewardUnlockEnd(),t+1100);
+        _eq(x.totalAssets(),1100 ether);
+        _eq(x.lockedRewards(),120 ether);
+        vm.warp(t+950);
+        _eq(x.totalAssets(),1160 ether);
+        _eq(x.convertToAssets(1 ether),1.16 ether);
+        vm.warp(t+1100);
+        _eq(x.totalAssets(),1220 ether);
+        _eq(x.lockedRewards(),0);
+        x.setRewardUnlockTime(0);
+        vm.expectRevert(CurveYieldXToken.InvalidConfiguration.selector);
+        vm.prank(B);
+        x.addRewards(1 ether);
+    }
+
+    function testRewardReserveDuringMintWithdrawAndFullExit() public {
+        uint256 t=block.timestamp;
+        x.setRewardUnlockTime(100);
+        vm.prank(A);
+        x.addRewards(100 ether);
+        vm.warp(t+50);
+        _eq(x.lockedRewards(),50 ether);
+        _eq(x.previewMint(100 ether),105 ether);
+        vm.prank(B);
+        _eq(x.mint(100 ether,B),105 ether);
+        _eq(x.convertToAssets(1 ether),1.05 ether);
+        vm.prank(B);
+        _eq(x.withdraw(105 ether,B,B),100 ether);
+        _eq(x.totalAssets(),1050 ether);
+        _eq(x.lockedRewards(),50 ether);
+        vm.prank(A);
+        _eq(x.redeem(500 ether,A,A),525 ether);
+        vm.prank(B);
+        _eq(x.redeem(500 ether,B,B),525 ether);
+        _eq(x.totalSupply(),0);
+        _eq(x.totalAssets(),0);
+        _eq(w.balanceOf(address(x)),50 ether);
+        vm.prank(A);
+        _eq(x.deposit(100 ether,A),100 ether);
+        _eq(x.totalAssets(),100 ether);
+        vm.warp(t+100);
+        _eq(x.totalAssets(),150 ether);
+        _eq(x.convertToAssets(1 ether),1.5 ether);
+        vm.prank(A);
+        _eq(x.redeem(100 ether,A,A),150 ether);
+        _eq(w.balanceOf(address(x)),0);
+    }
+
+    function testRewardUnlockActualArbitrumCYD() public {
+        IERC20Metadata cyd=IERC20Metadata(0xcD01EE483a91177DFD70E4Feea4f9DFE150f3078);
+        address holder=0x47623C62f281807D615eeb4A2CEee9D97F9D3C49;
+        require(cyd.decimals()==18);
+        vm.prank(holder);
+        require(cyd.transfer(address(this),1100 ether));
+        CurveYieldXToken vault=new CurveYieldXToken(cyd,"CurveYield Vault","CYDx",address(this),sink,0,0,1);
+        require(cyd.approve(address(vault),1100 ether));
+        _eq(vault.deposit(1000 ether,address(this)),1000 ether);
+        vault.setRewardUnlockTime(100);
+        uint256 t=block.timestamp;
+        vault.addRewards(100 ether);
+        _eq(vault.convertToAssets(1 ether),1 ether);
+        vm.warp(t+50);
+        _eq(vault.convertToAssets(1 ether),1.05 ether);
+        _eq(vault.redeem(500 ether,address(this),address(this)),525 ether);
+        _eq(vault.lockedRewards(),50 ether);
+        vm.warp(t+100);
+        _eq(vault.redeem(500 ether,address(this),address(this)),575 ether);
+        _eq(cyd.balanceOf(address(vault)),0);
+    }
+
+    function testRewardUnlockActualCurveYieldWCYD() public {
+        vm.createSelectFork("https://rpc.curveyield.org");
+        require(block.chainid==7333);
+        WrappedNativeX wcyd=WrappedNativeX(0xd9b468e3c5EF0F43882D6F7f3c92d3e1E5eAACdf);
+        require(wcyd.decimals()==18);
+        vm.deal(address(this),1100 ether);
+        wcyd.deposit{value:1100 ether}();
+        CurveYieldXToken vault=new CurveYieldXToken(wcyd,"CurveYield Vault","CYDx",address(this),address(this),0,0,1);
+        require(wcyd.approve(address(vault),1100 ether));
+        _eq(vault.deposit(1000 ether,address(this)),1000 ether);
+        vault.setRewardUnlockTime(100);
+        uint256 t=block.timestamp;
+        vault.addRewards(100 ether);
+        _eq(vault.convertToAssets(1 ether),1 ether);
+        vm.warp(t+50);
+        _eq(vault.convertToAssets(1 ether),1.05 ether);
+        _eq(vault.redeem(500 ether,address(this),address(this)),525 ether);
+        _eq(vault.lockedRewards(),50 ether);
+        vm.warp(t+100);
+        _eq(vault.redeem(500 ether,address(this),address(this)),575 ether);
+        _eq(wcyd.balanceOf(address(vault)),0);
+    }
+
 }
