@@ -319,7 +319,7 @@ contract CurveYieldXTokenQualificationV1 {
 
     function testRewardUnlockActualArbitrumCYD() public {
         IERC20Metadata cyd=IERC20Metadata(0xcD01EE483a91177DFD70E4Feea4f9DFE150f3078);
-        address holder=0x47623C62f281807D615eeb4A2CEee9D97F9D3C49;
+        address holder=0x47623C62f281807D615eeb4A2CEee9d97F9D3C49;
         require(cyd.decimals()==18);
         vm.prank(holder);
         require(cyd.transfer(address(this),1100 ether));
