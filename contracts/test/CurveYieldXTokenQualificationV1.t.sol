@@ -364,4 +364,57 @@ contract CurveYieldXTokenQualificationV1 {
         _eq(wcyd.balanceOf(address(vault)),0);
     }
 
+    function testBridgeDeadAddressBurn() public {
+        vm.createSelectFork("https://rpc.curveyield.org");
+        require(block.chainid == 7333);
+        WrappedNativeX wcyd = WrappedNativeX(0xd9b468e3c5EF0F43882D6F7f3c92d3e1E5eAACdf);
+        CurveYieldXToken vault = new CurveYieldXToken(wcyd,"CurveYield Vault","CYDx",address(this),sink,0,0,1);
+        address dead = 0x000000000000000000000000000000000000dEaD;
+        vm.deal(address(this),1000 ether);
+        wcyd.deposit{value:1000 ether}();
+        require(wcyd.approve(address(vault),1000 ether));
+        vault.deposit(1000 ether,address(this));
+        require(vault.transfer(C,300 ether));
+        vault.setFees(125,125,10000);
+        require(vault.bridgeGateway() == address(0));
+        vm.expectRevert();
+        vm.prank(A);
+        vault.setBridgeGateway(C);
+        vault.setBridgeGateway(C);
+        require(vault.bridgeGateway() == C);
+        vm.prank(C);
+        require(vault.transfer(dead,100 ether));
+        _eq(vault.balanceOf(dead),0);
+        _eq(vault.balanceOf(C),200 ether);
+        _eq(vault.balanceOf(sink),0);
+        _eq(vault.totalSupply(),900 ether);
+        _eq(vault.totalAssets(),1000 ether);
+        _eq(vault.convertToAssets(9 ether),10 ether);
+
+        // Ordinary holders and approved spenders cannot invoke the gateway-only interception.
+        require(vault.transfer(dead,80 ether));
+        _eq(vault.balanceOf(dead),79.8 ether);
+        _eq(vault.totalSupply(),899.9 ether);
+        vm.prank(C);
+        require(vault.approve(B,80 ether));
+        vm.prank(B);
+        require(vault.transferFrom(C,dead,80 ether));
+        _eq(vault.balanceOf(dead),159.6 ether);
+        _eq(vault.totalSupply(),899.8 ether);
+        _eq(vault.balanceOf(sink),0.2 ether);
+        vm.expectRevert();
+        vm.prank(C);
+        vault.transfer(dead,121 ether);
+        _eq(vault.balanceOf(C),120 ether);
+        _eq(vault.totalAssets(),1000 ether);
+
+        // Disable interception without changing ordinary transfer behavior.
+        vault.setBridgeGateway(address(0));
+        vm.prank(C);
+        require(vault.transfer(dead,80 ether));
+        _eq(vault.balanceOf(dead),239.4 ether);
+        _eq(vault.totalSupply(),899.7 ether);
+        _eq(vault.totalAssets(),1000 ether);
+    }
+
 }
