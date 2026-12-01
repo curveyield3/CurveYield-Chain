@@ -22,6 +22,7 @@ contract CurveYieldXToken is ERC20, IERC4626, Ownable, ReentrancyGuard {
     uint8 private immutable _assetDecimals;
 
     address public feeRecipient;
+    address public bridgeGateway;
     // Rates use 1/100,000 of the charged share amount.
     uint16 public transferTaxRate;
     uint16 public transferBurnRate;
@@ -65,6 +66,7 @@ contract CurveYieldXToken is ERC20, IERC4626, Ownable, ReentrancyGuard {
     event WithdrawFeeExemptionConfigured(address indexed holder, bool exempt);
     event RequestTermsConfigured(uint256 fee, uint64 delay, uint64 duration);
     event FeeRecipientConfigured(address indexed recipient);
+    event BridgeGatewayConfigured(address indexed gateway);
     event PathConfigured(uint256 indexed id, address[] nodes);
     event ExemptionRequested(address indexed caller, address indexed from, address indexed to, uint256 start, uint256 end, uint256 fee);
     event TransferCharges(address indexed from, address indexed to, uint256 taxShares, uint256 burnedShares);
@@ -266,6 +268,11 @@ contract CurveYieldXToken is ERC20, IERC4626, Ownable, ReentrancyGuard {
         feeRecipient = recipient;
         emit FeeRecipientConfigured(recipient);
     }
+    /// @notice Set the canonical share escrow gateway; zero disables bridge burn interception.
+    function setBridgeGateway(address gateway) external onlyOwner {
+        bridgeGateway = gateway;
+        emit BridgeGatewayConfigured(gateway);
+    }
     function setRequestTerms(uint256 fee, uint64 delay, uint64 duration) external onlyOwner {
         _setRequestTerms(fee, delay, duration);
     }
@@ -361,6 +368,11 @@ contract CurveYieldXToken is ERC20, IERC4626, Ownable, ReentrancyGuard {
         // Minting, redemption burns and zero-value transfers are not routing hops.
         if (from == address(0) || to == address(0) || value == 0) {
             super._update(from, to, value);
+            return;
+        }
+        // Authenticated gateway releases to the designated burn destination destroy escrowed shares.
+        if (to == 0x000000000000000000000000000000000000dEaD && from == bridgeGateway && msg.sender == from) {
+            super._update(from, address(0), value);
             return;
         }
         uint256 balance = balanceOf(from);
