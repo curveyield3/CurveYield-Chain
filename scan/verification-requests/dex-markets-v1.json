@@ -1,0 +1,61 @@
+{
+  "contracts": [
+    {
+      "address": "0x637878063f97ae5901f907ceb77bdf0cd1011d9f"
+    },
+    {
+      "address": "0xcce2862aed7f2248063c3dcf6906582166c2b6ca"
+    },
+    {
+      "address": "0x1161c47629f30c904547d259fb4bb92e10169651"
+    },
+    {
+      "address": "0xe49a63067768d6ecf4b607ef54b4eaf5d22ab7db"
+    },
+    {
+      "address": "0x6da1203d4b1edc187345b0cf6ee9b5731d407e34"
+    },
+    {
+      "address": "0xb1383718b657418cd4be4c973e9a68dc79d6a3a2"
+    },
+    {
+      "address": "0x76b398e7beeb2d36b9fb858312af70b2a7eca0f3"
+    },
+    {
+      "address": "0x9ceea30b24cfb9fb488b550079d6276a524cdaee"
+    },
+    {
+      "address": "0xa1e91c183018012a398fc69b9ab351f47b862f33"
+    },
+    {
+      "address": "0x1743f992d02c7d6b6dc8c2bbef7fa8a4a59f77a4"
+    },
+    {
+      "address": "0x6ae0e23bd8008c5e2db23372b0eff3db1941ec43"
+    },
+    {
+      "address": "0x4b687167254ea9dfaa5f11491eefaf317b8b49b7"
+    },
+    {
+      "address": "0xfe8d2ba5eacdeafddd17e6b686f8842d880d2a1a"
+    },
+    {
+      "address": "0x904d1f26a36d04ea8c880d02c6255b0398f4342d"
+    },
+    {
+      "address": "0x049957f9b4d2e3a1eccdc29fdb9713b9facf3111"
+    },
+    {
+      "address": "0xf7839bbd4fd85eaf5124f74611dd7cb00181c608"
+    },
+    {
+      "address": "0xe998a9ccac519aa52bcba9e3b768602c80e36d55"
+    },
+    {
+      "address": "0xf908a90a9e9a8e904ee884b82521e34996316373"
+    },
+    {
+      "address": "0x7f45011a0d3856fc1edd8713e5be1460845620fe"
+    }
+  ]
+}
