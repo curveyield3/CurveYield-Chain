@@ -1,5 +1,5 @@
-# v25 — native fee cap configuration pointer
-name: CurveYield bounded node handoff v25
+# v26 — rolling mainnet deployment handoff; testnet remains bounded
+name: CurveYield node handoff v26
 on:
   workflow_dispatch:
     inputs:
@@ -13,7 +13,7 @@ on:
         type: string
         default: ''
       stage:
-        description: Node generation (1 or 2)
+        description: Alternating node slot (1 or 2)
         type: string
         default: '1'
       predecessor:
@@ -27,7 +27,7 @@ on:
       mainnet_config:
         description: Versioned mainnet configuration path
         type: string
-        default: bridge/config-v91.json
+        default: bridge/config-v100.json
       mainnet_deployment:
         description: Receipt-derived mainnet plan path (no credentials)
         type: string
@@ -156,7 +156,7 @@ jobs:
           if-no-files-found: error
           retention-days: 30
   mainnet-startup:
-    if: (github.event_name == 'workflow_dispatch' && inputs.profile == 'mainnet-startup') || (github.event_name == 'push' && github.ref == 'refs/heads/main' && (github.event.head_commit.message == 'Retry funded CurveYield mainnet 7333 handoff after read-only chain info repair' || github.event.head_commit.message == 'Activate prepared CurveYield mainnet RPC after controlled transition'))
+    if: (github.event_name == 'workflow_dispatch' && inputs.profile == 'mainnet-startup') || (github.event_name == 'push' && github.ref == 'refs/heads/main' && (github.event.head_commit.message == 'Retry funded CurveYield mainnet 7333 handoff after read-only chain info repair' || github.event.head_commit.message == 'Activate prepared CurveYield mainnet RPC after controlled transition' || github.event.head_commit.message == 'Continue CurveYield mainnet deployment with rolling node handoff'))
     runs-on: ubuntu-latest
     timeout-minutes: 360
     concurrency:
@@ -170,7 +170,7 @@ jobs:
       CAMPAIGN: ${{ inputs.campaign || github.run_id }}
       STAGE: ${{ inputs.stage || '1' }}
       PREDECESSOR: ${{ inputs.predecessor || '0' }}
-      MAINNET_CONFIG: ${{ inputs.mainnet_config || 'bridge/config-v99.json' }}
+      MAINNET_CONFIG: ${{ inputs.mainnet_config || 'bridge/config-v100.json' }}
       MAINNET_DEPLOYMENT: ${{ inputs.mainnet_deployment || 'node/mainnet-launch-v1.json' }}
     steps:
       - uses: actions/checkout@v4
@@ -217,7 +217,7 @@ jobs:
         env:
           BLOCKPI_ARBITRUM_ONE_RPC: ${{ secrets.BLOCKPI_ARBITRUM_ONE_RPC }}
         run: python3 node/mainnet-handoff-v3.py init
-      - name: Activate authorized node and perform finite handoff
+      - name: Activate authorized node and perform rolling handoff
         env:
           NODE_PRODUCTION_SIGNER: ${{ secrets.NODE_PRODUCTION_SIGNER }}
           MAINNET_VALIDATOR_KEY: ${{ secrets.VALIDATOR_SIGNER }}
@@ -237,7 +237,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: mainnet-startup-${{ env.CAMPAIGN }}-${{ env.STAGE }}
+          name: mainnet-startup-${{ env.CAMPAIGN }}-${{ github.run_id }}
           path: evidence/
           if-no-files-found: warn
           retention-days: 14

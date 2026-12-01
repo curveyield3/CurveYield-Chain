@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Finite mainnet startup specialization of the proven two-node handoff.
+"""Rolling mainnet deployment using the proven two-node handoff.
 
 Uses the existing testnet handoff transport/checkpoint/receipt helpers.
 No testnet credentials, test transaction driver, or disposable parent.
@@ -27,6 +27,7 @@ REPO=h.REPO
 CAMPAIGN=h.CAMPAIGN
 PREDECESSOR=h.PREDECESSOR
 assert STAGE in (1,2) and REPO=="curveyield3/CurveYield-Chain"
+assert PREDECESSOR.isdecimal() and PREDECESSOR!=RUN
 CONFIG=os.environ["MAINNET_CONFIG"]
 DEPLOYMENT=os.environ["MAINNET_DEPLOYMENT"]
 if not re.fullmatch(r"bridge/config-v[0-9]+\.json",CONFIG) or not re.fullmatch(r"node/mainnet-[a-zA-Z0-9_-]+\.json",DEPLOYMENT):
@@ -70,15 +71,15 @@ def job_epoch():
     if len(matches)!=1: raise SystemExit("Cannot establish job start time")
     return datetime.datetime.fromisoformat(matches[0]["started_at"].replace("Z","+00:00")).timestamp()
 def elapsed(): return time.time()-float((STATE/"job-start").read_text())
-def evidence(name):
-    v=h.artifact(name)
+def evidence(name,scope):
+    v=h.artifact(name+"-"+scope)
     if not v: return None
     rid,obj=v
     if obj["configSha"]!=os.environ["GITHUB_SHA"]: raise SystemExit("Handoff configuration revision changed")
     return rid,obj
-def record(name,obj):
+def record(name,obj,scope=RUN):
     obj={"configSha":os.environ["GITHUB_SHA"],"chainId":7333,"run":RUN,"epoch":time.time(),**obj}
-    h.publish(name,obj)
+    h.publish(name+"-"+scope,obj)
     (E/(name+".json")).write_text(json.dumps(obj,indent=2)+"\n")
     return obj
 def start_parent():
@@ -210,48 +211,48 @@ def pending_clear():
 def dispatch():
     h.shell("gh","workflow","run","nitro-testnet-handoff.yml","--repo",REPO,
             "--ref",os.environ["GITHUB_REF_NAME"],"-f","profile=mainnet-startup",
-            "-f","campaign="+CAMPAIGN,"-f","stage=2","-f","predecessor="+RUN,
+            "-f","campaign="+CAMPAIGN,"-f","stage="+str(3-STAGE),"-f","predecessor="+RUN,
             "-f","mainnet_config="+CONFIG,"-f","mainnet_deployment="+DEPLOYMENT)
 def init():
     (STATE/"job-start").write_text(str(job_epoch()))
-    # Keep a single finite two-generation campaign. Stage 2 must identify
-    # the actual stage-1 predecessor and use its immutable evidence branch.
-    if STAGE==1:
-        if PREDECESSOR!="0" or CAMPAIGN!=RUN: raise SystemExit("Stage 1 uses its own run ID as campaign")
+    # Two alternating slots, with immutable evidence scoped to each run.
+    # Only a fresh campaign may start without a predecessor.
+    if PREDECESSOR=="0":
+        if STAGE!=1 or CAMPAIGN!=RUN: raise SystemExit("Initial run must use slot 1 and its own campaign ID")
         runs=json.loads(h.gh("api",f"repos/{REPO}/actions/workflows/nitro-testnet-handoff.yml/runs?per_page=100"))["workflow_runs"]
         for rr in runs:
             if str(rr["id"])==RUN or rr["status"]=="completed": continue
             jobs=json.loads(h.gh("api",f"repos/{REPO}/actions/runs/{rr['id']}/jobs"))["jobs"]
             if any(x["name"]=="mainnet-startup" and x["status"]!="completed" for x in jobs):
                 raise SystemExit("Another mainnet startup job is already active or queued")
-    else:
-        if PREDECESSOR!=CAMPAIGN or PREDECESSOR==RUN: raise SystemExit("Invalid predecessor")
     start_parent()
     verify_parent()
     runtime(False)
     g=h.wait("Receipt-derived mainnet observer readiness",identity)
     ref={"hash":g["hash"],"stateRoot":g["stateRoot"]}
-    if STAGE==1:
+    if PREDECESSOR=="0":
         transition=d.get("rpcOrigin",{}).get("earlyTransition")
         if transition:
             if ref!=transition["incumbentGenesis"]: raise SystemExit("Early transition genesis mismatch")
             def recovered():
                 x=canonical()
-                return x if x and x["parentBatchCount"]>=transition["minimumParentBatchCount"] and pending_clear() else None
+                if not x or x["parentBatchCount"]<transition["minimumParentBatchCount"] or not pending_clear(): return None
+                if transition.get("checkpoint") and not match(transition["checkpoint"]): return None
+                return x
             recovered_head=h.wait("Early transition published state and drained operational nonces",recovered)
             record("mainnet-recovery",{"incumbent":transition["incumbentRunId"],"checkpoint":recovered_head})
-        record("mainnet-genesis",ref)
     else:
-        rid,first=h.wait("Incumbent genesis evidence",lambda:evidence("mainnet-genesis"))
-        if rid!=PREDECESSOR or any(first[k]!=v for k,v in ref.items()): raise SystemExit("Independent genesis mismatch")
+        rid,first=h.wait("Incumbent genesis evidence",lambda:evidence("mainnet-genesis",PREDECESSOR))
+        if rid!=PREDECESSOR or first["slot"]!=3-STAGE or any(first[k]!=v for k,v in ref.items()): raise SystemExit("Independent genesis or predecessor slot mismatch")
+    record("mainnet-genesis",{**ref,"slot":STAGE,"predecessor":PREDECESSOR})
     (STATE/"genesis.json").write_text(json.dumps(ref))
-    if STAGE==2:
-        rid,check=h.wait("Incumbent published checkpoint",lambda:evidence("mainnet-checkpoint"))
+    if PREDECESSOR!="0":
+        rid,check=h.wait("Incumbent published checkpoint",lambda:evidence("mainnet-checkpoint",PREDECESSOR))
         if rid!=PREDECESSOR: raise SystemExit("Unexpected checkpoint producer")
         h.wait("Independent canonical checkpoint recovery",lambda:match(check))
-        record("mainnet-synced",{"predecessor":PREDECESSOR,"block":check["block"],"batch":check["batch"]})
+        record("mainnet-synced",{"predecessor":PREDECESSOR,"block":check["block"],"batch":check["batch"]},PREDECESSOR)
         done=h.wait("Incumbent job terminated",predecessor_complete)
-        release=evidence("mainnet-release")
+        release=evidence("mainnet-release",PREDECESSOR)
         if release:
             rid,rel=release
             if rid!=PREDECESSOR or rel["successor"]!=RUN: raise SystemExit("Unexpected incumbent release")
@@ -281,45 +282,32 @@ def start_origin(token):
 
 def activate():
     tunnel_token=os.environ.pop("MAINNET_TUNNEL_TOKEN","").strip()
-    if STAGE==2 and not (E/"mainnet-promotion-ready.json").exists(): raise SystemExit("Successor has not established release and canonical state")
+    if PREDECESSOR!="0" and not (E/"mainnet-promotion-ready.json").exists(): raise SystemExit("Successor has not established release and canonical state")
     h.clean_stop()
     verify_parent()
     runtime(True)
     h.wait("Active authorized Nitro and BoLD readiness",identity)
-    active_at=time.time()
     record("mainnet-active-"+str(STAGE),{"batchPoster":poster,"validator":validator,"elapsedSeconds":elapsed()})
     stop_origin=start_origin(tunnel_token)
     del tunnel_token
-    if STAGE==1:
-        while elapsed()<270*60:
-            identity(); time.sleep(10)
-        dispatch()
-        dispatch_at=time.time()
-        cp=h.wait("Published incumbent checkpoint",canonical)
-        record("mainnet-checkpoint",{"block":cp["block"],"batch":cp["batch"],"dispatchEpoch":dispatch_at,"elapsedSeconds":elapsed()})
-        rid,sync=h.wait("Successor synchronized",lambda:evidence("mainnet-synced"))
-        if sync["predecessor"]!=RUN or sync["block"]!=cp["block"] or sync["batch"]!=cp["batch"]: raise SystemExit("Replacement checkpoint mismatch")
-        def final():
-            x=canonical()
-            # No intentional unposted child state at transfer.
-            return x if x and x["block"]["number"]==x["observedLatest"] else None
-        f=h.wait("Incumbent published final head",final)
-        if stop_origin: stop_origin()
-        h.clean_stop()
-        h.wait("Incumbent operational pending nonce drain",pending_clear)
-        record("mainnet-release",{"successor":rid,"block":f["block"],"batch":f["batch"],"elapsedSeconds":elapsed(),"dispatchToReleaseSeconds":time.time()-dispatch_at})
-    else:
-        # Final finite generation: no successor. End after the planned
-        # five-hour job target, with a bounded active observation interval
-        # if handover was late; hosted job limit remains the actual ceiling.
-        end=max(float((STATE/"job-start").read_text())+300*60,active_at+300)
-        while time.time()<end:
-            identity(); time.sleep(10)
-        f=h.wait("Final generation published state",canonical)
-        if stop_origin: stop_origin()
-        h.clean_stop()
-        h.wait("Final operational pending nonce drain",pending_clear)
-        record("mainnet-final",{"block":f["block"],"batch":f["batch"],"elapsedSeconds":elapsed()})
+    while elapsed()<270*60:
+        identity(); time.sleep(10)
+    dispatch()
+    dispatch_at=time.time()
+    cp=h.wait("Published incumbent checkpoint",canonical)
+    record("mainnet-checkpoint",{"block":cp["block"],"batch":cp["batch"],"dispatchEpoch":dispatch_at,"elapsedSeconds":elapsed()})
+    rid,sync=h.wait("Successor synchronized",lambda:evidence("mainnet-synced",RUN))
+    if sync["predecessor"]!=RUN or sync["block"]!=cp["block"] or sync["batch"]!=cp["batch"]: raise SystemExit("Replacement checkpoint mismatch")
+    def final():
+        x=canonical()
+        # No intentional unposted child state at transfer.
+        return x if x and x["block"]["number"]==x["observedLatest"] else None
+    f=h.wait("Incumbent published final head",final)
+    if stop_origin: stop_origin()
+    h.clean_stop()
+    h.wait("Incumbent operational pending nonce drain",pending_clear)
+    record("mainnet-release",{"successor":rid,"block":f["block"],"batch":f["batch"],"elapsedSeconds":elapsed(),"dispatchToReleaseSeconds":time.time()-dispatch_at})
+
 def cleanup():
     # Do not print private configuration, environment, or full docker inspect.
     subprocess.run(["docker","rm","-f",h.NODE,"cy-mainnet-parent"],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
