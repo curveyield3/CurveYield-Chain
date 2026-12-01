@@ -13,6 +13,8 @@ on:
       - '.github/workflows/nitro-benchmark.yml'
       - 'Markets/deploy-markets-v1.mjs'
       - 'contracts/src/CurveYieldXToken.sol'
+      - 'contracts/src/CurveYieldXTokenExternal.sol'
+      - 'contracts/test/CurveYieldXTokenExternalQualificationV1.t.sol'
       - 'contracts/test/CurveYieldXTokenQualificationV1.t.sol'
       - 'sequencer/patches/bold-unstaking-qualification-v5.patch'
       - 'contracts/src/PermanentFreezer.sol'
@@ -1638,7 +1640,14 @@ jobs:
             tokens)
               git submodule update --init contracts/lib/openzeppelin-contracts contracts/lib/layerzero-v2
               git submodule status contracts/lib/openzeppelin-contracts contracts/lib/layerzero-v2 >> evidence/toolchain.txt
-              if [[ "$(jq -r '.head_commit.message // ""' "$GITHUB_EVENT_PATH")" == "Phase 1 contract build wCYDx reward-size"* ]]; then
+              if [[ "$(jq -r '.head_commit.message // ""' "$GITHUB_EVENT_PATH")" == "Phase 1 contract build wCYDx external"* ]]; then
+                (
+                  cd contracts
+                  forge build src/CurveYieldXTokenExternal.sol --use 0.8.25 --evm-version cancun --via-ir --optimizer-runs 1 --out out-modern/cydx-external --build-info --sizes
+                  forge build src/WETH9.sol --use 0.5.17 --evm-version istanbul --out out-legacy --build-info --sizes
+                  forge test --use 0.8.25 --evm-version cancun --via-ir --optimizer-runs 1 --skip WETH9.sol --match-path test/CurveYieldXTokenExternalQualificationV1.t.sol --fork-url https://arb1.arbitrum.io/rpc -vv
+                ) 2>&1 | tee evidence/cydx-external-qualification.log
+              elif [[ "$(jq -r '.head_commit.message // ""' "$GITHUB_EVENT_PATH")" == "Phase 1 contract build wCYDx reward-size"* ]]; then
                 cp contracts/src/CurveYieldXToken.sol "$RUNNER_TEMP/CYDx-reward-baseline.sol"
                 (
                   cd contracts
