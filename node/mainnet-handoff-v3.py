@@ -82,6 +82,24 @@ def record(name,obj,scope=RUN):
     h.publish(name+"-"+scope,obj)
     (E/(name+".json")).write_text(json.dumps(obj,indent=2)+"\n")
     return obj
+# Begin successor preparation three hours before the hosted limit. Preserve
+# the prior normal cutover at minute 270; reserve the last hour for the snapshot.
+DISPATCH_MINUTE=180
+HANDOFF_MINUTE=270
+SNAPSHOT_MINUTE=300
+
+def pull_image(image):
+    # Pull separately so a transient registry failure cannot leave a partially
+    # created container. Keep the exact approved image digest.
+    for attempt in range(1,6):
+        try:
+            subprocess.run(["docker","pull",image],check=True,timeout=180)
+            return
+        except (subprocess.CalledProcessError,subprocess.TimeoutExpired):
+            if attempt==5: raise
+            print(f"Pinned image pull failed, retry {attempt}/4",flush=True)
+            time.sleep(5*attempt)
+
 def start_parent():
     # Reuse the existing eRPC candidate; remove the testnet network and
     # unprovisioned private URL, without writing credentials to the repository.
@@ -100,6 +118,7 @@ def start_parent():
     f=STATE/"erpc.yaml"
     f.write_text(yaml.safe_dump(router,sort_keys=False))
     f.chmod(0o444)
+    pull_image(ERPC_IMAGE)
     h.shell("docker","run","-d","--name","cy-mainnet-parent","--network","host","--mount",f"type=bind,source={f},target=/root/erpc.yaml,readonly",ERPC_IMAGE)
     def ready():
         return True if h.num(RPC,"eth_chainId")==42161 else None
@@ -177,6 +196,9 @@ def runtime(active=False, flush=False):
     with binary.open("rb") as f:
         if hashlib.file_digest(f,"sha256").hexdigest()!=expected["binarySha256"]:
             raise SystemExit("Mismatched patched Nitro binary")
+    # The observer pulls the pinned Nitro image once; later generations reuse it.
+    if subprocess.run(["docker","image","inspect",NITRO_IMAGE],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL).returncode:
+        pull_image(NITRO_IMAGE)
     h.shell("docker","run","-d","--name",h.NODE,"--network","host",
             "--mount",f"type=bind,source={binary},target=/usr/local/bin/nitro,readonly",
             "--mount",f"type=bind,source={h.DB},target=/var/lib/curveyield",
@@ -215,11 +237,91 @@ def pending_clear():
     for signer in (poster,validator):
         if h.num(RPC,"eth_getTransactionCount",[signer,"latest"])!=h.num(RPC,"eth_getTransactionCount",[signer,"pending"]): return None
     return True
-def dispatch():
+def successor_runs(predecessor,stage):
+    # Match the exact workflow inputs through the run title, plus the immutable
+    # campaign revision and branch. Never count unrelated qualification jobs.
+    title=f"CurveYield mainnet successor {CAMPAIGN}/{predecessor}/{stage}"
+    runs=json.loads(h.gh("api","-X","GET",f"repos/{REPO}/actions/workflows/nitro-testnet-handoff.yml/runs",
+        "-f","head_sha="+os.environ["GITHUB_SHA"],"-f","branch="+os.environ["GITHUB_REF_NAME"],
+        "-f","event=workflow_dispatch","-f","per_page=100"))["workflow_runs"]
+    return sorted((x for x in runs if x["display_title"]==title and x["head_sha"]==os.environ["GITHUB_SHA"]),
+                  key=lambda x:x["id"])
+
+def dispatch(predecessor=RUN,stage=3-STAGE):
     h.shell("gh","workflow","run","nitro-testnet-handoff.yml","--repo",REPO,
             "--ref",os.environ["GITHUB_REF_NAME"],"-f","profile=mainnet-startup",
-            "-f","campaign="+CAMPAIGN,"-f","stage="+str(3-STAGE),"-f","predecessor="+RUN,
+            "-f","campaign="+CAMPAIGN,"-f","stage="+str(stage),"-f","predecessor="+predecessor,
             "-f","mainnet_config="+CONFIG,"-f","mainnet_deployment="+DEPLOYMENT)
+
+def await_successor(cp):
+    last_dispatch=0
+    reported=set()
+    while elapsed()<SNAPSHOT_MINUTE*60:
+        identity()
+        try:
+            runs=successor_runs(RUN,3-STAGE)
+            live=[x for x in runs if x["status"]!="completed"]
+            for x in runs:
+                if x["status"]=="completed" and x["id"] not in reported:
+                    print(f"Successor {x['id']} completed: {x['conclusion']}",flush=True)
+                    reported.add(x["id"])
+            for x in live:
+                rid=str(x["id"])
+                v=evidence("mainnet-synced",rid)
+                if v:
+                    producer,sync=v
+                    if producer!=rid or sync["predecessor"]!=RUN or sync["block"]!=cp["block"] or sync["batch"]!=cp["batch"]:
+                        raise SystemExit("Replacement checkpoint mismatch")
+                    if elapsed()>=HANDOFF_MINUTE*60:
+                        return rid
+            if not live and time.monotonic()-last_dispatch>=90:
+                last_dispatch=time.monotonic()
+                dispatch()
+                print("Dispatched successor; monitoring its actual workflow state",flush=True)
+        except (OSError,KeyError,ValueError,RuntimeError,subprocess.CalledProcessError) as e:
+            print("Successor monitoring retry: "+str(e)[:160],flush=True)
+        time.sleep(10)
+    print("Successor not ready by snapshot deadline; preserving local chain state",flush=True)
+    return None
+
+def prior_activation(predecessor,stage):
+    # A retry must never recover an older snapshot after another successor
+    # has acquired active authority, even if that run later failed.
+    for x in successor_runs(predecessor,stage):
+        rid=str(x["id"])
+        if rid!=RUN and evidence("mainnet-activation-started",rid):
+            return rid
+    return None
+
+def retry_successor():
+    # Called by the existing workflow only on failure. While the incumbent
+    # is active it owns replacement dispatch. After release the failed,
+    # never-activated successor can request its own replacement.
+    if PREDECESSOR=="0" or evidence("mainnet-activation-started",RUN):
+        return
+    release=evidence("mainnet-release",PREDECESSOR)
+    if not release:
+        return
+    deadline=time.monotonic()+300
+    while not predecessor_complete():
+        if time.monotonic()>=deadline:
+            raise SystemExit("Incumbent still running; released snapshot remains preserved")
+        time.sleep(10)
+    if prior_activation(PREDECESSOR,STAGE):
+        raise SystemExit("Another successor acquired active authority; recover that run instead")
+    runs=successor_runs(PREDECESSOR,STAGE)
+    if any(x["status"]!="completed" and str(x["id"])!=RUN for x in runs):
+        return
+    # Bound automatic retries of persistent post-release failures. The
+    # incumbent's pre-release retry loop is separately deadline-bounded.
+    cutoff=release[1]["epoch"]
+    failures=[x for x in runs if x["status"]=="completed" and x["conclusion"]!="success"
+              and datetime.datetime.fromisoformat(x["updated_at"].replace("Z","+00:00")).timestamp()>=cutoff]
+    if len(failures)>=3:
+        raise SystemExit("Three post-release successor failures; snapshot preserved for recovery")
+    dispatch(PREDECESSOR,STAGE)
+    print("Replacement dispatched for failed pre-activation successor",flush=True)
+
 def capture_cycle_snapshot():
     # Copy only the existing approved Nitro database roots, never signer
     # configuration, private keys or runner environment. A clean stop is required.
@@ -316,7 +418,9 @@ def init():
         rid,check=h.wait("Incumbent published checkpoint",lambda:evidence("mainnet-checkpoint",PREDECESSOR))
         if rid!=PREDECESSOR: raise SystemExit("Unexpected checkpoint producer")
         h.wait("Independent canonical checkpoint recovery",lambda:match(check))
-        record("mainnet-synced",{"predecessor":PREDECESSOR,"block":check["block"],"batch":check["batch"]},PREDECESSOR)
+        # Each attempt owns an immutable record; a failed attempt cannot
+        # prevent a replacement from recording its own synchronization.
+        record("mainnet-synced",{"predecessor":PREDECESSOR,"block":check["block"],"batch":check["batch"]})
         done=h.wait("Incumbent job terminated",predecessor_complete)
         release=evidence("mainnet-release",PREDECESSOR)
         # Published-only fallback would discard the intentionally unposted A/B state.
@@ -324,7 +428,18 @@ def init():
         if not release:
             raise SystemExit("Incumbent ended without release evidence; recover its cycle snapshot before promotion")
         rid,rel=release
-        if rid!=PREDECESSOR or rel["successor"]!=RUN: raise SystemExit("Unexpected incumbent release")
+        if rid!=PREDECESSOR: raise SystemExit("Unexpected incumbent release")
+        # An assigned successor may be replaced only before activation.
+        # An unassigned deadline release is safe for a synchronized successor
+        # on this exact campaign/revision and alternating slot.
+        if not any(str(x["id"])==RUN for x in successor_runs(PREDECESSOR,STAGE)):
+            raise SystemExit("Successor workflow identity mismatch")
+        if rel["successor"] not in (None,RUN):
+            assigned=next((x for x in successor_runs(PREDECESSOR,STAGE) if str(x["id"])==rel["successor"]),None)
+            if not assigned or assigned["status"]!="completed" or assigned["conclusion"]=="success":
+                raise SystemExit("Assigned successor has not failed")
+        if prior_activation(PREDECESSOR,STAGE):
+            raise SystemExit("Another successor already acquired active authority")
         h.wait("Final incumbent canonical head",lambda:match(rel))
         h.wait("Successor canonical state and no pending operational nonces",lambda:canonical() if pending_clear() else None)
         if STAGE==2:
@@ -356,6 +471,7 @@ def activate():
     restored=STATE/"restored-snapshot.json"
     if not restored.exists(): h.clean_stop()
     verify_parent()
+    record("mainnet-activation-started",{"slot":STAGE,"predecessor":PREDECESSOR})
     runtime(True)
     h.wait("Active authorized Nitro and BoLD readiness",identity)
     if restored.exists():
@@ -363,14 +479,21 @@ def activate():
     record("mainnet-active-"+str(STAGE),{"batchPoster":poster,"validator":validator,"elapsedSeconds":elapsed()})
     stop_origin=start_origin(tunnel_token)
     del tunnel_token
-    while elapsed()<270*60:
+    while elapsed()<DISPATCH_MINUTE*60:
         identity(); time.sleep(10)
-    dispatch()
     dispatch_at=time.time()
-    cp=h.wait("Published incumbent checkpoint",canonical)
-    record("mainnet-checkpoint",{"block":cp["block"],"batch":cp["batch"],"dispatchEpoch":dispatch_at,"elapsedSeconds":elapsed()})
-    rid,sync=h.wait("Successor synchronized",lambda:evidence("mainnet-synced",RUN))
-    if sync["predecessor"]!=RUN or sync["block"]!=cp["block"] or sync["batch"]!=cp["batch"]: raise SystemExit("Replacement checkpoint mismatch")
+    cp=None
+    while elapsed()<SNAPSHOT_MINUTE*60:
+        try:
+            cp=canonical()
+            if cp: break
+        except (OSError,KeyError,ValueError,RuntimeError,subprocess.CalledProcessError) as e:
+            print("Published checkpoint retry: "+str(e)[:160],flush=True)
+        time.sleep(10)
+    rid=None
+    if cp:
+        record("mainnet-checkpoint",{"block":cp["block"],"batch":cp["batch"],"dispatchEpoch":dispatch_at,"elapsedSeconds":elapsed()})
+        rid=await_successor(cp)
     if stop_origin: stop_origin()
     # Persist a clean checkpoint before the artifact upload and any B publication.
     # This also retains unpublished state if the B batch poster cannot finish.
@@ -383,6 +506,8 @@ def finish():
     state=json.loads((STATE/"cycle-handoff.json").read_text())
     snapshot=state["snapshot"]
     cp=state["checkpoint"]
+    if not cp:
+        raise SystemExit("No canonical parent checkpoint before deadline; clean snapshot uploaded for recovery")
     if h.file_digest(h.SNAP/"snapshot.tar.gz")!=snapshot["sha256"]:
         raise SystemExit("Local cycle snapshot changed before release")
     if STAGE==1 or snapshot["block"]["number"]==cp["block"]["number"]:
@@ -404,6 +529,10 @@ def finish():
     record("mainnet-release",{"successor":state["successor"],"block":f["block"],"batch":f["batch"],
           **({"snapshot":snapshot} if STAGE==1 else {}),
           "elapsedSeconds":elapsed(),"dispatchToReleaseSeconds":time.time()-state["dispatchEpoch"]})
+    # If every candidate failed while the snapshot was being uploaded or
+    # slot B was publishing, a new candidate can consume the durable release.
+    if not any(x["status"]!="completed" for x in successor_runs(RUN,3-STAGE)):
+        dispatch()
 
 def cleanup():
     # Do not print private configuration, environment, or full docker inspect.
@@ -411,4 +540,4 @@ def cleanup():
     for n in ("active.json","erpc.yaml"):
         (STATE/n).unlink(missing_ok=True)
 
-if __name__=="__main__": {"init":init,"activate":activate,"finish":finish,"cleanup":cleanup}[sys.argv[1]]()
+if __name__=="__main__": {"init":init,"activate":activate,"finish":finish,"cleanup":cleanup,"retry-successor":retry_successor}[sys.argv[1]]()

@@ -1,5 +1,6 @@
-# v27 — alternating mainnet publication at the end of slot B; testnet remains bounded
-name: CurveYield node handoff v27
+# v28 — retry failed mainnet successors and preserve snapshots before the hosted deadline
+name: CurveYield node handoff v28
+run-name: ${{ github.event_name == 'workflow_dispatch' && inputs.profile == 'mainnet-startup' && format('CurveYield mainnet successor {0}/{1}/{2}', inputs.campaign, inputs.predecessor, inputs.stage) || github.workflow }}
 on:
   workflow_dispatch:
     inputs:
@@ -27,7 +28,7 @@ on:
       mainnet_config:
         description: Versioned mainnet configuration path
         type: string
-        default: bridge/config-v103.json
+        default: bridge/config-v104.json
       mainnet_deployment:
         description: Receipt-derived mainnet plan path (no credentials)
         type: string
@@ -170,7 +171,7 @@ jobs:
       CAMPAIGN: ${{ inputs.campaign || github.run_id }}
       STAGE: ${{ inputs.stage || '1' }}
       PREDECESSOR: ${{ inputs.predecessor || '0' }}
-      MAINNET_CONFIG: ${{ inputs.mainnet_config || 'bridge/config-v103.json' }}
+      MAINNET_CONFIG: ${{ inputs.mainnet_config || 'bridge/config-v104.json' }}
       MAINNET_DEPLOYMENT: ${{ inputs.mainnet_deployment || 'node/mainnet-launch-v1.json' }}
     steps:
       - uses: actions/checkout@v4
@@ -239,6 +240,9 @@ jobs:
           retention-days: 14
       - name: Finish alternating handoff and publish only at end of slot B
         run: python3 node/mainnet-handoff-v3.py finish
+      - name: Replace failed pre-activation successor after durable release
+        if: failure() && env.PREDECESSOR != '0'
+        run: python3 node/mainnet-handoff-v3.py retry-successor
       - name: Stop runtime and remove private configuration
         if: always()
         run: |
