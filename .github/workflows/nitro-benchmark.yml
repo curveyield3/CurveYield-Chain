@@ -1640,7 +1640,63 @@ jobs:
             tokens)
               git submodule update --init contracts/lib/openzeppelin-contracts contracts/lib/layerzero-v2
               git submodule status contracts/lib/openzeppelin-contracts contracts/lib/layerzero-v2 >> evidence/toolchain.txt
-              if [[ "$(jq -r '.head_commit.message // ""' "$GITHUB_EVENT_PATH")" == "Phase 1 contract build wCYDx external"* ]]; then
+              if [[ "$(jq -r '.head_commit.message // ""' "$GITHUB_EVENT_PATH")" == "Phase 1 contract build wCYDx reverse"* ]]; then
+                git submodule update --init bridge/upstream
+                git submodule status bridge/upstream >> evidence/toolchain.txt
+                cp bridge/ReverseGatewaysV1.sol bridge/upstream/contracts/tokenbridge/ReverseGatewaysV1.sol
+                (
+                  cd bridge/upstream
+                  yarn install --frozen-lockfile
+                  yarn build
+                ) 2>&1 | tee evidence/reverse-gateways-build.log
+                python3 - <<'PY'
+          import json,pathlib
+          root=pathlib.Path("bridge/upstream/build/contracts/contracts/tokenbridge/ReverseGatewaysV1.sol")
+          out=pathlib.Path("contracts/out-legacy");out.mkdir(exist_ok=True)
+          for name in ("CurveYieldL1ReverseGateway","CurveYieldL2ReverseGateway"):
+              a=json.loads((root/(name+".json")).read_text())
+              assert a["bytecode"].startswith("0x")
+              (out/(name+".json")).write_text(json.dumps({"bytecode":{"object":a["bytecode"]}}))
+          PY
+                (
+                  cd contracts
+                  forge build src/CurveYieldXToken.sol src/CurveYieldXTokenExternal.sol src/Burner.sol src/SidechainFreezerV4.sol src/FreezerReporterV9.sol --use 0.8.25 --evm-version cancun --via-ir --optimizer-runs 1 --out out-modern/cydx-reverse --build-info --sizes
+                  forge build src/WETH9.sol --use 0.5.17 --evm-version istanbul --out out-legacy --build-info --sizes
+                  for fixture in CurveYieldXTokenQualificationV1 CurveYieldXTokenExternalQualificationV1 FreezerReporterOrbitQualificationV3 CYDxReverseQualificationV1; do
+                    forge test --use 0.8.25 --evm-version cancun --via-ir --optimizer-runs 1 --skip WETH9.sol --match-path "test/${fixture}.t.sol" --fork-url https://arb1.arbitrum.io/rpc -vv
+                  done
+                ) 2>&1 | tee evidence/cydx-reverse-qualification.log
+                python3 - <<'PY'
+          import base64,gzip,hashlib,json,pathlib
+          prev=gzip.decompress(base64.b64decode(pathlib.Path("contracts/deployment/freezer-artifacts-v4.b64").read_bytes()))
+          assert hashlib.sha256(prev).hexdigest()=="39da860a5e09e41c872c6e950d4a8db5123083a106e9a6c9641648bac7b35150"
+          bundle={"MegaFreezerV8":json.loads(prev)["MegaFreezerV8"]}
+          def pack(c,r,refs):
+              assert c.startswith("0x") and r.startswith("0x")
+              bytes.fromhex(c[2:]);bytes.fromhex(r[2:])
+              h=r[2:].lower()
+              for group in refs.values():
+                  for ref in group:
+                      i=ref["start"]*2;n=ref["length"]*2
+                      h=h[:i]+"0"*n+h[i+n:]
+              return {"creation":c.lower(),"runtimeBytes":(len(r)-2)//2,"refs":refs,"normalizedSha256":"0x"+hashlib.sha256(("0x"+h).encode()).hexdigest()}
+          root=pathlib.Path("contracts/out-modern/cydx-reverse")
+          targets={"CurveYieldXToken":"CurveYieldXToken.sol","CurveYieldXTokenExternal":"CurveYieldXTokenExternal.sol","Burner":"Burner.sol","SidechainFreezerV4":"SidechainFreezerV4.sol","ArbitrumFreezerReporterV9":"FreezerReporterV9.sol","CurveYieldFreezerReporterV9":"FreezerReporterV9.sol"}
+          for name,file in targets.items():
+              a=json.loads((root/file/(name+".json")).read_text())
+              bundle[name]=pack(a["bytecode"]["object"],a["deployedBytecode"]["object"],a["deployedBytecode"].get("immutableReferences",{}))
+          root=pathlib.Path("bridge/upstream/build/contracts/contracts/tokenbridge/ReverseGatewaysV1.sol")
+          for name in ("CurveYieldL1ReverseGateway","CurveYieldL2ReverseGateway"):
+              a=json.loads((root/(name+".json")).read_text())
+              bundle[name]=pack(a["bytecode"],a["deployedBytecode"],{})
+          raw=json.dumps(bundle,separators=(",",":")).encode()
+          pathlib.Path("evidence/freezer-artifacts-v5.json").write_bytes(raw)
+          print("FREEZER_BUNDLE_SHA256="+hashlib.sha256(raw).hexdigest())
+          data=base64.b64encode(gzip.compress(raw,mtime=0)).decode()
+          for i in range(0,len(data),3000): print("FREEZER_BUNDLE_CHUNK="+data[i:i+3000])
+          print("FREEZER_BUNDLE_END="+str(len(data)))
+          PY
+              elif [[ "$(jq -r '.head_commit.message // ""' "$GITHUB_EVENT_PATH")" == "Phase 1 contract build wCYDx external"* ]]; then
                 (
                   cd contracts
                   forge build src/CurveYieldXTokenExternal.sol --use 0.8.25 --evm-version cancun --via-ir --optimizer-runs 1 --out out-modern/cydx-external --build-info --sizes
