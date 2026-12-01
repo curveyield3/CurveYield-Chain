@@ -20,6 +20,10 @@ on:
       - 'contracts/src/SidechainFreezerV2.sol'
       - 'contracts/src/FreezerReporterV6.sol'
       - 'contracts/src/FreezerReporterV7.sol'
+      - 'contracts/src/FreezerReporterV8.sol'
+      - 'contracts/src/MegaFreezerV8.sol'
+      - 'contracts/src/SidechainFreezerV3.sol'
+      - 'contracts/test/FreezerReporterOrbitQualificationV2.t.sol'
       - 'contracts/test/FreezerReporterOrbitQualificationV1.t.sol'
       - 'contracts/test/PermanentFreezerQualificationV1.t.sol'
       - 'sequencer/tests/CYDFeePricerQualificationV3.t.sol'
@@ -1076,13 +1080,16 @@ jobs:
           path: evidence/
           retention-days: 14
   phase1-contracts:
+    permissions:
+      contents: read
+      actions: read
     if: (github.event_name == 'push' && startsWith(github.event.head_commit.message, 'Phase 1 contract build')) || (github.event_name == 'workflow_dispatch' && inputs.profile == 'phase1-contracts')
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        component: ${{ startsWith(github.event.head_commit.message, 'Phase 1 contract build freezer-orbit-v7') && fromJSON('["freezer-orbit-v7"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build freezer-messaging-v1') && fromJSON('["freezer-messaging-v1"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build freezer-reporter-v6') && fromJSON('["freezer-reporter-v6"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build sidechain-freezer-v2') && fromJSON('["sidechain-freezer-v2"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build megafreezer-v7') && fromJSON('["megafreezer-v7"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build deployment-gas') && fromJSON('["deployment-gas"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build direct-ybb') && fromJSON('["direct-ybb"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build cyd-pricing') && fromJSON('["cyd-pricing"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build cyd-replay') && fromJSON('["cyd-replay"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build cyd-runtime') && fromJSON('["cyd-runtime"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build cyd-genesis') && fromJSON('["cyd-genesis"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build custom-gas-resources') && fromJSON('["custom-gas-resources"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build wrapped-runtime') && fromJSON('["wrapped-runtime"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build fee-payout') && fromJSON('["fee-payout"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build fees') && fromJSON('["fee-runtime"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build yield-precision') && fromJSON('["yield-precision"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build yield-bridge-runtime') && fromJSON('["yield-bridge-runtime"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build yield-surplus') && fromJSON('["yield-surplus"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build yield-bridge') && fromJSON('["yield-bridge"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build pricer') && fromJSON('["pricer"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build bold') && fromJSON('["bold"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build freezer') && fromJSON('["freezer"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build wCYDx') && fromJSON('["tokens"]') || fromJSON('["tokens","freezer","pricer","bold","yield-bridge"]') }}
+        component: ${{ startsWith(github.event.head_commit.message, 'Phase 1 contract build freezer-cydx-v8') && fromJSON('["freezer-cydx-v8"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build freezer-orbit-v7') && fromJSON('["freezer-orbit-v7"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build freezer-messaging-v1') && fromJSON('["freezer-messaging-v1"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build freezer-reporter-v6') && fromJSON('["freezer-reporter-v6"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build sidechain-freezer-v2') && fromJSON('["sidechain-freezer-v2"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build megafreezer-v7') && fromJSON('["megafreezer-v7"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build deployment-gas') && fromJSON('["deployment-gas"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build direct-ybb') && fromJSON('["direct-ybb"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build cyd-pricing') && fromJSON('["cyd-pricing"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build cyd-replay') && fromJSON('["cyd-replay"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build cyd-runtime') && fromJSON('["cyd-runtime"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build cyd-genesis') && fromJSON('["cyd-genesis"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build custom-gas-resources') && fromJSON('["custom-gas-resources"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build wrapped-runtime') && fromJSON('["wrapped-runtime"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build fee-payout') && fromJSON('["fee-payout"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build fees') && fromJSON('["fee-runtime"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build yield-precision') && fromJSON('["yield-precision"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build yield-bridge-runtime') && fromJSON('["yield-bridge-runtime"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build yield-surplus') && fromJSON('["yield-surplus"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build yield-bridge') && fromJSON('["yield-bridge"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build pricer') && fromJSON('["pricer"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build bold') && fromJSON('["bold"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build freezer') && fromJSON('["freezer"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build wCYDx') && fromJSON('["tokens"]') || fromJSON('["tokens","freezer","pricer","bold","yield-bridge"]') }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -1670,6 +1677,46 @@ jobs:
               mkdir -p contracts/out-modern/layerzero-nonproduction
               cp -R "$LZ_BUILD/out/." contracts/out-modern/layerzero-nonproduction/
               cp "$LZ_BUILD/package-lock.json" "$LZ_BUILD/foundry.toml" "$LZ_ROOT/LICENSE-LZBL-1.2" contracts/out-modern/layerzero-nonproduction/
+              ;;
+            freezer-cydx-v8)
+              git submodule update --init contracts/lib/openzeppelin-contracts contracts/lib/layerzero-v2
+              git submodule status contracts/lib/openzeppelin-contracts contracts/lib/layerzero-v2 >> evidence/toolchain.txt
+              (
+                cd contracts
+                forge build src/FreezerReporterV8.sol src/SidechainFreezerV3.sol src/MegaFreezerV8.sol --use 0.8.25 --evm-version cancun --via-ir --optimizer-runs 1000 --out out-modern --build-info --sizes
+                forge test --use 0.8.25 --evm-version cancun --via-ir --optimizer-runs 1000 --skip WETH9.sol --match-path test/FreezerReporterOrbitQualificationV2.t.sol --fork-url https://arb1.arbitrum.io/rpc -vv
+              ) 2>&1 | tee evidence/compile.log
+              # Reuse the original accepted XToken artifact, not a newly compiled vault.
+              GH_TOKEN="${{ github.token }}" gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/15252893335/zip" > "$RUNNER_TEMP/cydx-accepted.zip"
+              echo "5b60b7a5b54d0ea6a9be4baf612e45beaaceada92b4fffc8a5e305e5f08e4ae8  $RUNNER_TEMP/cydx-accepted.zip" | sha256sum --check
+              python3 - <<'PY'
+          import base64, gzip, hashlib, json, os, pathlib, zipfile
+          root=pathlib.Path("contracts/out-modern")
+          targets={"SidechainFreezerV3":"SidechainFreezerV3.sol","MegaFreezerV8":"MegaFreezerV8.sol","ArbitrumFreezerReporterV8":"FreezerReporterV8.sol","CurveYieldFreezerReporterV8":"FreezerReporterV8.sol"}
+          with zipfile.ZipFile(pathlib.Path(os.environ["RUNNER_TEMP"])/"cydx-accepted.zip") as z:
+              names=[n for n in z.namelist() if n.endswith("/CurveYieldXToken.sol/CurveYieldXToken.json") and "/out-modern/" in n]
+              assert len(names)==1,names
+              vault=json.loads(z.read(names[0]))
+          def pack(a):
+              c=a["bytecode"]["object"];r=a["deployedBytecode"]["object"];refs=a["deployedBytecode"].get("immutableReferences",{})
+              assert c.startswith("0x") and r.startswith("0x")
+              bytes.fromhex(c[2:]);bytes.fromhex(r[2:])
+              h=r[2:].lower()
+              for group in refs.values():
+                  for ref in group:
+                      i=ref["start"]*2;n=ref["length"]*2
+                      h=h[:i]+"0"*n+h[i+n:]
+              return {"creation":c.lower(),"runtimeBytes":(len(r)-2)//2,"refs":refs,"normalizedSha256":"0x"+hashlib.sha256(("0x"+h).encode()).hexdigest()}
+          bundle={k:pack(json.loads((root/f/k).with_suffix(".json").read_text())) for k,f in targets.items()}
+          bundle["CurveYieldXToken"]=pack(vault)
+          assert bundle["CurveYieldXToken"]["runtimeBytes"]==10986
+          raw=json.dumps(bundle,separators=(",",":")).encode()
+          pathlib.Path("evidence/freezer-artifacts-v2.json").write_bytes(raw)
+          print("FREEZER_BUNDLE_SHA256="+hashlib.sha256(raw).hexdigest())
+          data=base64.b64encode(gzip.compress(raw,mtime=0)).decode()
+          for i in range(0,len(data),3000): print("FREEZER_BUNDLE_CHUNK="+data[i:i+3000])
+          print("FREEZER_BUNDLE_END="+str(len(data)))
+          PY
               ;;
             freezer-orbit-v7)
               git submodule update --init contracts/lib/openzeppelin-contracts contracts/lib/layerzero-v2
