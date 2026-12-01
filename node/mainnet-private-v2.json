@@ -64,7 +64,8 @@
       "max-tx-data-size": 85000
     },
     "rpc": {
-      "tx-fee-cap": 1000
+      "tx-fee-cap": 1000,
+      "gas-cap": 5000000000
     }
   }
 }
