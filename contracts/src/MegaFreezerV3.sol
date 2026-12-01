@@ -20,7 +20,7 @@ interface IFreezerReporter {
 }
 
 /// @notice Permanent custody and freeze-adjusted CYD supply/valuation.
-contract MegaFreezerV2 {
+contract MegaFreezerV3 {
     ICYD private immutable cyd;
     IERC20 private immutable wcyd;
     IWCYDx private immutable wcydx;
@@ -103,7 +103,7 @@ contract MegaFreezerV2 {
     /// @notice All amounts and valuations use 18 decimals. A zero price means
     /// pricing is unavailable; marketCap and fdv are then also unavailable.
     /// Invalid supply totals or unavailable configured remote reports revert.
-    function getStats() external view returns (Stats memory s) {
+    function getStats() public view returns (Stats memory s) {
         s.localCyd = s.globalCyd = cyd.balanceOf(address(this));
         if (address(wcyd) != address(0)) s.localWcyd = s.globalWcyd = wcyd.balanceOf(address(this));
         if (address(wcydx) != address(0)) {
@@ -141,5 +141,20 @@ contract MegaFreezerV2 {
                 }
             }
         }
+    }
+
+    /// @notice Total globally frozen CYD-equivalent, in 18-decimal token units.
+    function FrozenCYD() external view returns (uint256) {
+        return getStats().frozenSupply;
+    }
+
+    /// @notice Freeze-adjusted market capitalization in 18-decimal USD.
+    function MarketCap() external view returns (uint256) {
+        return getStats().marketCap;
+    }
+
+    /// @notice Freeze-adjusted FDV in 18-decimal USD.
+    function FDV() external view returns (uint256) {
+        return getStats().fdv;
     }
 }
