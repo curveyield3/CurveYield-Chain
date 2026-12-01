@@ -1638,7 +1638,70 @@ jobs:
             tokens)
               git submodule update --init contracts/lib/openzeppelin-contracts contracts/lib/layerzero-v2
               git submodule status contracts/lib/openzeppelin-contracts contracts/lib/layerzero-v2 >> evidence/toolchain.txt
-              if [[ "$(jq -r '.head_commit.message // ""' "$GITHUB_EVENT_PATH")" == "Phase 1 contract build wCYDx erc4626"* ]]; then
+              if [[ "$(jq -r '.head_commit.message // ""' "$GITHUB_EVENT_PATH")" == "Phase 1 contract build wCYDx reward-size"* ]]; then
+                cp contracts/src/CurveYieldXToken.sol "$RUNNER_TEMP/CYDx-reward-baseline.sol"
+                (
+                  cd contracts
+                  forge build src/CurveYieldXToken.sol --use 0.8.25 --evm-version cancun --via-ir --optimizer-runs 1 --out out-modern/reward-baseline --build-info --sizes
+                ) 2>&1 | tee evidence/reward-baseline.log
+                for candidate in shared-blend floor-complement combined bounded-differences restart-only; do
+                  cp "$RUNNER_TEMP/CYDx-reward-baseline.sol" contracts/src/CurveYieldXToken.sol
+                  CANDIDATE="$candidate" python3 - <<'PY'
+          import os,pathlib
+          p=pathlib.Path("contracts/src/CurveYieldXToken.sol")
+          s=p.read_text()
+          k=os.environ["CANDIDATE"]
+          a="""            duration = duration >= remaining
+                          ? remaining + Math.mulDiv(amount, duration - remaining, combined)
+                          : remaining - Math.mulDiv(amount, remaining - duration, combined);"""
+          # Normalize indentation of the ternary anchor to the actual source.
+          a="            duration = duration >= remaining\n                ? remaining + Math.mulDiv(amount, duration - remaining, combined)\n                : remaining - Math.mulDiv(amount, remaining - duration, combined);"
+          b="""            bool longer = duration >= remaining;
+                      uint256 delta = Math.mulDiv(amount, longer ? duration - remaining : remaining - duration, combined);
+                      duration = longer ? remaining + delta : remaining - delta;"""
+          b="            bool longer = duration >= remaining;\n            uint256 delta = Math.mulDiv(amount, longer ? duration - remaining : remaining - duration, combined);\n            duration = longer ? remaining + delta : remaining - delta;"
+          def replace(a,b):
+              global s
+              assert s.count(a)==1,a
+              s=s.replace(a,b)
+          if k in ("shared-blend","combined","bounded-differences"):
+              replace(a,b)
+          if k in ("floor-complement","combined","bounded-differences"):
+              replace("return Math.mulDiv(_rewardAmount, end - block.timestamp, end - _rewardUnlockStart, Math.Rounding.Ceil);","return _rewardAmount - Math.mulDiv(_rewardAmount, block.timestamp - _rewardUnlockStart, end - _rewardUnlockStart);")
+          if k=="bounded-differences":
+              # Invariant: start <= timestamp < end, remaining and configured duration are positive uint64 intervals;
+              # mulDiv(amount, delta, combined) <= delta because combined >= amount.
+              replace("        return _rewardAmount - Math.mulDiv(_rewardAmount, block.timestamp - _rewardUnlockStart, end - _rewardUnlockStart);","        unchecked { return _rewardAmount - Math.mulDiv(_rewardAmount, block.timestamp - _rewardUnlockStart, end - _rewardUnlockStart); }")
+              replace("            uint256 remaining = rewardUnlockEnd - block.timestamp;\n"+b,"            unchecked {\n                uint256 remaining = rewardUnlockEnd - block.timestamp;\n"+ "\n".join("    "+line for line in b.splitlines())+"\n            }")
+          if k=="restart-only":
+              # Measurement only: deliberately changes overlap economics, never select for deployment.
+              start=s.index("        if (locked != 0) {",s.index("    function addRewards("))
+              end=s.index("        _receiveAssets(amount);",start)
+              s=s[:start]+s[end:]
+          p.write_text(s)
+          PY
+                  (
+                    cd contracts
+                    forge build src/CurveYieldXToken.sol --use 0.8.25 --evm-version cancun --via-ir --optimizer-runs 1 --out "out-modern/reward-$candidate" --build-info --sizes
+                  ) 2>&1 | tee "evidence/reward-$candidate.log"
+                done
+                cp "$RUNNER_TEMP/CYDx-reward-baseline.sol" contracts/src/CurveYieldXToken.sol
+                python3 - <<'PY'
+          import json,pathlib
+          root=pathlib.Path("contracts/out-modern")
+          profiles=["baseline","shared-blend","floor-complement","combined","bounded-differences","restart-only"]
+          artifacts={k:json.loads((root/("reward-"+k)/"CurveYieldXToken.sol/CurveYieldXToken.json").read_text()) for k in profiles}
+          assert all(a["abi"]==artifacts["baseline"]["abi"] for a in artifacts.values())
+          def size(a):
+              c=a["bytecode"]["object"];r=a["deployedBytecode"]["object"]
+              assert c.startswith("0x") and r.startswith("0x")
+              return {"runtime":len(bytes.fromhex(r[2:])),"creation":len(bytes.fromhex(c[2:]))}
+          result={k:size(a) for k,a in artifacts.items()}
+          assert result["baseline"]=={"runtime":11717,"creation":13397},result
+          pathlib.Path("evidence/reward-size-comparison-v1.json").write_text(json.dumps(result,indent=2))
+          print("CYDX_REWARD_COMPARISON="+json.dumps(result,separators=(",",":")))
+          PY
+              elifif [[ "$(jq -r '.head_commit.message // ""' "$GITHUB_EVENT_PATH")" == "Phase 1 contract build wCYDx erc4626"* ]]; then
                 (
                   cd contracts
                   forge build src/CurveYieldXToken.sol --use 0.8.25 --evm-version cancun --via-ir --optimizer-runs 1 --out out-modern/cydx-ir-1 --build-info --sizes
