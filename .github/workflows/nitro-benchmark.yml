@@ -1079,7 +1079,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        component: ${{ startsWith(github.event.head_commit.message, 'Phase 1 contract build freezer-reporter-v6') && fromJSON('["freezer-reporter-v6"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build sidechain-freezer-v2') && fromJSON('["sidechain-freezer-v2"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build megafreezer-v7') && fromJSON('["megafreezer-v7"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build deployment-gas') && fromJSON('["deployment-gas"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build direct-ybb') && fromJSON('["direct-ybb"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build cyd-pricing') && fromJSON('["cyd-pricing"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build cyd-replay') && fromJSON('["cyd-replay"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build cyd-runtime') && fromJSON('["cyd-runtime"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build cyd-genesis') && fromJSON('["cyd-genesis"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build custom-gas-resources') && fromJSON('["custom-gas-resources"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build wrapped-runtime') && fromJSON('["wrapped-runtime"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build fee-payout') && fromJSON('["fee-payout"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build fees') && fromJSON('["fee-runtime"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build yield-precision') && fromJSON('["yield-precision"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build yield-bridge-runtime') && fromJSON('["yield-bridge-runtime"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build yield-surplus') && fromJSON('["yield-surplus"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build yield-bridge') && fromJSON('["yield-bridge"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build pricer') && fromJSON('["pricer"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build bold') && fromJSON('["bold"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build freezer') && fromJSON('["freezer"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build wCYDx') && fromJSON('["tokens"]') || fromJSON('["tokens","freezer","pricer","bold","yield-bridge"]') }}
+        component: ${{ startsWith(github.event.head_commit.message, 'Phase 1 contract build freezer-messaging-v1') && fromJSON('["freezer-messaging-v1"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build freezer-reporter-v6') && fromJSON('["freezer-reporter-v6"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build sidechain-freezer-v2') && fromJSON('["sidechain-freezer-v2"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build megafreezer-v7') && fromJSON('["megafreezer-v7"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build deployment-gas') && fromJSON('["deployment-gas"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build direct-ybb') && fromJSON('["direct-ybb"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build cyd-pricing') && fromJSON('["cyd-pricing"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build cyd-replay') && fromJSON('["cyd-replay"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build cyd-runtime') && fromJSON('["cyd-runtime"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build cyd-genesis') && fromJSON('["cyd-genesis"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build custom-gas-resources') && fromJSON('["custom-gas-resources"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build wrapped-runtime') && fromJSON('["wrapped-runtime"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build fee-payout') && fromJSON('["fee-payout"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build fees') && fromJSON('["fee-runtime"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build yield-precision') && fromJSON('["yield-precision"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build yield-bridge-runtime') && fromJSON('["yield-bridge-runtime"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build yield-surplus') && fromJSON('["yield-surplus"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build yield-bridge') && fromJSON('["yield-bridge"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build pricer') && fromJSON('["pricer"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build bold') && fromJSON('["bold"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build freezer') && fromJSON('["freezer"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build wCYDx') && fromJSON('["tokens"]') || fromJSON('["tokens","freezer","pricer","bold","yield-bridge"]') }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -1637,6 +1637,38 @@ jobs:
                 printf 'chain=42161\nblock=%s\n' "$block" > ../evidence/wcydx-fork.txt
                 forge test --use 0.8.25 --evm-version cancun --skip WETH9.sol --match-path test/CurveYieldXTokenQualificationV1.t.sol --fork-url "$rpc" --fork-block-number "$block" -vv
               ) 2>&1 | tee evidence/compile.log
+              ;;
+            freezer-messaging-v1)
+              # Isolated, non-production build of the unmodified pinned LZBL-1.2 stack.
+              # Preserve the main project's OpenZeppelin 5 dependency and existing artifacts.
+              git submodule update --init contracts/lib/layerzero-v2
+              git submodule status contracts/lib/layerzero-v2 >> evidence/toolchain.txt
+              LZ_ROOT="$PWD/contracts/lib/layerzero-v2"
+              LZ_BUILD="$(mktemp -d)"
+              export LZ_ROOT LZ_BUILD
+              npm install --prefix "$LZ_BUILD" --ignore-scripts --legacy-peer-deps --no-audit --no-fund --save-exact @openzeppelin/contracts@4.9.5 @openzeppelin/contracts-upgradeable@4.9.5 solidity-bytes-utils@0.8.1 hardhat-deploy@0.11.27 @layerzerolabs/lz-evm-v1-0.7@2.0.1
+              mkdir -p "$LZ_BUILD/src"
+              cp -R "$LZ_ROOT/packages/layerzero-v2/evm/protocol" "$LZ_BUILD/src/protocol"
+              cp -R "$LZ_ROOT/packages/layerzero-v2/evm/messagelib" "$LZ_BUILD/src/messagelib"
+              cat > "$LZ_BUILD/foundry.toml" <<'EOF'
+              [profile.default]
+              src = "src"
+              out = "out"
+              libs = ["node_modules"]
+              auto_detect_remappings = false
+              optimizer = true
+              optimizer_runs = 1000
+              via_ir = true
+              evm_version = "cancun"
+              remappings = ["@openzeppelin/contracts/=node_modules/@openzeppelin/contracts/", "@openzeppelin/contracts-upgradeable/=node_modules/@openzeppelin/contracts-upgradeable/", "solidity-bytes-utils/=node_modules/solidity-bytes-utils/", "hardhat-deploy/=node_modules/hardhat-deploy/", "@layerzerolabs/lz-evm-v1-0.7/=node_modules/@layerzerolabs/lz-evm-v1-0.7/", "@layerzerolabs/lz-evm-protocol-v2/=src/protocol/"]
+              EOF
+              (
+                cd "$LZ_BUILD"
+                forge build src/protocol/contracts/EndpointV2.sol src/messagelib/contracts/uln/uln302/SendUln302.sol src/messagelib/contracts/uln/uln302/ReceiveUln302.sol src/messagelib/contracts/uln/dvn/DVN.sol src/messagelib/contracts/uln/dvn/DVNFeeLib.sol src/messagelib/contracts/Executor.sol src/messagelib/contracts/ExecutorFeeLib.sol src/messagelib/contracts/PriceFeed.sol src/messagelib/contracts/Treasury.sol node_modules/@openzeppelin/contracts/proxy/ERC1967/ERC1967Proxy.sol --use 0.8.25 --sizes --build-info
+              ) 2>&1 | tee evidence/compile.log
+              mkdir -p contracts/out-modern/layerzero-nonproduction
+              cp -R "$LZ_BUILD/out/." contracts/out-modern/layerzero-nonproduction/
+              cp "$LZ_BUILD/package-lock.json" "$LZ_BUILD/foundry.toml" "$LZ_ROOT/LICENSE-LZBL-1.2" contracts/out-modern/layerzero-nonproduction/
               ;;
             freezer-reporter-v6)
               git submodule update --init contracts/lib/openzeppelin-contracts contracts/lib/layerzero-v2
