@@ -1,5 +1,5 @@
-# v29 — preserve every signed mainnet write; retry historical factory receipt using the existing official upstream
-name: CurveYield node handoff v29
+# v30 — durable journal recovery and explicitly requested restart
+name: CurveYield node handoff v30
 run-name: ${{ github.event_name == 'workflow_dispatch' && inputs.profile == 'mainnet-startup' && format('CurveYield mainnet successor {0}/{1}/{2}', inputs.campaign, inputs.predecessor, inputs.stage) || github.workflow }}
 on:
   workflow_dispatch:
@@ -157,11 +157,11 @@ jobs:
           if-no-files-found: error
           retention-days: 30
   mainnet-startup:
-    if: (github.event_name == 'workflow_dispatch' && inputs.profile == 'mainnet-startup') || (github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/mainnet-batch-cycle-v1' || github.ref == 'refs/heads/mainnet-transaction-journal-v1') && (github.event.head_commit.message == 'Retry funded CurveYield mainnet 7333 handoff after read-only chain info repair' || github.event.head_commit.message == 'Activate prepared CurveYield mainnet RPC after controlled transition' || github.event.head_commit.message == 'Continue CurveYield mainnet deployment with rolling node handoff'))
+    if: (github.event_name == 'workflow_dispatch' && inputs.profile == 'mainnet-startup') || (github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/mainnet-batch-cycle-v1' || github.ref == 'refs/heads/mainnet-transaction-journal-v1') && (github.event.head_commit.message == 'Retry funded CurveYield mainnet 7333 handoff after read-only chain info repair' || github.event.head_commit.message == 'Activate prepared CurveYield mainnet RPC after controlled transition' || github.event.head_commit.message == 'Continue CurveYield mainnet deployment with rolling node handoff')) || (github.event_name == 'push' && github.ref == 'refs/heads/mainnet-transaction-journal-v1' && startsWith(github.event.head_commit.message, 'Restart journal-enabled mainnet run '))
     runs-on: ubuntu-latest
     timeout-minutes: 360
     concurrency:
-      group: ${{ github.event_name == 'push' && github.ref == 'refs/heads/mainnet-transaction-journal-v1' && github.event.head_commit.message == 'Activate prepared CurveYield mainnet RPC after controlled transition' && 'curveyield-7333-journal-cutover' || format('curveyield-7333-startup-{0}', inputs.stage || '1') }}
+      group: ${{ github.event_name == 'push' && github.ref == 'refs/heads/mainnet-transaction-journal-v1' && startsWith(github.event.head_commit.message, 'Restart journal-enabled mainnet run ') && 'curveyield-7333-journal-restart' || format('curveyield-7333-startup-{0}', inputs.stage || '1') }}
       cancel-in-progress: false
     permissions:
       contents: write
@@ -218,8 +218,15 @@ jobs:
         env:
           BLOCKPI_ARBITRUM_ONE_RPC: ${{ secrets.BLOCKPI_ARBITRUM_ONE_RPC }}
         run: |
-          if [ "$GITHUB_EVENT_NAME" = push ] && [ "$GITHUB_REF_NAME" = mainnet-transaction-journal-v1 ] && [ "${{ github.event.head_commit.message == 'Activate prepared CurveYield mainnet RPC after controlled transition' }}" = true ]; then
-            python3 node/mainnet-handoff-v3.py journal-cutover
+          if [ "$GITHUB_EVENT_NAME" = push ] && [ "$GITHUB_REF_NAME" = mainnet-transaction-journal-v1 ]; then
+            message="$(git log -1 --format=%s)"
+            if [[ "$message" =~ ^Restart\ journal-enabled\ mainnet\ run\ ([0-9]+)$ ]]; then
+              incumbent="${BASH_REMATCH[1]}"
+              if [ "$(gh run view "$incumbent" --json status --jq .status)" != completed ]; then
+                gh run cancel "$incumbent"
+                gh run watch "$incumbent"
+              fi
+            fi
           fi
           python3 node/mainnet-handoff-v3.py init
       - name: Activate authorized node and perform rolling handoff
