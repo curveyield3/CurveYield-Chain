@@ -1638,6 +1638,47 @@ jobs:
             tokens)
               git submodule update --init contracts/lib/openzeppelin-contracts contracts/lib/layerzero-v2
               git submodule status contracts/lib/openzeppelin-contracts contracts/lib/layerzero-v2 >> evidence/toolchain.txt
+              if [[ "$(jq -r '.head_commit.message // ""' "$GITHUB_EVENT_PATH")" == "Phase 1 contract build wCYDx optimize"* ]]; then
+                (
+                  cd contracts
+                  for runs in 1 20 200 1000; do
+                    forge build src/CurveYieldXToken.sol --use 0.8.25 --evm-version cancun --via-ir --optimizer-runs "$runs" --out "out-modern/cydx-ir-$runs" --build-info --sizes
+                  done
+                  for runs in 1 200; do
+                    forge build src/CurveYieldXToken.sol --use 0.8.25 --evm-version cancun --optimizer-runs "$runs" --out "out-modern/cydx-legacy-$runs" --build-info --sizes
+                  done
+                ) 2>&1 | tee evidence/compile.log
+                python3 - <<'PY'
+          import hashlib,json,pathlib
+          root=pathlib.Path("contracts/out-modern")
+          rows=[]
+          for p in sorted(root.glob("cydx-*/CurveYieldXToken.sol/CurveYieldXToken.json")):
+              a=json.loads(p.read_text())
+              c=a["bytecode"]["object"]; r=a["deployedBytecode"]["object"]
+              assert c.startswith("0x") and r.startswith("0x")
+              bytes.fromhex(c[2:]);bytes.fromhex(r[2:])
+              abi=json.dumps(a["abi"],sort_keys=True,separators=(",",":"))
+              rows.append({"profile":p.parts[-3],"runtimeBytes":(len(r)-2)//2,"creationBytes":(len(c)-2)//2,"abiSha256":hashlib.sha256(abi.encode()).hexdigest()})
+          assert len(rows)==6,rows
+          baseline=next(x for x in rows if x["profile"]=="cydx-legacy-200")
+          assert baseline["runtimeBytes"]==10986 and baseline["creationBytes"]==12482,baseline
+          assert all(x["abiSha256"]==baseline["abiSha256"] for x in rows)
+          best=min(rows,key=lambda x:(x["runtimeBytes"],x["creationBytes"]))
+          result={"baseline":baseline,"profiles":rows,"selected":best}
+          pathlib.Path("evidence/cydx-optimization-v1.json").write_text(json.dumps(result,indent=2))
+          print("CYDX_OPTIMIZATION="+json.dumps(result,separators=(",",":")))
+          PY
+                selected="$(jq -r .selected.profile evidence/cydx-optimization-v1.json)"
+                runs="${selected##*-}"
+                args=()
+                if [[ "$selected" == cydx-ir-* ]]; then args+=(--via-ir); fi
+                (
+                  cd contracts
+                  forge build src/WETH9.sol --use 0.5.17 --evm-version istanbul --out out-legacy --build-info --sizes
+                  forge test --use 0.8.25 --evm-version cancun "${args[@]}" --optimizer-runs "$runs" --skip WETH9.sol --match-path test/CurveYieldXTokenQualificationV1.t.sol --fork-url https://arb1.arbitrum.io/rpc --fork-block-number 528220085 -vv
+                ) 2>&1 | tee evidence/cydx-qualification.log
+                break
+              fi
               (
                 cd contracts
                 forge build src/CurveYield.sol src/CurveYieldXToken.sol --use 0.8.25 --evm-version cancun --out out-modern --build-info --sizes
