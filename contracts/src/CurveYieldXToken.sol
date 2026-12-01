@@ -111,7 +111,9 @@ contract CurveYieldXToken is ERC20, IERC4626, Ownable, ReentrancyGuard {
     }
     function previewDeposit(uint256 assets) public view returns (uint256) { return convertToShares(assets); }
     function previewMint(uint256 shares) public view returns (uint256) {
-        return totalAssets() == 0 ? shares : _assets(shares, Math.Rounding.Ceil);
+        uint256 managed = totalAssets();
+        uint256 supply = totalSupply();
+        return managed == 0 || supply == 0 ? shares : Math.mulDiv(shares, managed, supply, Math.Rounding.Ceil);
     }
 
     function _withdrawRate(address holder) private view returns (uint256) {
@@ -266,8 +268,9 @@ contract CurveYieldXToken is ERC20, IERC4626, Ownable, ReentrancyGuard {
                 if (nodes[i] == address(0)) revert InvalidConfiguration();
             }
         }
-        if (id > _paths.length || (id == _paths.length && n == 0)) revert InvalidConfiguration();
-        if (id == _paths.length) _paths.push();
+        uint256 count = _paths.length;
+        if (id > count || (id == count && n == 0)) revert InvalidConfiguration();
+        if (id == count) _paths.push();
         Path storage p = _paths[id];
         p.nodes = nodes;
         p.cursor = 0;
@@ -315,7 +318,8 @@ contract CurveYieldXToken is ERC20, IERC4626, Ownable, ReentrancyGuard {
             super._update(from, to, value);
             return;
         }
-        if (balanceOf(from) < value) revert ERC20InsufficientBalance(from, balanceOf(from), value);
+        uint256 balance = balanceOf(from);
+        if (balance < value) revert ERC20InsufficientBalance(from, balance, value);
         bool pathExempt = from != to && _advancePaths(from, to);
         if (pathExempt || hasActiveExemption(from, to)) {
             super._update(from, to, value);
