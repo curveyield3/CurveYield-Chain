@@ -385,7 +385,8 @@ def finish():
     cp=state["checkpoint"]
     if h.file_digest(h.SNAP/"snapshot.tar.gz")!=snapshot["sha256"]:
         raise SystemExit("Local cycle snapshot changed before release")
-    if STAGE==1:
+    if STAGE==1 or snapshot["block"]["number"]==cp["block"]["number"]:
+        # No new blocks: skip the publication runtime entirely, even in slot B.
         f=cp
     else:
         # Native Nitro posts only if its message count exceeds the posted
