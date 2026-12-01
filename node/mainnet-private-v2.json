@@ -20,7 +20,8 @@
     "api": [
       "eth",
       "net",
-      "web3"
+      "web3",
+      "debug"
     ]
   },
   "persistent": {
