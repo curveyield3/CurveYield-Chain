@@ -23,6 +23,7 @@ contract CurveYieldXToken is ERC20, IERC4626, Ownable, ReentrancyGuard {
 
     address public feeRecipient;
     address public bridgeGateway;
+    address public l1Address;
     // Rates use 1/100,000 of the charged share amount.
     uint16 public transferTaxRate;
     uint16 public transferBurnRate;
@@ -67,6 +68,7 @@ contract CurveYieldXToken is ERC20, IERC4626, Ownable, ReentrancyGuard {
     event RequestTermsConfigured(uint256 fee, uint64 delay, uint64 duration);
     event FeeRecipientConfigured(address indexed recipient);
     event BridgeGatewayConfigured(address indexed gateway);
+    event BridgeCounterpartConfigured(address indexed counterpart);
     event PathConfigured(uint256 indexed id, address[] nodes);
     event ExemptionRequested(address indexed caller, address indexed from, address indexed to, uint256 start, uint256 end, uint256 fee);
     event TransferCharges(address indexed from, address indexed to, uint256 taxShares, uint256 burnedShares);
@@ -273,6 +275,11 @@ contract CurveYieldXToken is ERC20, IERC4626, Ownable, ReentrancyGuard {
         bridgeGateway = gateway;
         emit BridgeGatewayConfigured(gateway);
     }
+    /// @notice Arbitrum token counterpart required by the reverse gateway address oracle.
+    function setBridgeCounterpart(address counterpart) external onlyOwner {
+        l1Address = counterpart;
+        emit BridgeCounterpartConfigured(counterpart);
+    }
     function setRequestTerms(uint256 fee, uint64 delay, uint64 duration) external onlyOwner {
         _setRequestTerms(fee, delay, duration);
     }
@@ -370,9 +377,10 @@ contract CurveYieldXToken is ERC20, IERC4626, Ownable, ReentrancyGuard {
             super._update(from, to, value);
             return;
         }
-        // Authenticated gateway releases to the designated burn destination destroy escrowed shares.
-        if (to == 0x000000000000000000000000000000000000dEaD && from == bridgeGateway && msg.sender == from) {
-            super._update(from, address(0), value);
+        // The reverse gateway must lock/release exact shares without affecting PPS.
+        if (msg.sender == bridgeGateway && (from == msg.sender || to == msg.sender)) {
+            // An authenticated release to the fixed burn destination destroys escrowed shares.
+            super._update(from, from == msg.sender && to == 0x000000000000000000000000000000000000dEaD ? address(0) : to, value);
             return;
         }
         uint256 balance = balanceOf(from);
