@@ -1638,7 +1638,14 @@ jobs:
             tokens)
               git submodule update --init contracts/lib/openzeppelin-contracts contracts/lib/layerzero-v2
               git submodule status contracts/lib/openzeppelin-contracts contracts/lib/layerzero-v2 >> evidence/toolchain.txt
-              if [[ "$(jq -r '.head_commit.message // ""' "$GITHUB_EVENT_PATH")" == "Phase 1 contract build wCYDx optimize"* ]]; then
+              if [[ "$(jq -r '.head_commit.message // ""' "$GITHUB_EVENT_PATH")" == "Phase 1 contract build wCYDx erc4626"* ]]; then
+                (
+                  cd contracts
+                  forge build src/CurveYieldXToken.sol --use 0.8.25 --evm-version cancun --via-ir --optimizer-runs 1 --out out-modern/cydx-ir-1 --build-info --sizes
+                  forge build src/WETH9.sol --use 0.5.17 --evm-version istanbul --out out-legacy --build-info --sizes
+                  forge test --use 0.8.25 --evm-version cancun --via-ir --optimizer-runs 1 --skip WETH9.sol --match-path test/CurveYieldXTokenQualificationV1.t.sol --fork-url https://arb1.arbitrum.io/rpc -vv
+                ) 2>&1 | tee evidence/cydx-qualification.log
+              elif [[ "$(jq -r '.head_commit.message // ""' "$GITHUB_EVENT_PATH")" == "Phase 1 contract build wCYDx optimize"* ]]; then
                 (
                   cd contracts
                   for runs in 1 20 200 1000; do
