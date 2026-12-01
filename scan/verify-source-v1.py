@@ -63,9 +63,16 @@ def verify(request,cache):
     need(tx and receipt and receipt["status"]=="0x1" and tx["hash"].lower()==txhash.lower(),"Successful creation receipt required")
     block=rpc("eth_getBlockByNumber",receipt["blockNumber"],False)
     need(block and block["hash"]==receipt["blockHash"]==tx["blockHash"],"Creation block not canonical")
-    current=rpc("eth_getCode",address,"latest");historical=rpc("eth_getCode",address,receipt["blockNumber"])
-    need(current!="0x" and current.lower()==historical.lower(),"Runtime changed or unavailable")
+    current=rpc("eth_getCode",address,"latest")
+    need(current!="0x","Runtime unavailable")
     if known:need(sha(current.lower())==known["runtimeSha256"],"Scanner runtime evidence changed")
+    historical_checked=True
+    try: historical=rpc("eth_getCode",address,receipt["blockNumber"])
+    except ValueError as e:
+        if not known or "missing trie node" not in str(e):raise
+        historical_checked=False
+        historical=None
+    if historical_checked:need(current.lower()==historical.lower(),"Runtime changed since deployment")
     output,compiler_hash=compile_input(version,inp,cache)
     contract=output["contracts"][path][name]
     init=hexcode(contract["evm"]["bytecode"]["object"])
@@ -78,7 +85,7 @@ def verify(request,cache):
         need(known and tx["to"].lower()=="0x4e59b44847b379578588920ca78fbf26c0b4956c" and known["status"]=="verified_reference_creation","Only direct creation or known canonical deterministic deployment supported")
         need(known["creationSha256"]==sha(tx["input"].lower()),"Factory input evidence mismatch")
         actual=actual[64:]
-    need(actual.startswith(init),"Compiled creation bytecode mismatch")
+    need(actual.startswith(init),"Compiled creation bytecode mismatch: compiled "+str(len(init)//2)+" bytes; actual "+str(len(actual)//2)+" bytes; first differing byte "+str(next((i//2 for i,(a,b) in enumerate(zip(init,actual)) if a!=b),min(len(init),len(actual))//2)))
     args=actual[len(init):]
     expected=(known or {}).get("constructorArguments")
     if expected is not None:need(args==expected.removeprefix("0x").lower(),"Constructor arguments mismatch")
@@ -93,7 +100,7 @@ def verify(request,cache):
         observed=observed[:start]+"0"*length+observed[start+length:]
     need(masked==observed,"Compiled runtime mismatch outside declared immutable locations")
     need(rpc("eth_getBlockByNumber",receipt["blockNumber"],False)["hash"]==block["hash"] and rpc("eth_getCode",address,"latest").lower()==current.lower(),"Canonical state changed while compiling")
-    return {"schema":1,"chainId":7333,"address":address,"status":"exact_creation_and_runtime" if live==runtime else "exact_creation_runtime_immutables_normalized","version":version,"target":target,"compilerSha256":compiler_hash,"transactionHash":txhash,"blockNumber":receipt["blockNumber"],"blockHash":block["hash"],"runtimeSha256":sha(current.lower()),"creationBytecodeSha256":sha("0x"+init),"constructorArguments":args,"immutableRanges":refs,"input":inp,"abi":contract["abi"],"metadata":json.loads(contract["metadata"]),"runId":os.environ["GITHUB_RUN_ID"],"sourceCommit":os.environ["GITHUB_SHA"]}
+    return {"schema":1,"chainId":7333,"address":address,"status":"exact_creation_and_runtime" if live==runtime else "exact_creation_runtime_immutables_normalized","version":version,"target":target,"compilerSha256":compiler_hash,"transactionHash":txhash,"blockNumber":receipt["blockNumber"],"blockHash":block["hash"],"runtimeSha256":sha(current.lower()),"creationBytecodeSha256":sha("0x"+init),"constructorArguments":args,"immutableRanges":refs,"historicalRuntimeChecked":historical_checked,"input":inp,"abi":contract["abi"],"metadata":json.loads(contract["metadata"]),"runId":os.environ["GITHUB_RUN_ID"],"sourceCommit":os.environ["GITHUB_SHA"]}
 def main():
     req=os.environ.get("VERIFY_REQUEST","scan/verification-requests/initial-v1.json")
     need(re.fullmatch(r"scan/verification-requests/[a-zA-Z0-9_-]+\.json",req) is not None,"Invalid request path")
