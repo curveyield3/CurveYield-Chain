@@ -10,7 +10,7 @@ import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
 import {Ownable} from "@openzeppelin/contracts/access/Ownable.sol";
 import {ReentrancyGuard} from "@openzeppelin/contracts/utils/ReentrancyGuard.sol";
 
-/// @notice SushiBar-style proportional-share vault with configurable share fees.
+/// @notice ERC4626 proportional-share vault with configurable share fees.
 /// @dev Supports a conventional exact-transfer, non-rebasing ERC20 underlying.
 ///      Derived from the original SushiBar enter/leave share-accounting model:
 ///      https://github.com/levx-me/sushiswap-core/blob/master/contracts/SushiBar.sol
@@ -18,7 +18,7 @@ contract CurveYieldXToken is ERC20, IERC4626, Ownable, ReentrancyGuard {
     using SafeERC20 for IERC20;
 
     uint256 private constant RATE_SCALE = 100_000;
-    IERC20 public immutable sushi; // Retain the SushiBar asset getter.
+    IERC20 private immutable _underlying;
     uint8 private immutable _assetDecimals;
 
     address public feeRecipient;
@@ -77,7 +77,7 @@ contract CurveYieldXToken is ERC20, IERC4626, Ownable, ReentrancyGuard {
         ERC20(name_, symbol_) Ownable(owner_)
     {
         if (address(underlying) == address(0) || recipient_ == address(0)) revert InvalidConfiguration();
-        sushi = IERC20(address(underlying));
+        _underlying = IERC20(address(underlying));
         _assetDecimals = underlying.decimals();
         feeRecipient = recipient_;
         _setRequestTerms(requestFee_, requestDelay_, requestDuration_);
@@ -88,10 +88,10 @@ contract CurveYieldXToken is ERC20, IERC4626, Ownable, ReentrancyGuard {
         return _assetDecimals;
     }
 
-    function asset() external view returns (address) { return address(sushi); }
-    function totalAssets() public view returns (uint256) { return sushi.balanceOf(address(this)); }
+    function asset() external view returns (address) { return address(_underlying); }
+    function totalAssets() public view returns (uint256) { return _underlying.balanceOf(address(this)); }
 
-    // SushiBar accounting, extended with explicit rounding for ERC4626.
+    // Proportional share accounting with explicit rounding for ERC4626.
     function _shares(uint256 assets, Math.Rounding rounding) private view returns (uint256) {
         uint256 supply = totalSupply();
         uint256 managed = totalAssets();
@@ -153,9 +153,6 @@ contract CurveYieldXToken is ERC20, IERC4626, Ownable, ReentrancyGuard {
     function maxRedeem(address owner_) public view returns (uint256) { return balanceOf(owner_); }
     function maxWithdraw(address owner_) external view returns (uint256) { return _previewRedeem(balanceOf(owner_), _withdrawRate(owner_)); }
 
-    function enter(uint256 amount) external { deposit(amount, msg.sender); }
-    function leave(uint256 shares) external { redeem(shares, msg.sender, msg.sender); }
-
     function deposit(uint256 assets, address receiver) public nonReentrant returns (uint256 shares) {
         shares = previewDeposit(assets);
         if (assets != 0 && shares == 0) revert ZeroShares();
@@ -167,7 +164,7 @@ contract CurveYieldXToken is ERC20, IERC4626, Ownable, ReentrancyGuard {
     }
     function _depositAssets(uint256 assets, uint256 shares, address receiver) private {
         uint256 beforeAssets = totalAssets();
-        if (assets != 0) sushi.safeTransferFrom(msg.sender, address(this), assets);
+        if (assets != 0) _underlying.safeTransferFrom(msg.sender, address(this), assets);
         if (totalAssets() != beforeAssets + assets) revert AssetTransferMismatch();
         _mint(receiver, shares);
         emit Deposit(msg.sender, receiver, assets, shares);
@@ -195,9 +192,9 @@ contract CurveYieldXToken is ERC20, IERC4626, Ownable, ReentrancyGuard {
         _burn(owner_, shares - tax); // redemption shares + extra burn
         if (assets != 0 && receiver != address(this)) {
             uint256 beforeAssets = totalAssets();
-            uint256 beforeReceiver = sushi.balanceOf(receiver);
-            sushi.safeTransfer(receiver, assets);
-            if (totalAssets() != beforeAssets - assets || sushi.balanceOf(receiver) != beforeReceiver + assets) {
+            uint256 beforeReceiver = _underlying.balanceOf(receiver);
+            _underlying.safeTransfer(receiver, assets);
+            if (totalAssets() != beforeAssets - assets || _underlying.balanceOf(receiver) != beforeReceiver + assets) {
                 revert AssetTransferMismatch();
             }
         }
