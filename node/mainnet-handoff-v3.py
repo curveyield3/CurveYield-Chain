@@ -391,6 +391,68 @@ def snapshot_matches(manifest):
     if b!=manifest["block"]: raise SystemExit("Unpublished child checkpoint differs from snapshot")
     return True
 
+def journal_cutover():
+    # One-time migration of the pre-journal incumbent, never a general
+    # cancellation mechanism. The public adapter must already refuse raw
+    # writes while leaving reads available on both mainnet aliases.
+    old="46763729425"
+    old_sha="f19b6b5cd64eb55db70f0ea132d87371dff4f75f"
+    incumbent=json.loads(h.gh("api",f"repos/{REPO}/actions/runs/{old}"))
+    if incumbent["head_sha"]!=old_sha or incumbent["head_branch"]!="mainnet-batch-cycle-v1" or incumbent["status"]!="in_progress":
+        raise SystemExit("Pre-journal incumbent changed; no cancellation performed")
+    origins=("https://rpc.curveyield.org","https://rpc.curveyield.com")
+    def paused():
+        for url in origins:
+            v=h.public_json(url+"/health")
+            if not v or v.get("writesPaused") is not True or v.get("maintenance")!="durable-journal-cutover" or v.get("status")!="ready" or int(v["chainId"],16)!=7333:
+                raise SystemExit("Mainnet write pause not established; no cancellation performed")
+    paused()
+    # The old Worker upstream request timeout is 12 seconds. Wait for
+    # existing submissions to finish and verify state after admission closes.
+    time.sleep(30)
+    paused()
+    transition=d["rpcOrigin"]["earlyTransition"]
+    checkpoint=transition["checkpoint"]["block"]
+    url=origins[0]+"/"
+    def inspect_head():
+        b=rpc(url,"eth_getBlockByNumber",[hex(checkpoint["number"]),False])
+        if not b or any(b[k]!=checkpoint[k] for k in ("hash","stateRoot","receiptsRoot","transactionsRoot")):
+            raise SystemExit("Published checkpoint changed; no cancellation performed")
+        g=rpc(url,"eth_getBlockByNumber",["0x0",False])
+        if not g or g["hash"]!=transition["incumbentGenesis"]["hash"]:
+            raise SystemExit("Genesis differs; no cancellation performed")
+        head=int(rpc(url,"eth_blockNumber",[]),16)
+        for n in range(checkpoint["number"]+1,head+1):
+            block=rpc(url,"eth_getBlockByNumber",[hex(n),True])
+            if not block: raise SystemExit("Cannot reconcile incumbent block")
+            for tx in block["transactions"]:
+                if tx["type"]!="0x6a" or tx["from"].lower()!="0x00000000000000000000000000000000000a4b05":
+                    raise SystemExit("Unjournaled non-system transaction exists; preserve it before cutover")
+        pending=rpc(url,"eth_getBlockByNumber",["pending",True])
+        if pending and any(t["type"]!="0x6a" for t in pending.get("transactions",[])):
+            raise SystemExit("Pending user transaction exists; no cancellation performed")
+        for account in (addr(roles["deploymentSender"]),poster,validator):
+            if rpc(url,"eth_getTransactionCount",[account,"latest"])!=rpc(url,"eth_getTransactionCount",[account,"pending"]):
+                raise SystemExit("Pending operational transaction exists; no cancellation performed")
+        return head
+    first=inspect_head()
+    time.sleep(10)
+    paused()
+    second=inspect_head()
+    if first!=second: raise SystemExit("Incumbent head changed during cutover; no cancellation performed")
+    if json.loads(h.gh("api",f"repos/{REPO}/actions/runs/{old}"))["status"]!="in_progress":
+        raise SystemExit("Incumbent workflow changed before cancellation")
+    record("mainnet-journal-cutover",{"incumbent":old,"publishedCheckpoint":checkpoint,"lastHead":second,"unjournaledUserTransactions":0})
+    h.shell("gh","run","cancel",old,"--repo",REPO)
+    deadline=time.monotonic()+180
+    while time.monotonic()<deadline:
+        v=json.loads(h.gh("api",f"repos/{REPO}/actions/runs/{old}"))
+        if v["status"]=="completed":
+            print("Pre-journal incumbent stopped after verified lossless write quiescence",flush=True)
+            return
+        time.sleep(5)
+    raise SystemExit("Incumbent cancellation not confirmed; do not activate")
+
 def init():
     (STATE/"job-start").write_text(str(job_epoch()))
     # Two alternating slots, with immutable evidence scoped to each run.
@@ -555,4 +617,4 @@ def cleanup():
     for n in ("active.json","erpc.yaml"):
         (STATE/n).unlink(missing_ok=True)
 
-if __name__=="__main__": {"init":init,"activate":activate,"finish":finish,"cleanup":cleanup,"retry-successor":retry_successor}[sys.argv[1]]()
+if __name__=="__main__": {"init":init,"activate":activate,"finish":finish,"cleanup":cleanup,"retry-successor":retry_successor,"journal-cutover":journal_cutover}[sys.argv[1]]()

@@ -161,7 +161,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 360
     concurrency:
-      group: curveyield-7333-startup-${{ inputs.stage || '1' }}
+      group: ${{ github.event_name == 'push' && github.ref == 'refs/heads/mainnet-transaction-journal-v1' && github.event.head_commit.message == 'Activate prepared CurveYield mainnet RPC after controlled transition' && 'curveyield-7333-journal-cutover' || format('curveyield-7333-startup-{0}', inputs.stage || '1') }}
       cancel-in-progress: false
     permissions:
       contents: write
@@ -217,7 +217,11 @@ jobs:
       - name: Verify real deployment and synchronize read-only observer
         env:
           BLOCKPI_ARBITRUM_ONE_RPC: ${{ secrets.BLOCKPI_ARBITRUM_ONE_RPC }}
-        run: python3 node/mainnet-handoff-v3.py init
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = push ] && [ "$GITHUB_REF_NAME" = mainnet-transaction-journal-v1 ] && [ "${{ github.event.head_commit.message == 'Activate prepared CurveYield mainnet RPC after controlled transition' }}" = true ]; then
+            python3 node/mainnet-handoff-v3.py journal-cutover
+          fi
+          python3 node/mainnet-handoff-v3.py init
       - name: Activate authorized node and perform rolling handoff
         env:
           NODE_PRODUCTION_SIGNER: ${{ secrets.NODE_PRODUCTION_SIGNER }}
