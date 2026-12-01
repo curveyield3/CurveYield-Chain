@@ -202,8 +202,14 @@ if(mode==='next'){
   const t=await rpc.getTransaction(hash),receipt=await rpc.getTransactionReceipt(hash);
   check(t&&receipt&&receipt.status===1,'transaction not confirmed successful');
   check(!Object.values(st.completed).some(x=>equal(x.hash,hash)),'receipt already used');
-  check(equal(t.from,tx.from)&&equal(t.to||'',tx.to||'')&&equal(t.data,tx.data)&&t.value===0n,'receipt transaction differs from expected unsigned transaction');
-  // For Safe governance execution use a direct Safe-authenticated equivalent receipt path; never accept outer executor calldata as direct owner calldata.
+  const direct=equal(t.from,tx.from)&&equal(t.to||'',tx.to||'')&&equal(t.data,tx.data)&&t.value===0n;
+  if(!direct){
+    check(!current.deploy&&equal(current.from,governance)&&equal(t.to,governance),'unexpected transaction sender or destination');
+    const safe=new Interface(['function execTransaction(address to,uint256 value,bytes data,uint8 operation,uint256 safeTxGas,uint256 baseGas,uint256 gasPrice,address gasToken,address refundReceiver,bytes signatures) returns(bool)','event ExecutionSuccess(bytes32 txHash,uint256 payment)']);
+    const args=safe.decodeFunctionData('execTransaction',t.data);
+    check(equal(args.to,tx.to)&&args.value===0n&&equal(args.data,tx.data)&&args.operation===0n,'Safe inner operation differs from expected call');
+    check(receipt.logs.some(l=>equal(l.address,governance)&&l.topics[0]===safe.getEvent('ExecutionSuccess').topicHash),'Safe execution success event missing');
+  }
   if(current.deploy){
     check(receipt.contractAddress&&equal(receipt.contractAddress,getCreateAddress({from:t.from,nonce:t.nonce})),'deployment address mismatch');
     await checkRuntime(current,receipt.contractAddress);
