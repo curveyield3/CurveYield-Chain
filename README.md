@@ -4,7 +4,7 @@ EVM-compatible optimistic L3 development using upstream Arbitrum Nitro / Orbit. 
 
 ## Resume work here
 
-**[Launch handoff v29 — mainnet handoff recovery and preserved publication policy](docs/launch-handoff-v29.md).** Read this before any implementation. It supersedes historical pending labels, preserves actual qualification scope and prevents repeated work. [Agent continuation instructions](AGENTS.md).
+**[Launch handoff v30 — durable signed transaction recovery](docs/launch-handoff-v30.md).** Read this before any implementation. It supersedes historical pending labels, preserves actual qualification scope and prevents repeated work. [Agent continuation instructions](AGENTS.md).
 
 ## Documentation
 

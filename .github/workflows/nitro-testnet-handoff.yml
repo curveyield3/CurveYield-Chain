@@ -1,5 +1,5 @@
-# v28 — retry failed mainnet successors and preserve snapshots before the hosted deadline
-name: CurveYield node handoff v28
+# v29 — preserve every signed mainnet write in a durable Git journal before sequencing
+name: CurveYield node handoff v29
 run-name: ${{ github.event_name == 'workflow_dispatch' && inputs.profile == 'mainnet-startup' && format('CurveYield mainnet successor {0}/{1}/{2}', inputs.campaign, inputs.predecessor, inputs.stage) || github.workflow }}
 on:
   workflow_dispatch:
@@ -157,7 +157,7 @@ jobs:
           if-no-files-found: error
           retention-days: 30
   mainnet-startup:
-    if: (github.event_name == 'workflow_dispatch' && inputs.profile == 'mainnet-startup') || (github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/mainnet-batch-cycle-v1') && (github.event.head_commit.message == 'Retry funded CurveYield mainnet 7333 handoff after read-only chain info repair' || github.event.head_commit.message == 'Activate prepared CurveYield mainnet RPC after controlled transition' || github.event.head_commit.message == 'Continue CurveYield mainnet deployment with rolling node handoff'))
+    if: (github.event_name == 'workflow_dispatch' && inputs.profile == 'mainnet-startup') || (github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/mainnet-batch-cycle-v1' || github.ref == 'refs/heads/mainnet-transaction-journal-v1') && (github.event.head_commit.message == 'Retry funded CurveYield mainnet 7333 handoff after read-only chain info repair' || github.event.head_commit.message == 'Activate prepared CurveYield mainnet RPC after controlled transition' || github.event.head_commit.message == 'Continue CurveYield mainnet deployment with rolling node handoff'))
     runs-on: ubuntu-latest
     timeout-minutes: 360
     concurrency:

@@ -5,7 +5,7 @@ Uses the existing testnet handoff transport/checkpoint/receipt helpers.
 No testnet credentials, test transaction driver, or disposable parent.
 Actual execution is explicitly dispatched after deployment; never on push.
 """
-import atexit, copy, datetime, hashlib, importlib.util, json, os, pathlib, re, subprocess, sys, time
+import atexit, copy, datetime, hashlib, importlib.util, json, os, pathlib, re, shutil, subprocess, sys, time
 import yaml
 from eth_account import Account
 from eth_abi import decode, encode
@@ -18,6 +18,7 @@ def load_module(name,path):
     spec.loader.exec_module(module)
     return module
 h=load_module("handoff_shared",HERE/"testnet-handoff-v11.py")
+journal_module=load_module("mainnet_journal",HERE/"mainnet-journal-v1.py")
 prepare=load_module("prepare_mainnet",HERE.parent/"bridge/prepare-mainnet-v9.py")
 T=h.T
 E=h.E
@@ -44,7 +45,7 @@ if len(info)!=1 or info[0]["chain-id"]!=7333 or info[0]["parent-chain-id"]!=4216
     raise SystemExit("Invalid receipt-derived chain info")
 r=info[0]["rollup"]; dep=plan["receiptDerived"]
 h.PARENT=h.LOCAL_PARENT="http://127.0.0.1:4000/parent/evm/42161"
-h.CHILD="http://127.0.0.1:8449"
+h.CHILD="http://127.0.0.1:8450"
 h.INBOX=prepare.address(r["inbox"]).lower()
 h.SEQUENCER_INBOX=prepare.address(r["sequencer-inbox"]).lower()
 h.POSTER=poster.lower()
@@ -153,6 +154,8 @@ def verify_parent():
 
 def runtime(active=False, flush=False):
     cfg=copy.deepcopy(BASE)
+    # Nitro is local-only behind the journal; tunnel continues to use 8449.
+    cfg["http"]["port"]=8450
     saved=json.loads((STATE/"active.json").read_text()) if flush else None
     cfg["chain"]["info-files"]=["/etc/curveyield/chain-info.json"]
     cfg["persistent"]["chain"]="/var/lib/curveyield/chain"
@@ -350,13 +353,20 @@ def restore_cycle_snapshot(manifest):
         raise SystemExit("Snapshot identity differs from predecessor release")
     name="mainnet-cycle-snapshot-"+PREDECESSOR
     h.SNAP.mkdir(exist_ok=False)
-    h.gh("run","download",PREDECESSOR,"--name",name,"--dir",str(h.SNAP),"--repo",REPO)
     archive=h.SNAP/"snapshot.tar.gz"
-    if (json.loads((h.SNAP/"manifest.json").read_text())!=manifest
-        or archive.stat().st_size!=manifest["bytes"] or h.file_digest(archive)!=manifest["sha256"]):
-        raise SystemExit("Predecessor snapshot integrity mismatch")
     layout=manifest["layout"]
-    h.inspect_archive(archive,layout)
+    try:
+        h.gh("run","download",PREDECESSOR,"--name",name,"--dir",str(h.SNAP),"--repo",REPO)
+        if (json.loads((h.SNAP/"manifest.json").read_text())!=manifest
+            or archive.stat().st_size!=manifest["bytes"] or h.file_digest(archive)!=manifest["sha256"]):
+            raise ValueError("Predecessor snapshot integrity mismatch")
+        h.inspect_archive(archive,layout)
+    except (OSError,ValueError,KeyError,RuntimeError,subprocess.CalledProcessError,SystemExit):
+        # The observer has not been stopped or modified. An unavailable or
+        # invalid snapshot is never restored; parent+journal is independent.
+        shutil.rmtree(h.SNAP)
+        print("Snapshot unavailable or invalid; use parent and durable transaction journal",flush=True)
+        return
     # The observer was needed only to prove the published checkpoint.
     # Replace that disposable local database with the verified stopped snapshot.
     h.clean_stop()
@@ -423,31 +433,30 @@ def init():
         record("mainnet-synced",{"predecessor":PREDECESSOR,"block":check["block"],"batch":check["batch"]})
         done=h.wait("Incumbent job terminated",predecessor_complete)
         release=evidence("mainnet-release",PREDECESSOR)
-        # Published-only fallback would discard the intentionally unposted A/B state.
-        # Keep the archived snapshot for recovery if the predecessor did not finish.
-        if not release:
-            raise SystemExit("Incumbent ended without release evidence; recover its cycle snapshot before promotion")
-        rid,rel=release
-        if rid!=PREDECESSOR: raise SystemExit("Unexpected incumbent release")
+        # Journal-backed runs can recover from the parent plus signed intents
+        # even when an unexpected timeout prevented snapshot/release publication.
+        rel=release[1] if release else None
+        if release and release[0]!=PREDECESSOR: raise SystemExit("Unexpected incumbent release")
         # An assigned successor may be replaced only before activation.
         # An unassigned deadline release is safe for a synchronized successor
         # on this exact campaign/revision and alternating slot.
         if not any(str(x["id"])==RUN for x in successor_runs(PREDECESSOR,STAGE)):
             raise SystemExit("Successor workflow identity mismatch")
-        if rel["successor"] not in (None,RUN):
+        if rel and rel["successor"] not in (None,RUN):
             assigned=next((x for x in successor_runs(PREDECESSOR,STAGE) if str(x["id"])==rel["successor"]),None)
             if not assigned or assigned["status"]!="completed" or assigned["conclusion"]=="success":
                 raise SystemExit("Assigned successor has not failed")
         if prior_activation(PREDECESSOR,STAGE):
             raise SystemExit("Another successor already acquired active authority")
-        h.wait("Final incumbent canonical head",lambda:match(rel))
+        if rel: h.wait("Final incumbent canonical head",lambda:match(rel))
         h.wait("Successor canonical state and no pending operational nonces",lambda:canonical() if pending_clear() else None)
-        if STAGE==2:
-            if not rel.get("snapshot"): raise SystemExit("Slot A release lacks unpublished-state snapshot")
+        if STAGE==2 and rel and rel.get("snapshot"):
             restore_cycle_snapshot(rel["snapshot"])
-        elif rel.get("snapshot"):
+        elif STAGE==1 and rel and rel.get("snapshot"):
             raise SystemExit("Slot B release must be published before slot A promotion")
-        record("mainnet-promotion-ready",{"predecessor":PREDECESSOR,"predecessorConclusion":done["conclusion"],"releaseRecorded":True,"checkpoint":check["block"]})
+        # If no release or A snapshot exists, activation replays the durable
+        # journal from independently verified parent state before opening RPC.
+        record("mainnet-promotion-ready",{"predecessor":PREDECESSOR,"predecessorConclusion":done["conclusion"],"releaseRecorded":bool(rel),"checkpoint":check["block"]})
 def start_origin(token):
     if not token: return None
     # Named tunnel must already be configured with Access and localhost-only RPC ingress.
@@ -476,7 +485,11 @@ def activate():
     h.wait("Active authorized Nitro and BoLD readiness",identity)
     if restored.exists():
         h.wait("Restored unpublished child checkpoint",lambda:snapshot_matches(json.loads(restored.read_text())))
-    record("mainnet-active-"+str(STAGE),{"batchPoster":poster,"validator":validator,"elapsedSeconds":elapsed()})
+    journal=journal_module.Journal(CHILD,T)
+    journal.recover()
+    stop_journal=journal.start()
+    atexit.register(stop_journal)
+    record("mainnet-active-"+str(STAGE),{"batchPoster":poster,"validator":validator,"elapsedSeconds":elapsed(),"journalBranch":journal_module.BRANCH,"journalEntries":len(journal.entries)})
     stop_origin=start_origin(tunnel_token)
     del tunnel_token
     while elapsed()<DISPATCH_MINUTE*60:
@@ -495,6 +508,8 @@ def activate():
         record("mainnet-checkpoint",{"block":cp["block"],"batch":cp["batch"],"dispatchEpoch":dispatch_at,"elapsedSeconds":elapsed()})
         rid=await_successor(cp)
     if stop_origin: stop_origin()
+    atexit.unregister(stop_journal)
+    stop_journal()
     # Persist a clean checkpoint before the artifact upload and any B publication.
     # This also retains unpublished state if the B batch poster cannot finish.
     snapshot=capture_cycle_snapshot()
