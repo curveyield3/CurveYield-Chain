@@ -1,0 +1,59 @@
+name: CurveYield Scan — independent source verification
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'scan/verification-requests/*.json'
+  workflow_dispatch:
+    inputs:
+      request:
+        description: 'Committed verification request path'
+        required: true
+        default: 'scan/verification-requests/initial-v1.json'
+permissions:
+  contents: write
+concurrency:
+  group: scan-source-verification
+  cancel-in-progress: false
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Select committed request
+        env:
+          REQUEST: ${{ inputs.request }}
+          BEFORE: ${{ github.event.before }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -z "$REQUEST" ]]; then
+            mapfile -t requests < <(git diff --name-only "$BEFORE" "$GITHUB_SHA" -- 'scan/verification-requests/*.json' | grep -E '^scan/verification-requests/[a-zA-Z0-9_-]+\.json$')
+            [[ ${#requests[@]} -eq 1 ]]
+            REQUEST="${requests[0]}"
+          fi
+          [[ "$REQUEST" =~ ^scan/verification-requests/[a-zA-Z0-9_-]+\.json$ && -f "$REQUEST" ]]
+          echo "VERIFY_REQUEST=$REQUEST" >> "$GITHUB_ENV"
+      - name: Compile and verify against canonical chain
+        run: |
+          docker pull ubuntu:22.04
+          python3 scan/verify-source-v1.py
+      - name: Publish verified records
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add scan/verified
+          if git diff --cached --quiet; then exit 0; fi
+          git commit -m "Scan independent source verification run $GITHUB_RUN_ID"
+          git pull --rebase origin main
+          git push origin HEAD:main
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: scan-verification-report
+          path: scan-verification-report.json
