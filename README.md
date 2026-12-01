@@ -4,14 +4,14 @@ EVM-compatible optimistic L3 development using upstream Arbitrum Nitro / Orbit. 
 
 ## Resume work here
 
-**[Launch handoff v27 — accepted deployment evidence and prepared alternating batch publication](docs/launch-handoff-v27.md).** Read this before any implementation. It supersedes historical pending labels, preserves actual qualification scope and prevents repeated work. [Agent continuation instructions](AGENTS.md).
+**[Launch handoff v28 — accepted deployment evidence and authorized alternating batch publication](docs/launch-handoff-v28.md).** Read this before any implementation. It supersedes historical pending labels, preserves actual qualification scope and prevents repeated work. [Agent continuation instructions](AGENTS.md).
 
 ## Documentation
 
 The complete project plan, architecture, research, benchmark measurements, recovery evidence and pending milestones are maintained in [docs/](docs/README.md).
 
 - [Master plan and architecture](docs/master-plan-v22.md)
-- [Historical mainnet deployment roadmap v56](docs/mainnet-deployment-roadmap-v56.md) (current execution order is in handoff v27)
+- [Historical mainnet deployment roadmap v56](docs/mainnet-deployment-roadmap-v56.md) (current execution order is in handoff v28)
 - [Phase 1 contract assembly v8](docs/phase1-contract-assembly-v8.md) — historical build and component qualification evidence; election work retired from launch
 - [Infrastructure research and cost estimates](docs/research-v1.md)
 - [Verified benchmark history, v1–v6](docs/benchmarks-v1.md)
