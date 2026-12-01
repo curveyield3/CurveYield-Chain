@@ -115,7 +115,7 @@ contract FreezerReporterOrbitQualificationV1 {
         require(block.chainid == 7333);
         CurveYieldFreezerReporterV7 child = new CurveYieldFreezerReporterV7(parent);
         // The real chain's wCYD is available; no production wCYDx deployment is assumed.
-        IERC20 wrapped = IERC20(0xd9b468e3c5EF0F43882D6F7f3c92d3E1E5eAACdf);
+        IERC20 wrapped = IERC20(0xd9b468e3c5EF0F43882D6F7f3c92d3e1E5eAACdf);
         require(address(wrapped).code.length != 0);
         MegaFreezerV7 mega = new MegaFreezerV7(wrapped,IWCYDx(address(0)),address(this));
         mega.setMessagingContract(IFreezerReporter(address(child)));
