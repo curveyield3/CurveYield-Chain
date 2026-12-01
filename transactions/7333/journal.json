@@ -1,0 +1,12 @@
+{
+  "schema": 1,
+  "chainId": 7333,
+  "genesis": "0xd879ff05b6abcf544a885315d6fa500582d327fada5036983a230d705c977392",
+  "baseline": {
+    "number": 38,
+    "hash": "0x9121a6456c75122ce94552d6ee3e10570f9de5d4641da131c751b9209978d132"
+  },
+  "format": "Signed raw transaction write-ahead journal, sequenced intent files with durable outcomes. Only public-chain transaction data; never signer secrets.",
+  "source": "mainnet journal v1",
+  "createdFromRun": 46763729425
+}
