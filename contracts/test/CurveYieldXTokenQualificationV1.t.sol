@@ -382,6 +382,23 @@ contract CurveYieldXTokenQualificationV1 {
         vault.setBridgeGateway(C);
         vault.setBridgeGateway(C);
         require(vault.bridgeGateway() == C);
+        vm.expectRevert();
+        vm.prank(A);
+        vault.setBridgeCounterpart(B);
+        vault.setBridgeCounterpart(B);
+        require(vault.l1Address() == B);
+        // Only actual gateway operations are exempt; lock and release preserve supply/PPS.
+        require(vault.approve(C,100 ether));
+        vm.prank(C);
+        require(vault.transferFrom(address(this),C,100 ether));
+        _eq(vault.balanceOf(C),400 ether);
+        _eq(vault.totalSupply(),1000 ether);
+        vm.prank(C);
+        require(vault.transfer(address(this),100 ether));
+        _eq(vault.balanceOf(C),300 ether);
+        _eq(vault.totalSupply(),1000 ether);
+        _eq(vault.totalAssets(),1000 ether);
+
         vm.prank(C);
         require(vault.transfer(dead,100 ether));
         _eq(vault.balanceOf(dead),0);
