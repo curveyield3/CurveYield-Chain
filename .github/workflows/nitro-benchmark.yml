@@ -1661,32 +1661,61 @@ jobs:
               rows.append({"profile":p.parts[-3],"runtimeBytes":(len(r)-2)//2,"creationBytes":(len(c)-2)//2,"abiSha256":hashlib.sha256(abi.encode()).hexdigest()})
           assert len(rows)==6,rows
           baseline=next(x for x in rows if x["profile"]=="cydx-legacy-200")
-          assert baseline["runtimeBytes"]==10986 and baseline["creationBytes"]==12482,baseline
+          assert baseline["abiSha256"]=="94c03549738fe65c7ebcca14ddace82f7465e3a82a6c66f0682af54c2f68c9c0",baseline
           assert all(x["abiSha256"]==baseline["abiSha256"] for x in rows)
           best=min(rows,key=lambda x:(x["runtimeBytes"],x["creationBytes"]))
           result={"baseline":baseline,"profiles":rows,"selected":best}
           pathlib.Path("evidence/cydx-optimization-v1.json").write_text(json.dumps(result,indent=2))
           print("CYDX_OPTIMIZATION="+json.dumps(result,separators=(",",":")))
           PY
-                # Compare a temporary, surgical source candidate against the unchanged build at the same profile.
-                cp contracts/src/CurveYieldXToken.sol "$RUNNER_TEMP/CYDx-original.sol"
+                # Measure consolidation of the three conversions into one full-precision operation.
+                cp contracts/src/CurveYieldXToken.sol "$RUNNER_TEMP/CYDx-approved.sol"
+                python3 - <<'PY'
+          from pathlib import Path
+          p=Path("contracts/src/CurveYieldXToken.sol")
+          s=p.read_text()
+          start=s.index("    function _shares(")
+          end=s.index("    function _withdrawRate(",start)
+          old=s[start:end]
+          new="""    function _convert(uint256 amount, bool toShares, bool minting, Math.Rounding rounding) private view returns (uint256) {
+                  uint256 supply = totalSupply();
+                  if (supply == 0 && !toShares && !minting) return amount;
+                  uint256 managed = totalAssets();
+                  if (supply == 0 || (managed == 0 && (toShares || minting))) return amount;
+                  return Math.mulDiv(amount, toShares ? supply : managed, toShares ? managed : supply, rounding);
+              }
+
+              function convertToShares(uint256 assets) public view returns (uint256) {
+                  return _convert(assets, true, false, Math.Rounding.Floor);
+              }
+              function convertToAssets(uint256 shares) public view returns (uint256) {
+                  return _convert(shares, false, false, Math.Rounding.Floor);
+              }
+              function previewDeposit(uint256 assets) public view returns (uint256) { return convertToShares(assets); }
+              function previewMint(uint256 shares) public view returns (uint256) {
+                  return _convert(shares, false, true, Math.Rounding.Ceil);
+              }
+
+          """
+          s=s[:start]+new+s[end:]
+          assert s.count("_shares(assets, Math.Rounding.Ceil)")==1
+          s=s.replace("_shares(assets, Math.Rounding.Ceil)","_convert(assets, true, false, Math.Rounding.Ceil)")
+          p.write_text(s)
+          PY
+                (
+                  cd contracts
+                  forge build src/CurveYieldXToken.sol --use 0.8.25 --evm-version cancun --via-ir --optimizer-runs 1 --out out-modern/cydx-consolidation --build-info --sizes
+                ) 2>&1 | tee evidence/cydx-consolidation.log
+                cp contracts/src/CurveYieldXToken.sol "$RUNNER_TEMP/CYDx-consolidation.sol"
+                cp "$RUNNER_TEMP/CYDx-approved.sol" contracts/src/CurveYieldXToken.sol
+                # Remove the redundant second redeem balance read; keep the withdrawal check and exact revert ordering.
                 python3 - <<'PY'
           from pathlib import Path
           p=Path("contracts/src/CurveYieldXToken.sol")
           s=p.read_text()
           edits=[
-              ("""        return totalAssets() == 0 ? shares : _assets(shares, Math.Rounding.Ceil);""",
-               """        uint256 managed = totalAssets();
-                  uint256 supply = totalSupply();
-                  return managed == 0 || supply == 0 ? shares : Math.mulDiv(shares, managed, supply, Math.Rounding.Ceil);"""),
-              ("""        if (balanceOf(from) < value) revert ERC20InsufficientBalance(from, balanceOf(from), value);""",
-               """        uint256 balance = balanceOf(from);
-                  if (balance < value) revert ERC20InsufficientBalance(from, balance, value);"""),
-              ("""        if (id > _paths.length || (id == _paths.length && n == 0)) revert InvalidConfiguration();
-                  if (id == _paths.length) _paths.push();""",
-               """        uint256 count = _paths.length;
-                  if (id > count || (id == count && n == 0)) revert InvalidConfiguration();
-                  if (id == count) _paths.push();"""),
+              ("        shares = _previewWithdraw(assets, rate);","        shares = _previewWithdraw(assets, rate);\n        if (shares > balanceOf(owner_)) revert InvalidConfiguration();"),
+              ("if (receiver == address(0) || shares > balanceOf(owner_)) revert InvalidConfiguration();","if (receiver == address(0)) revert InvalidConfiguration();"),
           ]
           for a,b in edits:
               assert s.count(a)==1,a
@@ -1695,25 +1724,29 @@ jobs:
           PY
                 (
                   cd contracts
-                  forge build src/CurveYieldXToken.sol --use 0.8.25 --evm-version cancun --via-ir --optimizer-runs 1 --out out-modern/cydx-source-candidate --build-info --sizes
-                ) 2>&1 | tee evidence/cydx-source-candidate.log
+                  forge build src/CurveYieldXToken.sol --use 0.8.25 --evm-version cancun --via-ir --optimizer-runs 1 --out out-modern/cydx-withdrawal --build-info --sizes
+                ) 2>&1 | tee evidence/cydx-withdrawal.log
+                cp contracts/src/CurveYieldXToken.sol "$RUNNER_TEMP/CYDx-withdrawal.sol"
+                cp "$RUNNER_TEMP/CYDx-approved.sol" contracts/src/CurveYieldXToken.sol
                 python3 - <<'PY'
           import hashlib,json,pathlib,os,shutil
           p=pathlib.Path("contracts/out-modern")
           f="CurveYieldXToken.sol/CurveYieldXToken.json"
-          a=json.loads((p/"cydx-ir-1"/f).read_text());b=json.loads((p/"cydx-source-candidate"/f).read_text())
-          assert a["abi"]==b["abi"]
+          profiles=["cydx-ir-1","cydx-consolidation","cydx-withdrawal"]
+          aa=[json.loads((p/k/f).read_text()) for k in profiles]
+          assert all(x["abi"]==aa[0]["abi"] for x in aa)
           sizes=lambda x: [(len(x[k]["object"])-2)//2 for k in ("deployedBytecode","bytecode")]
-          v={"unchanged":sizes(a),"candidate":sizes(b),"sourceSha256":hashlib.sha256(pathlib.Path("contracts/src/CurveYieldXToken.sol").read_bytes()).hexdigest()}
-          v["selectedSource"]="candidate" if v["candidate"][0]<v["unchanged"][0] else "unchanged"
-          pathlib.Path("evidence/cydx-source-candidate-v1.json").write_text(json.dumps(v,indent=2))
-          print("CYDX_SOURCE_COMPARISON="+json.dumps(v,separators=(",",":")))
-          if v["selectedSource"]=="unchanged":
-              shutil.copyfile(pathlib.Path(os.environ["RUNNER_TEMP"])/"CYDx-original.sol","contracts/src/CurveYieldXToken.sol")
-          else:
-              shutil.copyfile("contracts/src/CurveYieldXToken.sol","evidence/CurveYieldXToken-candidate.sol")
+          v=dict(zip(profiles,map(sizes,aa)))
+          selected=min(profiles,key=lambda k:tuple(v[k]))
+          result={"profiles":v,"selected":selected}
+          pathlib.Path("evidence/cydx-source-candidate-v2.json").write_text(json.dumps(result,indent=2))
+          print("CYDX_SOURCE_COMPARISON="+json.dumps(result,separators=(",",":")))
+          if selected!="cydx-ir-1":
+              source=pathlib.Path(os.environ["RUNNER_TEMP"])/("CYDx-"+selected.removeprefix("cydx-")+".sol")
+              shutil.copyfile(source,"contracts/src/CurveYieldXToken.sol")
+              shutil.copyfile(source,"evidence/CurveYieldXToken-candidate.sol")
           PY
-                selected="$(jq -r .selected.profile evidence/cydx-optimization-v1.json)"
+                selected=cydx-ir-1
                 runs="${selected##*-}"
                 args=()
                 if [[ "$selected" == cydx-ir-* ]]; then args+=(--via-ir); fi
@@ -1722,8 +1755,7 @@ jobs:
                   forge build src/WETH9.sol --use 0.5.17 --evm-version istanbul --out out-legacy --build-info --sizes
                   forge test --use 0.8.25 --evm-version cancun "${args[@]}" --optimizer-runs "$runs" --skip WETH9.sol --match-path test/CurveYieldXTokenQualificationV1.t.sol --fork-url https://arb1.arbitrum.io/rpc -vv
                 ) 2>&1 | tee evidence/cydx-qualification.log
-                break
-              fi
+              else
               (
                 cd contracts
                 forge build src/CurveYield.sol src/CurveYieldXToken.sol --use 0.8.25 --evm-version cancun --out out-modern --build-info --sizes
@@ -1734,6 +1766,7 @@ jobs:
                 printf 'chain=42161\nblock=%s\n' "$block" > ../evidence/wcydx-fork.txt
                 forge test --use 0.8.25 --evm-version cancun --skip WETH9.sol --match-path test/CurveYieldXTokenQualificationV1.t.sol --fork-url "$rpc" --fork-block-number "$block" -vv
               ) 2>&1 | tee evidence/compile.log
+              fi
               ;;
             freezer-messaging-v1)
               # Isolated, non-production build of the unmodified pinned LZBL-1.2 stack.
