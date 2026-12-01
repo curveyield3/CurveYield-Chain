@@ -1642,6 +1642,7 @@ jobs:
               (
                 cd contracts
                 forge build src/MegaFreezerV2.sol --use 0.8.25 --evm-version cancun --out out-modern --build-info --sizes
+                forge build src/MegaFreezerV2.sol --use 0.8.25 --evm-version cancun --via-ir --optimizer-runs 1 --out out-modern/compact --build-info --sizes
               ) 2>&1 | tee evidence/compile.log
               ;;
             freezer)
