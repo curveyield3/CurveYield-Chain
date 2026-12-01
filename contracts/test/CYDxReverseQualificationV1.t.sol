@@ -113,6 +113,32 @@ contract CYDxReverseQualificationV1 {
         require(IReverseRouter(PARENT_ROUTER).getGateway(token)==parent);
     }
 
+    function testParentSafeRegistrationAndBurnerTicket() public {
+        require(block.chainid==42161);
+        address child=address(0xC123);
+        address vault=address(0xC456);
+        ReverseGatewayDeployer deployer=new ReverseGatewayDeployer();
+        address parent=deployer.deploy(bytes.concat(vm.getCode("out-legacy/CurveYieldL1ReverseGateway.json"),abi.encode(child,PARENT_ROUTER,INBOX,EXECUTOR)));
+        require(IReverseGateway(parent).counterpartGateway()==child && IReverseGateway(parent).router()==PARENT_ROUTER && IReverseGateway(parent).owner()==EXECUTOR);
+        CurveYieldXTokenExternal token=new CurveYieldXTokenExternal(parent,vault);
+        Burner burner=new Burner(ICYDxBridgeToken(address(token)));
+        vm.expectRevert(); burner.bridgeBurn(GAS,PRICE);
+        _register(parent,child,address(token),vault);
+        vm.mockCall(BRIDGE,abi.encodeWithSignature("activeOutbox()"),abi.encode(OUTBOX));
+        vm.mockCall(OUTBOX,abi.encodeWithSignature("l2ToL1Sender()"),abi.encode(child));
+        bytes memory mintPayload=abi.encodeWithSignature("finalizeInboundTransfer(address,address,address,uint256,bytes)",address(token),address(this),address(this),100 ether,abi.encode(uint256(0),bytes("")));
+        vm.expectRevert(); _call(parent,mintPayload);
+        vm.prank(BRIDGE); _call(parent,mintPayload);
+        require(token.totalSupply()==100 ether);
+        token.transfer(address(burner),60 ether);
+        vm.prank(SAFE); CYD.transfer(address(this),10 ether);
+        CYD.approve(address(burner),FEE);
+        bytes memory payload=IReverseGateway(parent).getOutboundCalldata(address(token),address(burner),DEAD,60 ether,"");
+        vm.recordLogs();burner.bridgeBurn(GAS,PRICE);
+        _ticket(vm.getRecordedLogs(),child,payload);
+        require(token.balanceOf(address(burner))==0 && token.totalSupply()==40 ether);
+    }
+
     function testReverseLockReturnAndBatchedBurn() public {
         require(block.chainid==42161);
         uint256 parentFork=vm.activeFork();
