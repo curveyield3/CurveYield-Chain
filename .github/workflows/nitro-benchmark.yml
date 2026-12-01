@@ -1668,6 +1668,51 @@ jobs:
           pathlib.Path("evidence/cydx-optimization-v1.json").write_text(json.dumps(result,indent=2))
           print("CYDX_OPTIMIZATION="+json.dumps(result,separators=(",",":")))
           PY
+                # Compare a temporary, surgical source candidate against the unchanged build at the same profile.
+                cp contracts/src/CurveYieldXToken.sol "$RUNNER_TEMP/CYDx-original.sol"
+                python3 - <<'PY'
+          from pathlib import Path
+          p=Path("contracts/src/CurveYieldXToken.sol")
+          s=p.read_text()
+          edits=[
+              ("""        return totalAssets() == 0 ? shares : _assets(shares, Math.Rounding.Ceil);""",
+               """        uint256 managed = totalAssets();
+                  uint256 supply = totalSupply();
+                  return managed == 0 || supply == 0 ? shares : Math.mulDiv(shares, managed, supply, Math.Rounding.Ceil);"""),
+              ("""        if (balanceOf(from) < value) revert ERC20InsufficientBalance(from, balanceOf(from), value);""",
+               """        uint256 balance = balanceOf(from);
+                  if (balance < value) revert ERC20InsufficientBalance(from, balance, value);"""),
+              ("""        if (id > _paths.length || (id == _paths.length && n == 0)) revert InvalidConfiguration();
+                  if (id == _paths.length) _paths.push();""",
+               """        uint256 count = _paths.length;
+                  if (id > count || (id == count && n == 0)) revert InvalidConfiguration();
+                  if (id == count) _paths.push();"""),
+          ]
+          for a,b in edits:
+              assert s.count(a)==1,a
+              s=s.replace(a,b)
+          p.write_text(s)
+          PY
+                (
+                  cd contracts
+                  forge build src/CurveYieldXToken.sol --use 0.8.25 --evm-version cancun --via-ir --optimizer-runs 1 --out out-modern/cydx-source-candidate --build-info --sizes
+                ) 2>&1 | tee evidence/cydx-source-candidate.log
+                python3 - <<'PY'
+          import hashlib,json,pathlib,os,shutil
+          p=pathlib.Path("contracts/out-modern")
+          f="CurveYieldXToken.sol/CurveYieldXToken.json"
+          a=json.loads((p/"cydx-ir-1"/f).read_text());b=json.loads((p/"cydx-source-candidate"/f).read_text())
+          assert a["abi"]==b["abi"]
+          sizes=lambda x: [(len(x[k]["object"])-2)//2 for k in ("deployedBytecode","bytecode")]
+          v={"unchanged":sizes(a),"candidate":sizes(b),"sourceSha256":hashlib.sha256(pathlib.Path("contracts/src/CurveYieldXToken.sol").read_bytes()).hexdigest()}
+          v["selectedSource"]="candidate" if v["candidate"][0]<v["unchanged"][0] else "unchanged"
+          pathlib.Path("evidence/cydx-source-candidate-v1.json").write_text(json.dumps(v,indent=2))
+          print("CYDX_SOURCE_COMPARISON="+json.dumps(v,separators=(",",":")))
+          if v["selectedSource"]=="unchanged":
+              shutil.copyfile(pathlib.Path(os.environ["RUNNER_TEMP"])/"CYDx-original.sol","contracts/src/CurveYieldXToken.sol")
+          else:
+              shutil.copyfile("contracts/src/CurveYieldXToken.sol","evidence/CurveYieldXToken-candidate.sol")
+          PY
                 selected="$(jq -r .selected.profile evidence/cydx-optimization-v1.json)"
                 runs="${selected##*-}"
                 args=()
@@ -1675,7 +1720,7 @@ jobs:
                 (
                   cd contracts
                   forge build src/WETH9.sol --use 0.5.17 --evm-version istanbul --out out-legacy --build-info --sizes
-                  forge test --use 0.8.25 --evm-version cancun "${args[@]}" --optimizer-runs "$runs" --skip WETH9.sol --match-path test/CurveYieldXTokenQualificationV1.t.sol --fork-url https://arb1.arbitrum.io/rpc --fork-block-number 528220085 -vv
+                  forge test --use 0.8.25 --evm-version cancun "${args[@]}" --optimizer-runs "$runs" --skip WETH9.sol --match-path test/CurveYieldXTokenQualificationV1.t.sol --fork-url https://arb1.arbitrum.io/rpc -vv
                 ) 2>&1 | tee evidence/cydx-qualification.log
                 break
               fi
