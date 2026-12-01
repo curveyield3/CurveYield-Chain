@@ -8,7 +8,9 @@ import {CurveYieldMessageV1,CurveYieldOFTV1,CurveYieldOFTAdapterV1,ICurveYieldMe
 import {CurveYieldDVNV1,CurveYieldExecutorV1,ICurveYieldReceiveULNV1} from "../src/CurveYieldLayerZeroWorkersV1.sol";
 
 interface VmLzV1 {
-    function createSelectFork(string calldata) external returns(uint256);
+    function createSelectFork(string calldata,uint256) external returns(uint256);
+    function envString(string calldata) external view returns(string memory);
+    function envUint(string calldata) external view returns(uint256);
     function selectFork(uint256) external;
     function deal(address,uint256) external;
     function prank(address) external;
@@ -105,7 +107,7 @@ contract CurveYieldLayerZeroQualificationV1 {
         (r,)=o.send{value:f.nativeFee}(p,f,address(this));
     }
     function testBothDirectionsFourRequired() external {
-        uint256 arb=vm.createSelectFork("https://arb1.arbitrum.io/rpc");
+        uint256 arb=vm.createSelectFork(vm.envString("LZ_ARB_RPC"),vm.envUint("LZ_ARB_BLOCK"));
         require(block.chainid==42161);
         vm.deal(address(this),10 ether);
         Side memory a=_side(30110,30184,0x975bcD720be66659e3EB3C0e4F1866a3020E493A,0x7B9E184e07a6EE1aC23eAe0fe8D6Be2f663f05e6,0xD56e4eAb23cb81f43168F9F45211Eb027b9aC7cc,0xEae839784e5F6C79bBaf34b6023a2f62e134AB39,address(uint160(0x002f55c492897526677c5b68fb199ea31e2c126416)));
@@ -113,7 +115,7 @@ contract CurveYieldLayerZeroQualificationV1 {
         FixtureReceiverV1 ar=new FixtureReceiverV1(address(am));
         FixtureTokenV1 original=new FixtureTokenV1();
         CurveYieldOFTAdapterV1 adapter=new CurveYieldOFTAdapterV1(address(original),address(ep),address(this));
-        uint256 base=vm.createSelectFork("https://mainnet.base.org");
+        uint256 base=vm.createSelectFork(vm.envString("LZ_BASE_RPC"),vm.envUint("LZ_BASE_BLOCK"));
         require(block.chainid==8453);
         vm.deal(address(this),10 ether);
         Side memory b=_side(30184,30110,0xB5320B0B3a13cC860893E2Bd79FCd7e13484Dda2,0xc70AB6f32772f59fBfc23889Caf4Ba3376C84bAf,0xD56e4eAb23cb81f43168F9F45211Eb027b9aC7cc,0xc2A0C36f5939A14966705c7Cec813163FaEEa1F0,address(uint160(0x009e059a54699a285714207b43b055483e78faac25)));

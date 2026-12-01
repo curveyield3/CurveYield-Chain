@@ -1946,7 +1946,14 @@ jobs:
               (
                 cd contracts
                 forge build src/CurveYieldLayerZeroV1.sol src/CurveYieldLayerZeroWorkersV1.sol --use 0.8.25 --evm-version cancun --via-ir --optimizer-runs 1000 --out out-modern --build-info --sizes
-                forge test --use 0.8.25 --evm-version cancun --via-ir --optimizer-runs 1000 --skip WETH9.sol --match-path test/CurveYieldLayerZeroQualificationV1.t.sol -vv
+                export LZ_ARB_RPC=https://arb1.arbitrum.io/rpc
+                export LZ_BASE_RPC=https://base-rpc.publicnode.com
+                export LZ_ARB_BLOCK=$(( $(cast block-number --rpc-url "$LZ_ARB_RPC") - 1000 ))
+                export LZ_BASE_BLOCK=$(( $(cast block-number --rpc-url "$LZ_BASE_RPC") - 1000 ))
+                cast block "$LZ_ARB_BLOCK" --rpc-url "$LZ_ARB_RPC" --json > ../evidence/lz-arbitrum-fork.json
+                cast block "$LZ_BASE_BLOCK" --rpc-url "$LZ_BASE_RPC" --json > ../evidence/lz-base-fork.json
+                cast code 0x4200000000000000000000000000000000000011 --rpc-url "$LZ_BASE_RPC" --block "$LZ_BASE_BLOCK" >/dev/null
+                forge test --use 0.8.25 --evm-version cancun --via-ir --optimizer-runs 1000 --skip WETH9.sol --match-path test/CurveYieldLayerZeroQualificationV1.t.sol -vvv
               ) 2>&1 | tee evidence/compile.log
               ;;
             freezer-messaging-v1)
