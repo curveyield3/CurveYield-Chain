@@ -1701,7 +1701,7 @@ jobs:
           pathlib.Path("evidence/reward-size-comparison-v1.json").write_text(json.dumps(result,indent=2))
           print("CYDX_REWARD_COMPARISON="+json.dumps(result,separators=(",",":")))
           PY
-              elifif [[ "$(jq -r '.head_commit.message // ""' "$GITHUB_EVENT_PATH")" == "Phase 1 contract build wCYDx erc4626"* ]]; then
+              elif [[ "$(jq -r '.head_commit.message // ""' "$GITHUB_EVENT_PATH")" == "Phase 1 contract build wCYDx erc4626"* ]]; then
                 (
                   cd contracts
                   forge build src/CurveYieldXToken.sol --use 0.8.25 --evm-version cancun --via-ir --optimizer-runs 1 --out out-modern/cydx-ir-1 --build-info --sizes
