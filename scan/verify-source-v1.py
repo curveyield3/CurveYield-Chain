@@ -49,11 +49,17 @@ def compile_input(version,inp,cache):
     return out,build["sha256"]
 def verify(request,cache):
     address=request["address"].lower();need(ADDR.fullmatch(address) is not None,"Invalid address")
-    known=read(SCAN+"contracts/"+address)["contract"] if "input" not in request else None
-    if known:
+    known=None
+    if "input" not in request:
+        known=read(SCAN+"contracts/"+address)["contract"]
         need(known["status"] in ("retained_compiler_artifact","verified_reference_creation"),"Canonical retained deployment evidence not established")
         build=read(SCAN+"build/"+address)
-    else:build=request
+    else:
+        build=request
+        try:
+            candidate=read(SCAN+"contracts/"+address)["contract"]
+            if candidate["status"] in ("retained_compiler_artifact","verified_reference_creation"):known=candidate
+        except Exception:pass
     inp,version,target=build["input"],build["version"],build["target"]
     path,name=target.rsplit(":",1)
     need(path in inp["sources"],"Selected source not in input")
