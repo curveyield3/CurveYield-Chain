@@ -251,7 +251,7 @@ contract CurveYieldXToken is ERC20, IERC4626, Ownable, ReentrancyGuard {
     }
 
     function setFees(uint16 transferTax, uint16 transferBurn, uint16 withdrawFee) external onlyOwner {
-        if (transferTax > 125 || transferBurn > 125 || withdrawFee > 3500) revert InvalidConfiguration();
+        if (transferTax > 125 || transferBurn > 125 || withdrawFee > 10000) revert InvalidConfiguration();
         transferTaxRate = transferTax;
         transferBurnRate = transferBurn;
         withdrawFeeRate = withdrawFee;
