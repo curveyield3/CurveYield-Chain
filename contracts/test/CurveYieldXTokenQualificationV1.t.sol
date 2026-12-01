@@ -89,16 +89,16 @@ contract CurveYieldXTokenQualificationV1 {
     }
 
     function testCapsAndAuthority() public {
-        x.setFees(125, 125, 3500);
+        x.setFees(125, 125, 10000);
         _eq(x.transferTaxRate(), 125);
         _eq(x.transferBurnRate(), 125);
-        _eq(x.withdrawFeeRate(), 3500);
+        _eq(x.withdrawFeeRate(), 10000);
         vm.expectRevert(CurveYieldXToken.InvalidConfiguration.selector);
-        x.setFees(126, 125, 3500);
+        x.setFees(126, 125, 10000);
         vm.expectRevert(CurveYieldXToken.InvalidConfiguration.selector);
-        x.setFees(125, 126, 3500);
+        x.setFees(125, 126, 10000);
         vm.expectRevert(CurveYieldXToken.InvalidConfiguration.selector);
-        x.setFees(125, 125, 3501);
+        x.setFees(125, 125, 10001);
         vm.expectRevert();
         vm.prank(A);
         x.setFees(0, 0, 0);
