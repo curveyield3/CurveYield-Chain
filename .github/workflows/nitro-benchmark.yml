@@ -1116,6 +1116,7 @@ jobs:
         shell: bash
         env:
           COMPONENT: ${{ matrix.component }}
+          GH_TOKEN: ${{ github.token }}
           CYD_SKIP_WETH_SMOKE: ${{ startsWith(github.event.head_commit.message, 'Phase 1 contract build deployment-gas no-weth') && '1' || '0' }}
         run: |
           set -euo pipefail
@@ -1687,7 +1688,7 @@ jobs:
                 forge test --use 0.8.25 --evm-version cancun --via-ir --optimizer-runs 1000 --skip WETH9.sol --match-path test/FreezerReporterOrbitQualificationV2.t.sol --fork-url https://arb1.arbitrum.io/rpc -vv
               ) 2>&1 | tee evidence/compile.log
               # Reuse the original accepted XToken artifact, not a newly compiled vault.
-              GH_TOKEN="${{ github.token }}" gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/15252893335/zip" > "$RUNNER_TEMP/cydx-accepted.zip"
+              gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/15252893335/zip" > "$RUNNER_TEMP/cydx-accepted.zip"
               echo "5b60b7a5b54d0ea6a9be4baf612e45beaaceada92b4fffc8a5e305e5f08e4ae8  $RUNNER_TEMP/cydx-accepted.zip" | sha256sum --check
               python3 - <<'PY'
           import base64, gzip, hashlib, json, os, pathlib, zipfile
