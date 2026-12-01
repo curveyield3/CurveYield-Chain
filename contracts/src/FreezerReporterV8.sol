@@ -202,7 +202,7 @@ contract CurveYieldFreezerReporterV8 is IFreezerReporter {
         emit SnapshotAccepted(nonce, cyd_, cydxAssets_, supply_);
     }
 
-    function frozenBalances() external view override returns (uint256, uint256) {
+    function frozenBalances() external view override returns (uint256 frozenCYD, uint256 frozenCYDxAssets) {
         if (lastNonce == 0) revert MissingReport();
         return (cyd, cydxAssets);
     }
