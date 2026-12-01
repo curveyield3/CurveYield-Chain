@@ -40,12 +40,15 @@ def compile_input(version,inp,cache):
     settings=dict(inp.get("settings",{}))
     settings["outputSelection"]={"*":{"*":["abi","metadata","evm.bytecode.object","evm.deployedBytecode.object","evm.deployedBytecode.immutableReferences"]}}
     payload=dict(inp,settings=settings)
+    cache_key=hashlib.sha256(json.dumps([version,payload],sort_keys=True).encode()).hexdigest()
+    if cache_key in cache.setdefault("outputs",{}):return cache["outputs"][cache_key],build["sha256"]
     cmd=["docker","run","--rm","-i","--network","none","--read-only","--cap-drop","ALL","--security-opt","no-new-privileges","--memory","2g","--cpus","2","--pids-limit","64","--user","65534:65534","-v",str(binary)+":/solc:ro","ubuntu:22.04","/solc","--standard-json"]
-    p=subprocess.run(cmd,input=json.dumps(payload).encode(),stdout=subprocess.PIPE,stderr=subprocess.PIPE,timeout=150)
+    p=subprocess.run(cmd,input=json.dumps(payload).encode(),stdout=subprocess.PIPE,stderr=subprocess.PIPE,timeout=600)
     need(p.returncode==0,"Compiler exit "+str(p.returncode)+": "+p.stderr.decode(errors="replace")[:500])
     out=json.loads(p.stdout)
     errors=[e.get("formattedMessage",e.get("message","")) for e in out.get("errors",[]) if e.get("severity")=="error"]
     need(not errors,"; ".join(errors)[:1000])
+    cache["outputs"][cache_key]=out
     return out,build["sha256"]
 def verify(request,cache):
     address=request["address"].lower();need(ADDR.fullmatch(address) is not None,"Invalid address")
