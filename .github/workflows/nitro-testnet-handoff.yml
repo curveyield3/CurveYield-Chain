@@ -1,4 +1,4 @@
-# v29 — preserve every signed mainnet write; use the existing public scanner client for cutover
+# v29 — preserve every signed mainnet write; retry historical factory receipt using the existing official upstream
 name: CurveYield node handoff v29
 run-name: ${{ github.event_name == 'workflow_dispatch' && inputs.profile == 'mainnet-startup' && format('CurveYield mainnet successor {0}/{1}/{2}', inputs.campaign, inputs.predecessor, inputs.stage) || github.workflow }}
 on:

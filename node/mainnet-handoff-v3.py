@@ -127,8 +127,18 @@ def start_parent():
 
 def verify_parent():
     h.chaincheck(RPC,42161)
-    receipt=rpc(RPC,"eth_getTransactionReceipt",[dep["transactionHash"]])
-    if not receipt: raise SystemExit("Missing actual factory receipt")
+    # A public upstream can report an archive-token restriction as -32602
+    # (not retried by the router). Fall back to the already configured official
+    # Arbitrum endpoint for this historical read, preserving all receipt checks.
+    def factory_receipt():
+        for endpoint in (RPC,"https://arb1.arbitrum.io/rpc"):
+            try:
+                value=rpc(endpoint,"eth_getTransactionReceipt",[dep["transactionHash"]])
+                if value: return value
+            except (OSError,RuntimeError,ValueError) as e:
+                print("Historical factory receipt provider retry: "+type(e).__name__,flush=True)
+        return None
+    receipt=h.wait("Actual historical factory receipt",factory_receipt,pause=5)
     tmp=STATE/"receipt.json"; tmp.write_text(json.dumps(receipt))
     actual=prepare.read_receipt(tmp,addr(p["factory"]),addr(dep["nativeToken"]),addr(roles["deploymentSender"]))
     if actual!=dep: raise SystemExit("Live factory receipt does not match deployment manifest")
