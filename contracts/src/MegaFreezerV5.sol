@@ -3,7 +3,9 @@ pragma solidity ^0.8.25;
 
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 
-interface ICYD is IERC20 {
+/// @dev Local read interface for authenticated canonical CYD supply from Arbitrum One.
+interface ICYDSupply {
+    function totalSupply() external view returns (uint256);
     function cap() external view returns (uint256);
 }
 
@@ -21,8 +23,8 @@ interface IFreezerReporter {
 }
 
 /// @notice Permanent custody and freeze-adjusted CYD supply/valuation.
-contract MegaFreezerV4 {
-    ICYD private immutable cyd;
+contract MegaFreezerV5 {
+    ICYDSupply private immutable supply;
     IERC20 private immutable wcyd;
     IWCYDx private immutable wcydx;
     address private immutable administrator;
@@ -55,17 +57,19 @@ contract MegaFreezerV4 {
     event OracleConfigured(address indexed target, bytes4 selector, uint256 scale);
     event MessagingContractConfigured(address indexed reporter);
 
-    /// @dev On the canonical CYD chain, absent local wCYD/wCYDx may be zero.
-    /// Assets must be distinct canonical or 1:1 backed 18-decimal representations.
-    constructor(ICYD cyd_, IERC20 wcyd_, IWCYDx wcydx_, address administrator_) {
-        require(address(cyd_) != address(0) && administrator_ != address(0));
-        require(address(cyd_) != address(wcyd_) && address(cyd_) != address(wcydx_));
+    /// @dev CurveYield Chain uses native CYD; supply_ reads canonical issuance locally.
+    /// Absent local wCYD/wCYDx may be zero; configured tokens must be distinct.
+    constructor(ICYDSupply supply_, IERC20 wcyd_, IWCYDx wcydx_, address administrator_) {
+        require(address(supply_) != address(0) && administrator_ != address(0));
         require(address(wcyd_) == address(0) || address(wcyd_) != address(wcydx_));
-        cyd = cyd_;
+        supply = supply_;
         wcyd = wcyd_;
         wcydx = wcydx_;
         administrator = administrator_;
     }
+
+    /// @notice Accept native CYD permanently, with no withdrawal path.
+    receive() external payable {}
 
     modifier onlyAdministrator() {
         if (msg.sender != administrator) revert Unauthorized();
@@ -92,7 +96,7 @@ contract MegaFreezerV4 {
     /// pricing is unavailable; marketCap and fdv are then also unavailable.
     /// Invalid supply totals or unavailable configured remote reports revert.
     function getStats() public view returns (Stats memory s) {
-        s.localCyd = s.globalCyd = cyd.balanceOf(address(this));
+        s.localCyd = s.globalCyd = address(this).balance;
         if (address(wcyd) != address(0)) s.localWcyd = s.globalWcyd = wcyd.balanceOf(address(this));
         if (address(wcydx) != address(0)) {
             s.localWcydx = wcydx.balanceOf(address(this));
@@ -107,8 +111,8 @@ contract MegaFreezerV4 {
             s.globalWcydxAssets += remoteWCYDxAssets;
         }
 
-        s.mintedSupply = cyd.totalSupply();
-        s.maximumSupply = cyd.cap();
+        s.mintedSupply = supply.totalSupply();
+        s.maximumSupply = supply.cap();
         s.frozenSupply = s.globalCyd + s.globalWcyd + s.globalWcydxAssets;
         s.effectiveSupply = s.mintedSupply - s.frozenSupply;
         s.effectiveMaximumSupply = s.maximumSupply - s.frozenSupply;
