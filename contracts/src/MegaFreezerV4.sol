@@ -14,13 +14,14 @@ interface IWCYDx is IERC20 {
 /// @dev Latest authenticated, nonoverlapping remote balances and source-chain
 /// share conversion, all in 18-decimal units. Revert if no valid report exists.
 interface IFreezerReporter {
-    function frozenBalances(uint256 chainId) external view returns (
-        uint256 cyd, uint256 wcyd, uint256 wcydx, uint256 wcydxAssets
+    function frozenBalances() external view returns (
+        uint256 totalFrozenWCYD,
+        uint256 totalFrozenWCYDxAssets
     );
 }
 
 /// @notice Permanent custody and freeze-adjusted CYD supply/valuation.
-contract MegaFreezerV3 {
+contract MegaFreezerV4 {
     ICYD private immutable cyd;
     IERC20 private immutable wcyd;
     IWCYDx private immutable wcydx;
@@ -30,11 +31,7 @@ contract MegaFreezerV3 {
     bytes4 private oracleSelector;
     uint256 private oracleScale;
 
-    struct Source {
-        uint256 chainId;
-        IFreezerReporter reporter;
-    }
-    Source[] private sources;
+    IFreezerReporter private reporter;
 
     struct Stats {
         uint256 localCyd;
@@ -43,7 +40,6 @@ contract MegaFreezerV3 {
         uint256 localWcydxAssets;
         uint256 globalCyd;
         uint256 globalWcyd;
-        uint256 globalWcydx;
         uint256 globalWcydxAssets;
         uint256 mintedSupply;
         uint256 maximumSupply;
@@ -57,7 +53,7 @@ contract MegaFreezerV3 {
 
     error Unauthorized();
     event OracleConfigured(address indexed target, bytes4 selector, uint256 scale);
-    event MessagingContractsConfigured();
+    event MessagingContractConfigured(address indexed reporter);
 
     /// @dev On the canonical CYD chain, absent local wCYD/wCYDx may be zero.
     /// Assets must be distinct canonical or 1:1 backed 18-decimal representations.
@@ -86,18 +82,10 @@ contract MegaFreezerV3 {
         emit OracleConfigured(target, selector, scale);
     }
 
-    /// @notice Replace the complete source list. Ascending unique remote chain
-    /// IDs prevent counting a chain twice; an empty list clears configuration.
-    function setMessagingContracts(Source[] calldata list) external onlyAdministrator {
-        delete sources;
-        uint256 previous;
-        for (uint256 i; i < list.length; ++i) {
-            Source calldata source = list[i];
-            require(source.chainId > previous && source.chainId != block.chainid);
-            sources.push(source);
-            previous = source.chainId;
-        }
-        emit MessagingContractsConfigured();
+    /// @notice Configure the sole aggregate remote reporter; zero clears it.
+    function setMessagingContract(IFreezerReporter reporter_) external onlyAdministrator {
+        reporter = reporter_;
+        emit MessagingContractConfigured(address(reporter_));
     }
 
     /// @notice All amounts and valuations use 18 decimals. A zero price means
@@ -107,20 +95,16 @@ contract MegaFreezerV3 {
         s.localCyd = s.globalCyd = cyd.balanceOf(address(this));
         if (address(wcyd) != address(0)) s.localWcyd = s.globalWcyd = wcyd.balanceOf(address(this));
         if (address(wcydx) != address(0)) {
-            s.localWcydx = s.globalWcydx = wcydx.balanceOf(address(this));
+            s.localWcydx = wcydx.balanceOf(address(this));
             if (s.localWcydx != 0) {
                 s.localWcydxAssets = s.globalWcydxAssets = wcydx.convertToAssets(s.localWcydx);
             }
         }
 
-        for (uint256 i; i < sources.length; ++i) {
-            Source storage source = sources[i];
-            (uint256 c, uint256 w, uint256 x, uint256 a) =
-                source.reporter.frozenBalances(source.chainId);
-            s.globalCyd += c;
-            s.globalWcyd += w;
-            s.globalWcydx += x;
-            s.globalWcydxAssets += a;
+        if (address(reporter) != address(0)) {
+            (uint256 remoteWCYD, uint256 remoteWCYDxAssets) = reporter.frozenBalances();
+            s.globalWcyd += remoteWCYD;
+            s.globalWcydxAssets += remoteWCYDxAssets;
         }
 
         s.mintedSupply = cyd.totalSupply();
