@@ -48,8 +48,8 @@ for name, c in CONFIG["chains"].items():
     other = "arbitrum" if name == "base" else "base"
     d, remote = deployment[name], deployment[other]
     own, verifier, dvn, executor = map(addr, (d["owner"],d["verifier"],d["dvn"],d["executor"]))
-    if own == verifier or dvn == executor:
-        raise ValueError("separate governance/verifier and DVN/executor")
+    if dvn == executor:
+        raise ValueError("DVN and executor must be distinct contracts")
     count = number(d["confirmations"], 2**64-1)
     incoming = number(remote["confirmations"], 2**64-1)
     size = number(d["maxMessageSize"], 2**32)
@@ -62,7 +62,7 @@ for name, c in CONFIG["chains"].items():
     outgoing = abi("f("+ulntype+")",uln(count,dvns,255))
     inbound = abi("f("+ulntype+")",uln(incoming,dvns,255))
     execdata = abi("f((uint32,address))",f"({size},{executor})")
-    steps, activate = [], []
+    steps, activate, peer_states = [], [], {}
     if mode == "verify":
         rpc = d["rpc"]
         def read(to,sig,*args):
@@ -73,6 +73,7 @@ for name, c in CONFIG["chains"].items():
             if actual.lower() != expected.lower():
                 raise RuntimeError(f"{name}: expected {expected}, got {actual}")
         equal(cast("chain-id","--rpc-url",rpc),str(c["chainId"]))
+        equal(raw(ep,"eid()"),"0x"+hex(c["eid"])[2:].zfill(64))
         for to in [ep,send,recv,*dvns,executor,addr(d["messenger"]),addr(d["tokenApp"])]:
             if cast("code",to,"--rpc-url",rpc) == "0x":
                 raise RuntimeError(f"{name}: no code at {to}")
@@ -100,8 +101,11 @@ for name, c in CONFIG["chains"].items():
         if mode == "verify":
             equal(raw(app,"endpoint()"),peer(ep))
             equal(raw(app,"owner()"),peer(own))
+            equal(raw(ep,"delegates(address)",app),peer(own))
             equal(raw(ep,"getSendLibrary(address,uint32)",app,e),peer(send))
+            equal(raw(ep,"isDefaultSendLibrary(address,uint32)",app,e),"0x"+"0"*64)
             equal(raw(ep,"getReceiveLibrary(address,uint32)",app,e),peer(recv)+"0"*64)
+            equal(raw(ep,"receiveLibraryTimeout(address,uint32)",app,e),"0x"+"0"*128)
             for lib, conf in [(send,count),(recv,incoming)]:
                 equal(raw(lib,"getUlnConfig(address,uint32)",app,e),abi("f("+ulntype+")",uln(conf,dvns,0)))
             equal(raw(send,"getExecutorConfig(address,uint32)",app,e),execdata)
@@ -109,7 +113,22 @@ for name, c in CONFIG["chains"].items():
             p=raw(app,"peers(uint32)",e)
             if p not in ("0x"+"0"*64,peer(counterpart)):
                 raise RuntimeError("unexpected peer")
+            peer_states[key] = {"actual":p,"expected":peer(counterpart),"active":p==peer(counterpart)}
     if addr(d["messenger"]) == addr(d["tokenApp"]):
         raise ValueError("message and token applications must be separate")
-    result[name]={"requiredDVNs":dvns,"sendConfirmations":count,"receiveConfirmations":incoming,"configuration":steps,"peerActivation":activate}
-print(json.dumps({"mode":mode,"verifiedConfiguration":mode=="verify","chains":result},indent=2))
+    result[name]={"requiredDVNs":dvns,"sendConfirmations":count,"receiveConfirmations":incoming,"configuration":steps,"peerActivation":activate,"peerStates":peer_states}
+    if mode == "verify":
+        app = addr(d["tokenApp"])
+        approval = raw(app,"approvalRequired()")
+        if approval not in ("0x"+"0"*64,"0x"+"0"*63+"1"):
+            raise RuntimeError("unexpected OFT approvalRequired ABI")
+        asset = addr("0x"+raw(app,"token()")[-40:])
+        adapter = int(approval,16)==1
+        if adapter == (asset==app):
+            raise RuntimeError("OFT/adapter token identity mismatch")
+        result[name]["tokenRole"] = "canonical_adapter" if adapter else "remote_oft"
+        result[name]["localToken"] = asset
+if mode == "verify" and {v["tokenRole"] for v in result.values()} != {"canonical_adapter","remote_oft"}:
+    raise RuntimeError("expected one canonical adapter and one remote OFT")
+active = mode == "verify" and all(p["active"] for v in result.values() for p in v["peerStates"].values())
+print(json.dumps({"mode":mode,"verifiedConfiguration":mode=="verify","verifiedReciprocalPeers":active,"chains":result},indent=2))

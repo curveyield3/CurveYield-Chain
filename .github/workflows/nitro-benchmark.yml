@@ -1943,6 +1943,22 @@ jobs:
             layerzero-bridge-v1)
               git submodule update --init contracts/lib/openzeppelin-contracts contracts/lib/layerzero-v2
               git submodule status contracts/lib/openzeppelin-contracts contracts/lib/layerzero-v2 >> evidence/toolchain.txt
+              # Exercise the unsigned configuration encoder against fixture addresses only.
+              python3 - "$RUNNER_TEMP/layerzero-config-fixture.json" <<'PY'
+          import json,sys
+          keys=("owner","verifier","dvn","executor","messenger","tokenApp")
+          fixture={n:{**{k:f"0x{100*i+j+1:040x}" for j,k in enumerate(keys)},"confirmations":20,"maxMessageSize":10000} for i,n in enumerate(("base","arbitrum"),1)}
+          with open(sys.argv[1],"w") as f: json.dump(fixture,f)
+          PY
+              python3 bridge/layerzero-v1.py "$RUNNER_TEMP/layerzero-config-fixture.json" plan > evidence/lz-unsigned-config-plan-fixture.json
+              python3 - <<'PY'
+          import json
+          p=json.load(open("evidence/lz-unsigned-config-plan-fixture.json"))
+          assert p["mode"]=="plan" and not p["verifiedConfiguration"] and not p["verifiedReciprocalPeers"]
+          for n,c in p["chains"].items():
+              assert len(c["requiredDVNs"])==4 and len(c["configuration"])==8 and len(c["peerActivation"])==2
+          print("Unsigned configuration encoder fixture passed; no broadcast")
+          PY
               (
                 cd contracts
                 forge build src/CurveYieldLayerZeroV1.sol src/CurveYieldLayerZeroWorkersV1.sol --use 0.8.25 --evm-version cancun --via-ir --optimizer-runs 1000 --out out-modern --build-info --sizes
