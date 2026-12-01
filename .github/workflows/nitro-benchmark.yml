@@ -15,6 +15,7 @@ on:
       - 'contracts/test/CurveYieldXTokenQualificationV1.t.sol'
       - 'sequencer/patches/bold-unstaking-qualification-v5.patch'
       - 'contracts/src/PermanentFreezer.sol'
+      - 'contracts/src/MegaFreezerV1.sol'
       - 'contracts/test/PermanentFreezerQualificationV1.t.sol'
       - 'sequencer/tests/CYDFeePricerQualificationV3.t.sol'
       - 'bridge/patches/ybb-deployment-v1.patch'
@@ -1076,7 +1077,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        component: ${{ startsWith(github.event.head_commit.message, 'Phase 1 contract build deployment-gas') && fromJSON('["deployment-gas"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build direct-ybb') && fromJSON('["direct-ybb"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build cyd-pricing') && fromJSON('["cyd-pricing"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build cyd-replay') && fromJSON('["cyd-replay"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build cyd-runtime') && fromJSON('["cyd-runtime"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build cyd-genesis') && fromJSON('["cyd-genesis"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build custom-gas-resources') && fromJSON('["custom-gas-resources"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build wrapped-runtime') && fromJSON('["wrapped-runtime"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build fee-payout') && fromJSON('["fee-payout"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build fees') && fromJSON('["fee-runtime"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build yield-precision') && fromJSON('["yield-precision"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build yield-bridge-runtime') && fromJSON('["yield-bridge-runtime"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build yield-surplus') && fromJSON('["yield-surplus"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build yield-bridge') && fromJSON('["yield-bridge"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build pricer') && fromJSON('["pricer"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build bold') && fromJSON('["bold"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build freezer') && fromJSON('["freezer"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build wCYDx') && fromJSON('["tokens"]') || fromJSON('["tokens","freezer","pricer","bold","yield-bridge"]') }}
+        component: ${{ startsWith(github.event.head_commit.message, 'Phase 1 contract build megafreezer-v1') && fromJSON('["megafreezer-v1"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build deployment-gas') && fromJSON('["deployment-gas"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build direct-ybb') && fromJSON('["direct-ybb"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build cyd-pricing') && fromJSON('["cyd-pricing"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build cyd-replay') && fromJSON('["cyd-replay"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build cyd-runtime') && fromJSON('["cyd-runtime"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build cyd-genesis') && fromJSON('["cyd-genesis"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build custom-gas-resources') && fromJSON('["custom-gas-resources"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build wrapped-runtime') && fromJSON('["wrapped-runtime"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build fee-payout') && fromJSON('["fee-payout"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build fees') && fromJSON('["fee-runtime"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build yield-precision') && fromJSON('["yield-precision"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build yield-bridge-runtime') && fromJSON('["yield-bridge-runtime"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build yield-surplus') && fromJSON('["yield-surplus"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build yield-bridge') && fromJSON('["yield-bridge"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build pricer') && fromJSON('["pricer"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build bold') && fromJSON('["bold"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build freezer') && fromJSON('["freezer"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build wCYDx') && fromJSON('["tokens"]') || fromJSON('["tokens","freezer","pricer","bold","yield-bridge"]') }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -1633,6 +1634,14 @@ jobs:
                 block=528220085
                 printf 'chain=42161\nblock=%s\n' "$block" > ../evidence/wcydx-fork.txt
                 forge test --use 0.8.25 --evm-version cancun --skip WETH9.sol --match-path test/CurveYieldXTokenQualificationV1.t.sol --fork-url "$rpc" --fork-block-number "$block" -vv
+              ) 2>&1 | tee evidence/compile.log
+              ;;
+            megafreezer-v1)
+              git submodule update --init contracts/lib/openzeppelin-contracts
+              git submodule status contracts/lib/openzeppelin-contracts >> evidence/toolchain.txt
+              (
+                cd contracts
+                forge build src/MegaFreezerV1.sol --use 0.8.25 --evm-version cancun --out out-modern --build-info --sizes
               ) 2>&1 | tee evidence/compile.log
               ;;
             freezer)
