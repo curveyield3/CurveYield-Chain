@@ -60,7 +60,7 @@ contract CurveYieldXTokenQualificationV1 {
         require(keccak256(bytes(x.name())) == keccak256("CurveYield Vault"));
         require(keccak256(bytes(x.symbol())) == keccak256("wCYDx"));
         _eq(x.decimals(), 18);
-        require(x.asset() == address(w) && address(x.sushi()) == address(w));
+        require(x.asset() == address(w));
         require(x.owner() == address(this) && x.feeRecipient() == sink);
         _eq(x.totalAssets(), 1000 ether);
         _eq(x.totalSupply(), 1000 ether);
@@ -74,7 +74,7 @@ contract CurveYieldXTokenQualificationV1 {
         vm.prank(A);
         _eq(x.mint(20 ether, A), 20 ether);
         vm.prank(A);
-        x.enter(10 ether);
+        x.deposit(10 ether, A);
         vm.prank(B);
         require(w.transfer(address(x), 100 ether));
         require(x.convertToAssets(1 ether) > 1 ether);
@@ -192,7 +192,7 @@ contract CurveYieldXTokenQualificationV1 {
         x.setWithdrawFeeExempt(B,false);
         uint256 feesBefore=x.balanceOf(sink);
         vm.prank(B);
-        x.leave(10 ether);
+        x.redeem(10 ether, B, B);
         require(x.balanceOf(sink)>feesBefore);
     }
 
