@@ -188,6 +188,10 @@ async function verify(){
   }
   check(equal(await p.protocolTreasury(),treasury)&&equal(await p.nativeFactory(),A.nativeFactory)&&await p.maxVaultCreationFeeWei()===protectedFee,'protected factory mismatch');
   check(equal(await f.vaultFactory(),A.nativeFactory)&&equal(await f.owner(),governance)&&equal(await f.feeRecipient(),treasury)&&await f.creationFee()===omniFee&&await f.maximumCreationFee()===omniCap,'Omni adapter factory mismatch');
+  if(c.legacyAdapter){
+    const l=contract('legacyAdapterFactory','CurveYieldLendingMarketAdapterFactoryV1');
+    check(equal(await l.vaultFactory(),A.nativeFactory)&&equal(await l.curveFactory(),c.legacyAdapter.curveFactory)&&equal(await l.fraxlendRegistry(),c.legacyAdapter.fraxlendRegistry),'legacy adapter registry mismatch');
+  }
   const worker={name:'CurveYield',nativeFactory:A.nativeFactory,protectedFactory:A.protectedFactory,omniFactory:A.omniFactory,legacyAdapterFactory:A.legacyAdapterFactory||null,morpho:A.morpho,creationFeeWei:String(protectedFee),creationBlock:st.completed.protectedFactory.blockNumber,nativeSymbol:'CYD',marketCore:A.morpho,marketCollateral:c.defaultIrm?.yieldVault||null,marketDefaultIrm:A.defaultIrm||A.standardIrm,marketSplitter:A.splitter,irmFactory:A.irmFactory,irmGovernance:A.governance,standardIrm:A.standardIrm,tokens:c.tokens||[]};
   const result={chainId:7333,addresses:A,worker,receipts:st.completed};
   write(path.join(path.dirname(configPath),'markets-worker-config-v1.json'),result);console.log(JSON.stringify(result,null,2));
