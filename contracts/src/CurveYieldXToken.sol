@@ -31,6 +31,12 @@ contract CurveYieldXToken is ERC20, IERC4626, Ownable, ReentrancyGuard {
     uint64 public requestDelay;
     uint64 public requestDuration;
 
+    // Only explicitly funded rewards are locked; ordinary donations retain their existing behavior.
+    uint64 public rewardUnlockTime;
+    uint64 private _rewardUnlockStart;
+    uint64 public rewardUnlockEnd;
+    uint256 private _rewardAmount;
+
     struct Request {
         address from;
         address to;
@@ -63,6 +69,8 @@ contract CurveYieldXToken is ERC20, IERC4626, Ownable, ReentrancyGuard {
     event ExemptionRequested(address indexed caller, address indexed from, address indexed to, uint256 start, uint256 end, uint256 fee);
     event TransferCharges(address indexed from, address indexed to, uint256 taxShares, uint256 burnedShares);
     event WithdrawalCharges(address indexed owner, uint256 taxShares, uint256 extraBurnedShares);
+    event RewardUnlockTimeConfigured(uint64 duration);
+    event RewardsAdded(address indexed funder, uint256 amount, uint256 locked, uint64 unlockEnd);
 
     constructor(
         IERC20Metadata underlying,
@@ -89,7 +97,44 @@ contract CurveYieldXToken is ERC20, IERC4626, Ownable, ReentrancyGuard {
     }
 
     function asset() external view returns (address) { return address(_underlying); }
-    function totalAssets() public view returns (uint256) { return _underlying.balanceOf(address(this)); }
+    /// @notice Underlying currently available to share holders, excluding unvested rewards.
+    function totalAssets() public view returns (uint256) {
+        return _underlying.balanceOf(address(this)) - lockedRewards();
+    }
+
+    /// @notice Remaining scheduled rewards, rounded up so they cannot unlock early.
+    function lockedRewards() public view returns (uint256) {
+        uint256 end = rewardUnlockEnd;
+        if (block.timestamp >= end) return 0;
+        return Math.mulDiv(_rewardAmount, end - block.timestamp, end - _rewardUnlockStart, Math.Rounding.Ceil);
+    }
+
+    /// @notice Set the unlock duration in seconds for future reward funding; zero disables new schedules.
+    function setRewardUnlockTime(uint64 duration) external onlyOwner {
+        rewardUnlockTime = duration;
+        emit RewardUnlockTimeConfigured(duration);
+    }
+
+    /// @notice Fund rewards without minting shares, releasing them linearly into the share price.
+    /// @dev Overlaps use an amount-weighted average of the old remaining and new durations.
+    ///      Round the blended duration toward the existing remaining duration to avoid dust resets.
+    function addRewards(uint256 amount) external nonReentrant {
+        uint256 duration = rewardUnlockTime;
+        if (amount == 0 || duration == 0) revert InvalidConfiguration();
+        uint256 locked = lockedRewards();
+        uint256 combined = locked + amount;
+        if (locked != 0) {
+            uint256 remaining = rewardUnlockEnd - block.timestamp;
+            duration = duration >= remaining
+                ? remaining + Math.mulDiv(amount, duration - remaining, combined)
+                : remaining - Math.mulDiv(amount, remaining - duration, combined);
+        }
+        _receiveAssets(amount);
+        _rewardAmount = combined;
+        _rewardUnlockStart = uint64(block.timestamp);
+        rewardUnlockEnd = _rewardUnlockStart + uint64(duration);
+        emit RewardsAdded(msg.sender, amount, combined, rewardUnlockEnd);
+    }
 
     // Proportional share accounting with explicit rounding for ERC4626.
     function _shares(uint256 assets, Math.Rounding rounding) private view returns (uint256) {
@@ -162,10 +207,13 @@ contract CurveYieldXToken is ERC20, IERC4626, Ownable, ReentrancyGuard {
         assets = previewMint(shares);
         _depositAssets(assets, shares, receiver);
     }
-    function _depositAssets(uint256 assets, uint256 shares, address receiver) private {
-        uint256 beforeAssets = totalAssets();
+    function _receiveAssets(uint256 assets) private {
+        uint256 beforeAssets = _underlying.balanceOf(address(this));
         if (assets != 0) _underlying.safeTransferFrom(msg.sender, address(this), assets);
-        if (totalAssets() != beforeAssets + assets) revert AssetTransferMismatch();
+        if (_underlying.balanceOf(address(this)) != beforeAssets + assets) revert AssetTransferMismatch();
+    }
+    function _depositAssets(uint256 assets, uint256 shares, address receiver) private {
+        _receiveAssets(assets);
         _mint(receiver, shares);
         emit Deposit(msg.sender, receiver, assets, shares);
     }
@@ -191,10 +239,10 @@ contract CurveYieldXToken is ERC20, IERC4626, Ownable, ReentrancyGuard {
         if (tax != 0) super._update(owner_, feeRecipient, tax);
         _burn(owner_, shares - tax); // redemption shares + extra burn
         if (assets != 0 && receiver != address(this)) {
-            uint256 beforeAssets = totalAssets();
+            uint256 beforeAssets = _underlying.balanceOf(address(this));
             uint256 beforeReceiver = _underlying.balanceOf(receiver);
             _underlying.safeTransfer(receiver, assets);
-            if (totalAssets() != beforeAssets - assets || _underlying.balanceOf(receiver) != beforeReceiver + assets) {
+            if (_underlying.balanceOf(address(this)) != beforeAssets - assets || _underlying.balanceOf(receiver) != beforeReceiver + assets) {
                 revert AssetTransferMismatch();
             }
         }
