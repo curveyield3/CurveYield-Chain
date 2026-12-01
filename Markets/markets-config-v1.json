@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "chainId": 7333,
+  "rpcUrl": "https://rpc.curveyield.org",
+  "fraxtalReferenceRpcUrl": "https://rpc.frax.com",
+  "deployer": null,
+  "governance": null,
+  "treasury": null,
+  "protectedCreationFeeWei": "100000000000000000",
+  "omniMaxCreationFeeWei": "1000000000000000000",
+  "omniCreationFeeWei": "0",
+  "lltvWad": [
+    "810000000000000000",
+    "880000000000000000"
+  ],
+  "legacyAdapter": null,
+  "defaultIrm": null,
+  "tokens": []
+}
