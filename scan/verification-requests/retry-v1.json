@@ -1,0 +1,101 @@
+{
+  "contracts": [
+    {
+      "address": "0xcd01ee483a91177dfd70e4feea4f9dfe150f3078"
+    },
+    {
+      "address": "0x63767d13315b0918be5de5f5e1bd574462ffe8c4"
+    },
+    {
+      "address": "0xfe786bef58ce39fb4e6154c7c38275a4a71bf922"
+    },
+    {
+      "address": "0xc4999c9452fae94083156b22d8229f90336fd4a1"
+    },
+    {
+      "address": "0x94af5729526b718cd20f5b00135803bc728fbb5e"
+    },
+    {
+      "address": "0x4acf365867446c73f7b95a23f8066ec9f80ee9e7"
+    },
+    {
+      "address": "0xb730db2de60877961dd90d1fbf37830f64616df4"
+    },
+    {
+      "address": "0xa2c0398549960e511bd6f579fb3a932d1e58426a"
+    },
+    {
+      "address": "0x32675fd3705a4f9f57721cebeee0dbf755b28f91"
+    },
+    {
+      "address": "0x3b31cdd315848672ef23c3a5f83509c452846002"
+    },
+    {
+      "address": "0x6a523739d9d3e794690587c0e643d221b5aeefb0"
+    },
+    {
+      "address": "0xd3554fde56c0ba78a05abb54d3b002d16e5b43b1"
+    },
+    {
+      "address": "0xd9b468e3c5ef0f43882d6f7f3c92d3e1e5eaacdf"
+    },
+    {
+      "address": "0x32228ddea8b9a2bd7f2d71a958ff241d79ca5eec",
+      "input": {
+        "sources": {
+          "contracts/libraries/MultiSendCallOnly.sol": {
+            "content": "// SPDX-License-Identifier: LGPL-3.0-only\npragma solidity >=0.7.0 <0.9.0;\n\n/**\n * @title Multi Send Call Only - Allows to batch multiple transactions into one, but only calls\n * @notice The guard logic is not required here as this contract doesn't support nested delegate calls\n * @author Stefan George - @Georgi87\n * @author Richard Meissner - @rmeissner\n */\ncontract MultiSendCallOnly {\n    /**\n     * @dev Sends multiple transactions and reverts all if one fails.\n     * @param transactions Encoded transactions. Each transaction is encoded as a packed bytes of\n     *                     operation has to be uint8(0) in this version (=> 1 byte),\n     *                     to as a address (=> 20 bytes),\n     *                     value as a uint256 (=> 32 bytes),\n     *                     data length as a uint256 (=> 32 bytes),\n     *                     data as bytes.\n     *                     see abi.encodePacked for more information on packed encoding\n     * @notice The code is for most part the same as the normal MultiSend (to keep compatibility),\n     *         but reverts if a transaction tries to use a delegatecall.\n     * @notice This method is payable as delegatecalls keep the msg.value from the previous call\n     *         If the calling method (e.g. execTransaction) received ETH this would revert otherwise\n     */\n    function multiSend(bytes memory transactions) public payable {\n        // solhint-disable-next-line no-inline-assembly\n        assembly {\n            let length := mload(transactions)\n            let i := 0x20\n            for {\n                // Pre block is not used in \"while mode\"\n            } lt(i, length) {\n                // Post block is not used in \"while mode\"\n            } {\n                // First byte of the data is the operation.\n                // We shift by 248 bits (256 - 8 [operation byte]) it right since mload will always load 32 bytes (a word).\n                // This will also zero out unused data.\n                let operation := shr(0xf8, mload(add(transactions, i)))\n                // We offset the load address by 1 byte (operation byte)\n                // We shift it right by 96 bits (256 - 160 [20 address bytes]) to right-align the data and zero out unused data.\n                let to := shr(0x60, mload(add(transactions, add(i, 0x01))))\n                // We offset the load address by 21 byte (operation byte + 20 address bytes)\n                let value := mload(add(transactions, add(i, 0x15)))\n                // We offset the load address by 53 byte (operation byte + 20 address bytes + 32 value bytes)\n                let dataLength := mload(add(transactions, add(i, 0x35)))\n                // We offset the load address by 85 byte (operation byte + 20 address bytes + 32 value bytes + 32 data length bytes)\n                let data := add(transactions, add(i, 0x55))\n                let success := 0\n                switch operation\n                case 0 {\n                    success := call(gas(), to, value, data, dataLength, 0, 0)\n                }\n                // This version does not allow delegatecalls\n                case 1 {\n                    revert(0, 0)\n                }\n                if eq(success, 0) {\n                    revert(0, 0)\n                }\n                // Next entry starts at 85 byte + data length\n                i := add(i, add(0x55, dataLength))\n            }\n        }\n    }\n}\n"
+          }
+        },
+        "language": "Solidity",
+        "settings": {
+          "metadata": {
+            "bytecodeHash": "ipfs",
+            "useLiteralContent": true
+          },
+          "libraries": {},
+          "optimizer": {
+            "runs": 200,
+            "enabled": false
+          },
+          "evmVersion": "istanbul",
+          "remappings": []
+        }
+      },
+      "target": "contracts/libraries/MultiSendCallOnly.sol:MultiSendCallOnly",
+      "version": "v0.7.6+commit.7338295f"
+    },
+    {
+      "address": "0x7b21bbdbde8d01df591fdc2dc0be9956dde1e16c",
+      "input": {
+        "sources": {
+          "contracts/libraries/MultiSend.sol": {
+            "content": "// SPDX-License-Identifier: LGPL-3.0-only\npragma solidity >=0.7.0 <0.9.0;\n\n/**\n * @title Multi Send - Allows to batch multiple transactions into one.\n * @author Nick Dodson - <nick.dodson@consensys.net>\n * @author Gonçalo Sá - <goncalo.sa@consensys.net>\n * @author Stefan George - @Georgi87\n * @author Richard Meissner - @rmeissner\n */\ncontract MultiSend {\n    address private immutable multisendSingleton;\n\n    constructor() {\n        multisendSingleton = address(this);\n    }\n\n    /**\n     * @dev Sends multiple transactions and reverts all if one fails.\n     * @param transactions Encoded transactions. Each transaction is encoded as a packed bytes of\n     *                     operation as a uint8 with 0 for a call or 1 for a delegatecall (=> 1 byte),\n     *                     to as a address (=> 20 bytes),\n     *                     value as a uint256 (=> 32 bytes),\n     *                     data length as a uint256 (=> 32 bytes),\n     *                     data as bytes.\n     *                     see abi.encodePacked for more information on packed encoding\n     * @notice This method is payable as delegatecalls keep the msg.value from the previous call\n     *         If the calling method (e.g. execTransaction) received ETH this would revert otherwise\n     */\n    function multiSend(bytes memory transactions) public payable {\n        require(address(this) != multisendSingleton, \"MultiSend should only be called via delegatecall\");\n        // solhint-disable-next-line no-inline-assembly\n        assembly {\n            let length := mload(transactions)\n            let i := 0x20\n            for {\n                // Pre block is not used in \"while mode\"\n            } lt(i, length) {\n                // Post block is not used in \"while mode\"\n            } {\n                // First byte of the data is the operation.\n                // We shift by 248 bits (256 - 8 [operation byte]) it right since mload will always load 32 bytes (a word).\n                // This will also zero out unused data.\n                let operation := shr(0xf8, mload(add(transactions, i)))\n                // We offset the load address by 1 byte (operation byte)\n                // We shift it right by 96 bits (256 - 160 [20 address bytes]) to right-align the data and zero out unused data.\n                let to := shr(0x60, mload(add(transactions, add(i, 0x01))))\n                // We offset the load address by 21 byte (operation byte + 20 address bytes)\n                let value := mload(add(transactions, add(i, 0x15)))\n                // We offset the load address by 53 byte (operation byte + 20 address bytes + 32 value bytes)\n                let dataLength := mload(add(transactions, add(i, 0x35)))\n                // We offset the load address by 85 byte (operation byte + 20 address bytes + 32 value bytes + 32 data length bytes)\n                let data := add(transactions, add(i, 0x55))\n                let success := 0\n                switch operation\n                case 0 {\n                    success := call(gas(), to, value, data, dataLength, 0, 0)\n                }\n                case 1 {\n                    success := delegatecall(gas(), to, data, dataLength, 0, 0)\n                }\n                if eq(success, 0) {\n                    revert(0, 0)\n                }\n                // Next entry starts at 85 byte + data length\n                i := add(i, add(0x55, dataLength))\n            }\n        }\n    }\n}\n"
+          }
+        },
+        "language": "Solidity",
+        "settings": {
+          "metadata": {
+            "bytecodeHash": "ipfs",
+            "useLiteralContent": true
+          },
+          "libraries": {},
+          "optimizer": {
+            "runs": 200,
+            "enabled": false
+          },
+          "evmVersion": "istanbul",
+          "remappings": []
+        }
+      },
+      "target": "contracts/libraries/MultiSend.sol:MultiSend",
+      "version": "v0.7.6+commit.7338295f"
+    },
+    {
+      "address": "0xf908a90a9e9a8e904ee884b82521e34996316373"
+    },
+    {
+      "address": "0x7f45011a0d3856fc1edd8713e5be1460845620fe"
+    }
+  ]
+}
