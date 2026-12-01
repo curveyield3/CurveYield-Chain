@@ -11,6 +11,7 @@ on:
   push:
     paths:
       - '.github/workflows/nitro-benchmark.yml'
+      - 'Markets/deploy-markets-v1.mjs'
       - 'contracts/src/CurveYieldXToken.sol'
       - 'contracts/test/CurveYieldXTokenQualificationV1.t.sol'
       - 'sequencer/patches/bold-unstaking-qualification-v5.patch'
@@ -750,7 +751,7 @@ jobs:
           path: evidence/
           retention-days: 14
   testnet-observer:
-    if: (github.event_name == 'push' && !startsWith(github.event.head_commit.message, 'Phase 1 contract build') && !startsWith(github.event.head_commit.message, 'Live testnet handoff') && !startsWith(github.event.head_commit.message, 'Run integrated live fork deployment')) || inputs.profile == 'testnet-rpc-paced' || inputs.profile == 'testnet-observer' || inputs.profile == 'testnet-watchtower' || inputs.profile == 'testnet-sequencer'
+    if: (github.event_name == 'push' && !startsWith(github.event.head_commit.message, 'Markets contract build') && !startsWith(github.event.head_commit.message, 'Phase 1 contract build') && !startsWith(github.event.head_commit.message, 'Live testnet handoff') && !startsWith(github.event.head_commit.message, 'Run integrated live fork deployment')) || inputs.profile == 'testnet-rpc-paced' || inputs.profile == 'testnet-observer' || inputs.profile == 'testnet-watchtower' || inputs.profile == 'testnet-sequencer'
     concurrency:
       group: curveyield-7733-public-qualification
       cancel-in-progress: false
@@ -1974,6 +1975,34 @@ jobs:
             contracts/nitro-contracts/out/
             bridge/upstream/build/contracts/
           retention-days: 30
+
+  markets-build:
+    if: github.event_name == 'push' && startsWith(github.event.head_commit.message, 'Markets contract build')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Compile exact Markets sources and deployment substitutions
+        run: |
+          npm install --no-save --ignore-scripts ethers@6
+          node Markets/deploy-markets-v1.mjs build Markets/markets-config-v1.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: markets-build-v1
+          path: Markets/markets-artifacts-v1.json
+      - name: Preserve compiled deployment artifacts
+        run: |
+          git config user.name github-actions[bot]
+          git config user.email 41898282+github-actions[bot]@users.noreply.github.com
+          git add Markets/markets-artifacts-v1.json
+          git commit -m "Archive compiled Markets deployment artifacts v1"
+          git pull --rebase origin main
+          git push origin HEAD:main
 
   deployment-live-fork:
     if: (github.event_name == 'push' && startsWith(github.event.head_commit.message, 'Run integrated live fork deployment')) || (github.event_name == 'workflow_dispatch' && inputs.profile == 'deployment-live-fork')
