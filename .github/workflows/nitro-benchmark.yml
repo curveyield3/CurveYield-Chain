@@ -1662,10 +1662,7 @@ jobs:
                   cd contracts
                   forge build src/CurveYieldXToken.sol src/CurveYieldXTokenExternal.sol src/Burner.sol src/SidechainFreezerV4.sol src/FreezerReporterV9.sol --use 0.8.25 --evm-version cancun --via-ir --optimizer-runs 1 --out out-modern/cydx-reverse --build-info --sizes
                   forge build src/WETH9.sol --use 0.5.17 --evm-version istanbul --out out-legacy --build-info --sizes
-                  for fixture in CurveYieldXTokenQualificationV1 CurveYieldXTokenExternalQualificationV1 FreezerReporterOrbitQualificationV3 CYDxReverseQualificationV1; do
-                    forge test --use 0.8.25 --evm-version cancun --via-ir --optimizer-runs 1 --skip WETH9.sol --match-path "test/${fixture}.t.sol" --fork-url https://arb1.arbitrum.io/rpc -vv
-                  done
-                ) 2>&1 | tee evidence/cydx-reverse-qualification.log
+                ) 2>&1 | tee evidence/cydx-reverse-build.log
                 python3 - <<'PY'
           import base64,gzip,hashlib,json,pathlib
           prev=gzip.decompress(base64.b64decode(pathlib.Path("contracts/deployment/freezer-artifacts-v4.b64").read_bytes()))
@@ -1696,6 +1693,15 @@ jobs:
           for i in range(0,len(data),3000): print("FREEZER_BUNDLE_CHUNK="+data[i:i+3000])
           print("FREEZER_BUNDLE_END="+str(len(data)))
           PY
+                # Preserve exact build evidence even when an independent network is unavailable.
+                (
+                  cd contracts
+                  failed=0
+                  for fixture in CurveYieldXTokenQualificationV1 CurveYieldXTokenExternalQualificationV1 FreezerReporterOrbitQualificationV3 CYDxReverseQualificationV1; do
+                    forge test --use 0.8.25 --evm-version cancun --via-ir --optimizer-runs 1 --skip WETH9.sol --match-path "test/${fixture}.t.sol" --fork-url https://arb1.arbitrum.io/rpc -vv || failed=1
+                  done
+                  exit "$failed"
+                ) 2>&1 | tee evidence/cydx-reverse-qualification.log
               elif [[ "$(jq -r '.head_commit.message // ""' "$GITHUB_EVENT_PATH")" == "Phase 1 contract build wCYDx external"* ]]; then
                 (
                   cd contracts
