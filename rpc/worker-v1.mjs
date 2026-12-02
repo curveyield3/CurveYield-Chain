@@ -1,6 +1,6 @@
-// CurveYield public L3 RPC adapter v2. No signer, durable storage or scheduled work.
+// CurveYield public L3 RPC adapter v3. No signer, durable storage or scheduled work.
 // Until a verified origin is configured, the endpoint deliberately reports unavailable.
-const VERSION = "2";
+const VERSION = "3";
 // Best-effort isolate-local scalar caches; no request-scoped I/O is shared.
 const originStates = new Map();
 const HEALTH_TTL = 15000;
@@ -26,18 +26,18 @@ const headers = {
 const json = (value,status=200) => new Response(JSON.stringify(value),{status,headers});
 const error = (id,code,message) => ({jsonrpc:"2.0",id:id??null,error:{code,message}});
 function config(env,hostname) {
-  const raw = hostname==="rpc.curveyield.org" ? env.MAINNET_ORIGIN : env.TESTNET_ORIGIN;
+  const raw = (hostname==="rpc.curveyield.org" || hostname==="rpc.curveyield.com") ? env.MAINNET_ORIGIN : env.TESTNET_ORIGIN;
   if (!raw) return null;
   try {
     const c=JSON.parse(raw), u=new URL(c.url);
-    if(hostname==="rpc.curveyield.org" && !Object.hasOwn(c,"accessClientSecret"))
+    if((hostname==="rpc.curveyield.org" || hostname==="rpc.curveyield.com") && !Object.hasOwn(c,"accessClientSecret"))
       c.accessClientSecret=env.MAINNET_ACCESS_CLIENT_SECRET;
     if(u.protocol!=="https:" || u.username || u.password || u.hash ||
-       ["rpc.curveyield.org","testnet-rpc.curveyield.org"].includes(u.hostname) ||
+       ["rpc.curveyield.org","rpc.curveyield.com","testnet-rpc.curveyield.org"].includes(u.hostname) ||
        !/^0x[1-9a-f][0-9a-f]*$/i.test(c.chainId) ||
        typeof c.accessClientId!=="string" || !c.accessClientId ||
        typeof c.accessClientSecret!=="string" || !c.accessClientSecret) return null;
-    const slot=hostname==="rpc.curveyield.org"?"mainnet":"testnet";
+    const slot=(hostname==="rpc.curveyield.org" || hostname==="rpc.curveyield.com")?"mainnet":"testnet";
     const key=JSON.stringify([c.url,c.chainId,c.accessClientId,c.accessClientSecret]);
     let state=originStates.get(slot);
     if(!state || state.key!==key) {
@@ -90,7 +90,7 @@ async function ready(c,force,deadline) {
     const r=await upstream(c,{jsonrpc:"2.0",id:"cy-chain-check",method:"eth_chainId",params:[]},deadline);
     const ok=r?.jsonrpc==="2.0" && r.id==="cy-chain-check" && typeof r.result==="string" &&
       /^0x[0-9a-f]+$/i.test(r.result) && BigInt(r.result)===BigInt(c.chainId);
-    if(ok) c.state.healthyUntil=Date.now()+HEALTH_TTL;
+    if(ok) { c.state.healthyUntil=Date.now()+HEALTH_TTL; cacheRead(c,"eth_chainId",r.result); }
     else invalidate(c);
     return ok;
   } catch(e) { invalidate(c); throw e; }
@@ -125,6 +125,32 @@ function valid(r) {
     typeof r.method==="string" && (r.params===undefined || Array.isArray(r.params)) &&
     (r.id===undefined || r.id===null || typeof r.id==="string" || typeof r.id==="number");
 }
+
+async function traceTransaction(c,hash){
+  if(!await readyWithRetry(c,false,Date.now()+12000))return json({status:"unavailable",error:"CurveYield node unavailable"},503);
+  try{
+    const receipt=await upstream(c,{jsonrpc:"2.0",id:1,method:"eth_getTransactionReceipt",params:[hash]});
+    const row=receipt?.result;
+    if(!row?.blockHash||row.transactionHash?.toLowerCase()!==hash)return json({status:"not_found",error:"Confirmed transaction receipt unavailable"},404);
+    const key=new Request("https://rpc.curveyield.org/trace-cache/"+hash+"/"+row.blockHash);
+    const cached=await caches.default.match(key);
+    if(cached)return json(await cached.json());
+    const response=await fetch(c.url,{method:"POST",redirect:"manual",signal:AbortSignal.timeout(10000),headers:{"content-type":"application/json","CF-Access-Client-Id":c.accessClientId,"CF-Access-Client-Secret":c.accessClientSecret},body:JSON.stringify({jsonrpc:"2.0",id:2,method:"debug_traceTransaction",params:[hash,{tracer:"callTracer",timeout:"5s",reexec:0}]})});
+    if(!response.ok){await response.body?.cancel();return json({status:"unavailable",error:"Trace origin unavailable"},503);}
+    const reader=response.body.getReader(),parts=[];let size=0;
+    for(;;){const {done,value}=await reader.read();if(done)break;size+=value.length;if(size>1048576){await reader.cancel();return json({status:"unavailable",error:"Trace exceeds response size limit"},413);}parts.push(value);}
+    const bytes=new Uint8Array(size);let pos=0;for(const p of parts){bytes.set(p,pos);pos+=p.length;}
+    const reply=JSON.parse(new TextDecoder().decode(bytes));
+    if(reply?.error){const msg=String(reply.error.message??"");return json({status:"unavailable",error:reply.error.code===-32601||/not available|does not exist/i.test(msg)?"Nitro trace namespace is not active or historical state is unavailable":/missing trie|historical state|reexec/i.test(msg)?"Historical execution state unavailable":"Node could not complete bounded call trace"},503);}
+    if(reply?.id!==2||!reply.result||typeof reply.result!=="object")return json({status:"unavailable",error:"Trace result unavailable"},503);
+    const latest=await upstream(c,{jsonrpc:"2.0",id:3,method:"eth_getTransactionReceipt",params:[hash]});
+    if(latest?.result?.blockHash!==row.blockHash)return json({status:"unavailable",error:"Transaction block changed during trace"},503);
+    const result={status:"available",transactionHash:hash,blockHash:row.blockHash,trace:reply.result};
+    try{await caches.default.put(key,new Response(JSON.stringify(result),{headers:{"content-type":"application/json","cache-control":"public,max-age=3600"}}));}catch{}
+    return json(result);
+  }catch{return json({status:"unavailable",error:"Bounded transaction trace unavailable"},503);}
+}
+
 export default {
   async fetch(request,env) {
     const u=new URL(request.url);
@@ -132,9 +158,11 @@ export default {
     if(request.method==="OPTIONS") return new Response(null,{status:204,headers});
     if(request.method==="GET" && (u.pathname==="/" || u.pathname==="/health")) {
       const online=await readyWithRetry(c,true,Date.now()+12000);
-      return json({service:"curveyield-l3-rpc",version:VERSION,network:u.hostname==="rpc.curveyield.org"?"mainnet":"testnet",
+      return json({service:"curveyield-l3-rpc",version:VERSION,network:(u.hostname==="rpc.curveyield.org" || u.hostname==="rpc.curveyield.com")?"mainnet":"testnet",
         status:online?"ready":"unavailable",chainId:online?c.chainId:null},online?200:503);
     }
+    const trace=u.pathname.match(/^\/trace\/(0x[0-9a-fA-F]{64})$/);
+    if(request.method==="GET"&&trace&&["rpc.curveyield.org","rpc.curveyield.com"].includes(u.hostname))return traceTransaction(c,trace[1].toLowerCase());
     if(u.pathname!=="/") return json({error:"not found"},404);
     if(request.method!=="POST") return json({error:"method not allowed"},405);
     // Bound input memory. No client headers, cookies or arbitrary URLs forwarded.
@@ -203,8 +231,18 @@ export default {
           if(!("id" in r)) continue;
           if(answer && Object.hasOwn(answer,"result")) answers[i]={jsonrpc:"2.0",id:r.id,result:answer.result};
           else if(answer?.error && Number.isInteger(answer.error.code)) {
-            // Origin errors may include private endpoint details; do not expose them.
-            answers[i]=error(r.id,answer.error.code,"Origin RPC error");
+            // Preserve useful JSON-RPC diagnostics without exposing origin credentials or URLs.
+            const e=answer.error;
+            let message=typeof e.message==="string" && e.message ? e.message : "Origin RPC error";
+            for(const secret of [c.accessClientSecret,c.accessClientId,c.url,new URL(c.url).hostname]) {
+              if(secret) message=message.split(secret).join("[redacted]");
+            }
+            message=message.replace(/\b(?:https?|wss?):\/\/[^\s"'<>]+/gi,"[redacted URL]");
+            const reply=error(r.id,e.code,message);
+            // Standard EVM revert bytes are public execution diagnostics; omit arbitrary upstream objects.
+            if(typeof e.data==="string" && /^0x(?:[0-9a-f]{2})*$/i.test(e.data))
+              reply.error.data=e.data;
+            answers[i]=reply;
           } else answers[i]=error(r.id,-32002,"Origin response unavailable; transaction status may be unknown");
         }
       } catch {
