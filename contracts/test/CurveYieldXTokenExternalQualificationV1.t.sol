@@ -7,6 +7,8 @@ interface VmXExternal {
     function prank(address sender) external;
     function deal(address,uint256) external;
     function roll(uint256) external;
+    function warp(uint256) external;
+    function getBlockTimestamp() external view returns (uint256);
     function expectRevert() external;
     function expectRevert(bytes4 selector) external;
 }
@@ -125,13 +127,16 @@ contract CurveYieldXTokenExternalQualificationV1 {
         require(fee.balance==0.00002 ether && address(x).balance==0);
         require(!x.hasActiveExemption(A,B));
         vm.roll(block.number+2);
+        require(!x.hasActiveExemption(A,B));
+        uint256 start=vm.getBlockTimestamp()+2;
+        vm.warp(start);
         require(x.hasActiveExemption(A,B));
         vm.prank(A);
         x.approve(B,10 ether);
         vm.prank(B);
         x.transferFrom(A,B,10 ether);
         require(x.balanceOf(B)==29.955 ether && x.balanceOf(C)==0.025 ether);
-        vm.roll(block.number+4);
+        vm.warp(start+4);
         require(!x.hasActiveExemption(A,B));
         x.setRequestTerms(0,0,1);
         vm.prank(B);
