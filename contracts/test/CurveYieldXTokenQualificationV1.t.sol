@@ -210,13 +210,16 @@ contract CurveYieldXTokenQualificationV1 {
         x.requestExemption{value:0.01 ether}(A,B);
         (address from,address to,uint256 start,uint256 end)=x.requests(A);
         require(from==A && to==B && end==start+4);
-        _eq(sink.balance,0.01 ether);
+        _eq(sink.balance,0);
+        _eq(x.balanceOf(sink),0.005 ether);
+        _eq(x.totalAssets(),1000.01 ether);
+        _eq(x.totalSupply(),1000.005 ether);
         require(!x.hasActiveExemption(A,B));
         vm.roll(start);
         require(x.hasActiveExemption(A,B));
         vm.prank(A);
         x.transfer(B,10 ether);
-        _eq(x.balanceOf(sink),0);
+        _eq(x.balanceOf(sink),0.005 ether);
         vm.roll(end);
         require(!x.hasActiveExemption(A,B));
         address[] memory path=new address[](3);
@@ -227,10 +230,10 @@ contract CurveYieldXTokenQualificationV1 {
         x.transfer(B,10 ether);
         (address[] memory saved,uint256 cursor,uint256 last)=x.getPath(0);
         require(saved.length==3 && cursor==1 && last==block.number);
-        _eq(x.balanceOf(sink),0);
+        _eq(x.balanceOf(sink),0.005 ether);
         vm.prank(B);
         x.transfer(C,10 ether);
-        _eq(x.balanceOf(sink),0.0125 ether);
+        _eq(x.balanceOf(sink),0.0175 ether);
         x.setPath(0,new address[](0));
         (saved,cursor,last)=x.getPath(0);
         _eq(saved.length,0);
@@ -432,6 +435,53 @@ contract CurveYieldXTokenQualificationV1 {
         _eq(vault.balanceOf(dead),239.4 ether);
         _eq(vault.totalSupply(),899.7 ether);
         _eq(vault.totalAssets(),1000 ether);
+    }
+
+    function testNativeRequestFeeActualCurveYield() public {
+        vm.createSelectFork("https://rpc.curveyield.org");
+        require(block.chainid == 7333);
+        WrappedNativeX wcyd = WrappedNativeX(0xd9b468e3c5EF0F43882D6F7f3c92d3e1E5eAACdf);
+        CurveYieldXToken vault = new CurveYieldXToken(wcyd,"CurveYield Vault","CYDx",address(this),sink,3 ether,0,1);
+        vm.deal(address(this),1010 ether);
+        wcyd.deposit{value:1000 ether}();
+        wcyd.approve(address(vault),1000 ether);
+        vault.deposit(1000 ether,address(this));
+        vm.expectRevert();
+        vm.prank(A);
+        vault.setGasFeeRecipient(C);
+        vm.expectRevert(CurveYieldXToken.InvalidConfiguration.selector);
+        vault.setGasFeeRecipient(address(0));
+        vault.setGasFeeRecipient(C);
+        vault.setFees(125,125,0);
+        require(vault.gasFeeRecipient()==C && vault.feeRecipient()==sink && vault.requestFee()==3 ether);
+        vm.expectRevert(CurveYieldXToken.InvalidRequest.selector);
+        vault.requestExemption{value:2 ether}(address(this),B);
+        vault.requestExemption{value:3 ether}(address(this),B);
+        _eq(vault.balanceOf(C),1.5 ether);
+        _eq(vault.balanceOf(sink),0);
+        _eq(vault.totalSupply(),1001.5 ether);
+        _eq(vault.totalAssets(),1003 ether);
+        _eq(wcyd.balanceOf(address(vault)),1003 ether);
+        _eq(address(vault).balance,0);
+        require(vault.convertToAssets(1 ether)>1 ether);
+        require(vault.hasActiveExemption(address(this),B));
+        vault.transfer(B,10 ether);
+        _eq(vault.balanceOf(B),10 ether);
+        vm.roll(block.number+1);
+        require(!vault.hasActiveExemption(address(this),B));
+        vault.setRequestTerms(0,0,1);
+        vault.requestExemption(address(this),B);
+        _eq(vault.totalSupply(),1001.5 ether);
+        _eq(vault.totalAssets(),1003 ether);
+        _eq(vault.balanceOf(C),1.5 ether);
+        require(vault.hasActiveExemption(address(this),B));
+        // The next paid request uses the live PPS rather than minting one share per CYD.
+        vault.setRequestTerms(3 ether,0,1);
+        uint256 shares=vault.previewDeposit(3 ether);
+        vault.requestExemption{value:3 ether}(address(this),B);
+        _eq(vault.balanceOf(C),1.5 ether+shares/2);
+        _eq(vault.totalSupply(),1001.5 ether+shares/2);
+        _eq(vault.totalAssets(),1006 ether);
     }
 
 }
