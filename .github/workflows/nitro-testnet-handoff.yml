@@ -229,10 +229,20 @@ jobs:
               export MAINNET_PUBLISH_SNAPSHOT_RUN="$incumbent"
             elif [[ "$message" =~ ^Restart\ journal-enabled\ mainnet\ run\ ([0-9]+)$ ]]; then
               incumbent="${BASH_REMATCH[1]}"
+              old_sha="$(gh run view "$incumbent" --json headSha --jq .headSha)"
               if [ "$(gh run view "$incumbent" --json status --jq .status)" != completed ]; then
                 gh run cancel "$incumbent"
                 gh run watch "$incumbent"
               fi
+              # Retire only obsolete mainnet successors from the incumbent revision.
+              # Otherwise a queued old successor can prevent the new campaign from starting.
+              obsolete="$(gh run list --workflow nitro-testnet-handoff.yml --branch mainnet-transaction-journal-v1 --commit "$old_sha" --limit 100 --json databaseId,status,displayTitle --jq '.[] | select(.status != "completed" and (.displayTitle | startswith("CurveYield mainnet successor "))) | .databaseId')"
+              for run in $obsolete; do
+                if [ "$(gh run view "$run" --json status --jq .status)" != completed ]; then
+                  gh run cancel "$run" || [ "$(gh run view "$run" --json status --jq .status)" = completed ]
+                  gh run watch "$run"
+                fi
+              done
             fi
           fi
           python3 node/mainnet-handoff-v3.py init
