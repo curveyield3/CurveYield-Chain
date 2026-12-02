@@ -56,7 +56,7 @@ def rate_error(response):
 def retryable(response):
     err=response.get("error") or {}
     msg=str(err.get("message","")).lower()
-    return rate_error(response) or err.get("code") in (-32601,-32603,-32002) or any(x in msg for x in (
+    return rate_error(response) or err.get("code") in (-32601,-32602,-32603,-32002) or any(x in msg for x in (
         "method not supported","method not available","method disabled","methoddisabled",
         "archive","historical state","missing trie node","missing historical data",
         "block range","blockrange","logsargvlimit","response size","response too large",
@@ -82,6 +82,14 @@ class Endpoint:
         self.verified=False
         self.busy=False
         self.unsupported=set()
+        self.reported=set()
+
+    def report(self,method,detail):
+        # Only provider aliases, RPC method names and sanitized status codes.
+        key=(method,detail)
+        if key not in self.reported:
+            self.reported.add(key)
+            print(self.name,method,detail,flush=True)
 
     def price(self,r):
         m=r["method"]
@@ -118,26 +126,43 @@ class Endpoint:
 
     def exchange(self,requests):
         body=json.dumps(requests if len(requests)>1 else requests[0],separators=(",",":")).encode()
-        req=urllib.request.Request(self.url,data=body,headers={"Content-Type":"application/json"})
+        method=requests[0]["method"]
+        req=urllib.request.Request(self.url,data=body,headers={
+            "Content-Type":"application/json","Accept":"application/json",
+            "User-Agent":"CurveYield-ParentRPC/1.0"})
         retry_after=0
         try:
             with urllib.request.urlopen(req,timeout=2 if self.kind=="drpc" else 8) as res:
                 raw=res.read()
         except urllib.error.HTTPError as e:
+            self.report(method,"HTTP "+str(e.code))
             try: retry_after=max(0,float(e.headers.get("Retry-After","0")))
             except (TypeError,ValueError): pass
             if e.code==429:
                 return {},True,retry_after
             try: raw=e.read()
             except OSError: return {},False,0
-        except (OSError,ValueError): return {},False,0
+        except (OSError,ValueError) as e:
+            self.report(method,type(e).__name__)
+            return {},False,0
         try: out=json.loads(raw)
-        except (ValueError,UnicodeError): return {},False,0
+        except (ValueError,UnicodeError):
+            self.report(method,"Non-JSON response")
+            return {},False,0
         if isinstance(out,dict) and "error" in out and out.get("id") is None:
             out=[{**out,"id":r["id"]} for r in requests]
         elif isinstance(out,dict): out=[out]
         if not isinstance(out,list): return {},False,0
-        result={x.get("id"):x for x in out if isinstance(x,dict) and ("result" in x or "error" in x)}
+        ids={str(r["id"]):r["id"] for r in requests}
+        result={ids[str(x.get("id"))]:x for x in out if isinstance(x,dict)
+                and str(x.get("id")) in ids and ("result" in x or "error" in x)}
+        for r in requests:
+            x=result.get(r["id"])
+            if x is None: self.report(r["method"],"Missing response ID")
+            elif "error" in x:
+                code=(x.get("error") or {}).get("code")
+                self.report(r["method"],"RPC error "+str(code) if isinstance(code,int) else "RPC error")
+            else: self.report(r["method"],"OK")
         return result,any(rate_error(x) or (self.kind=="drpc" and
                           (x.get("error") or {}).get("code") in (15,31)) for x in result.values()),retry_after
 
@@ -166,7 +191,16 @@ class Router:
         )
         for name,url,kind,primary in configured:
             url=(url or "").strip()
-            if not url or url in seen: continue
+            if not url: continue
+            # Provider dashboards expose equivalent HTTPS and WSS URLs.
+            # Use HTTPS for the documented JSON-RPC batch transport.
+            if url.startswith("wss://"):
+                url="https://"+url[6:]
+                if kind=="blockpi": url=url.replace("/v1/ws/","/v1/rpc/",1)
+            elif "://" not in url and re.fullmatch(r"[A-Za-z0-9_-]+",url):
+                if kind=="blockpi": url="https://arbitrum.blockpi.network/v1/rpc/"+url
+                elif kind=="drpc": url="https://lb.drpc.live/arbitrum/"+url
+            if url in seen: continue
             seen.add(url)
             self.endpoints.append(Endpoint(name,url,kind,primary))
         self.cursor=0
@@ -329,7 +363,9 @@ class Router:
     def complete(self,p,group,use,probe):
         requests=[probe] if probe else [t.request for t,_ in group]
         try: results,limited,retry_after=p.exchange(requests)
-        except Exception: results,limited,retry_after={},False,0
+        except Exception as e:
+            p.report(requests[0]["method"],type(e).__name__)
+            results,limited,retry_after={},False,0
         with self.cv:
             now=time.monotonic()
             # Count the whole in-flight batch against the rolling window until

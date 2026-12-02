@@ -398,9 +398,18 @@ def init():
         transition=d.get("rpcOrigin",{}).get("earlyTransition")
         if transition:
             if ref!=transition["incumbentGenesis"]: raise SystemExit("Early transition genesis mismatch")
+            last_report=0
             def recovered():
+                nonlocal last_report
                 x=canonical()
-                if not x or x["parentBatchCount"]<transition["minimumParentBatchCount"] or not pending_clear(): return None
+                if not x or x["parentBatchCount"]<transition["minimumParentBatchCount"]:
+                    if time.monotonic()-last_report>=60:
+                        last_report=time.monotonic()
+                        print("Observer child head",h.num(CHILD,"eth_blockNumber"),
+                              "syncing",rpc(CHILD,"eth_syncing"),"published",x,flush=True)
+                        print((E/"parent-rpc.log").read_text()[-4000:],flush=True)
+                    return None
+                if not pending_clear(): return None
                 if transition.get("checkpoint") and not match(transition["checkpoint"]): return None
                 return x
             recovered_head=h.wait("Early transition published state and drained operational nonces",recovered)
