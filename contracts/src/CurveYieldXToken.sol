@@ -300,12 +300,12 @@ contract CurveYieldXToken is ERC20, IERC4626, Ownable, ReentrancyGuard {
         emit RequestTermsConfigured(fee, delay, duration);
     }
 
-    /// @notice Overwrites caller's prior request. Valid on [start, end).
+    /// @notice Overwrites caller's prior request. Valid on [start, end) in Unix seconds.
     function requestExemption(address from, address to) external payable nonReentrant {
         if (from == address(0) || to == address(0) || (msg.sender != from && msg.sender != to) || msg.value != requestFee) {
             revert InvalidRequest();
         }
-        uint256 start = block.number + requestDelay;
+        uint256 start = block.timestamp + requestDelay;
         uint256 end = start + requestDuration;
         requests[msg.sender] = Request(from, to, start, end);
         if (msg.value != 0) {
@@ -321,7 +321,7 @@ contract CurveYieldXToken is ERC20, IERC4626, Ownable, ReentrancyGuard {
     }
     function _active(address requester, address from, address to) private view returns (bool) {
         Request storage r = requests[requester];
-        return r.from == from && r.to == to && block.number >= r.start && block.number < r.end;
+        return r.from == from && r.to == to && block.timestamp >= r.start && block.timestamp < r.end;
     }
     function hasActiveExemption(address from, address to) public view returns (bool) {
         return _active(from, from, to) || (from != to && _active(to, from, to));
