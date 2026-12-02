@@ -1,0 +1,14 @@
+{
+  "contracts": [
+    {
+      "address": "0xd4ccba698f6a668419c50e04827d26ddd1d67da0",
+      "parentRecord": "0xd9d2ba03a7754250fdd71333f444636471cacbc4",
+      "target": "contracts/proxies/SafeProxy.sol:SafeProxy"
+    },
+    {
+      "address": "0x10d76ad6c6a5d7254b6bc018067c6d2e952be346",
+      "parentRecord": "0x6da1203d4b1edc187345b0cf6ee9b5731d407e34",
+      "target": "../../vendor/balancer-v3-upstream/pkg/vault/contracts/authorizer/TimelockExecutionHelper.sol:TimelockExecutionHelper"
+    }
+  ]
+}

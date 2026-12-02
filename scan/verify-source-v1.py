@@ -57,7 +57,19 @@ def verify(request,cache):
     # compiler input, transaction hash and constructor arguments. Do not
     # depend on stale scanner indexing or the former runtime hash.
     retained=None
-    if request.get("retainedRecord"):
+    child=None
+    if request.get("parentRecord"):
+        parent=request["parentRecord"].lower()
+        need(ADDR.fullmatch(parent) is not None,"Invalid parent")
+        parent_record=json.loads((ROOT/"verified"/(parent+".json")).read_text())
+        need(parent_record.get("address")==parent and parent_record.get("chainId")==7333 and parent_record.get("status") in ("exact_creation_and_runtime","exact_creation_runtime_immutables_normalized"),"Parent compiler record invalid")
+        known=read(SCAN+"contracts/"+address)["contract"]
+        need(known["status"] in ("verified_factory_child","verified_constructor_child") and known["parent"]==parent,"Child deployment evidence not established")
+        parent_receipt=rpc("eth_getTransactionReceipt",parent_record["transactionHash"])
+        need(parent_receipt and parent_receipt["status"]=="0x1" and parent_receipt["blockHash"]==parent_record["blockHash"] and rpc("eth_getBlockByNumber",parent_receipt["blockNumber"],False)["hash"]==parent_record["blockHash"] and sha(rpc("eth_getCode",parent,"latest").lower())==parent_record["runtimeSha256"],"Parent record no longer canonical")
+        child={"parent":parent,"kind":known["status"]}
+        build={"input":parent_record["input"],"version":parent_record["version"],"target":request["target"]}
+    elif request.get("retainedRecord"):
         retained=json.loads((ROOT/"verified"/(address+".json")).read_text())
         need(retained.get("schema")==1 and retained.get("chainId")==7333 and retained.get("address")==address and retained.get("status") in ("exact_creation_and_runtime","exact_creation_runtime_immutables_normalized"),"Invalid retained compiler record")
         request=dict(request,input=retained["input"],version=retained["version"],target=retained["target"],transactionHash=retained["transactionHash"])
@@ -99,7 +111,26 @@ def verify(request,cache):
     runtime=hexcode(contract["evm"]["deployedBytecode"]["object"])
     need(init and runtime,"Empty compiler bytecode")
     actual=tx["input"].lower().removeprefix("0x")
-    if tx.get("to") is None:
+    if child:
+        parent=child["parent"]
+        if child["kind"]=="verified_factory_child":
+            need(tx.get("to","").lower()==parent,"Factory call differs")
+            # SafeProxyFactory's canonical ProxyCreation log identifies the child and singleton.
+            topic="0x"+"0"*24+address[2:]
+            logs=[l for l in receipt["logs"] if l["address"].lower()==parent and topic in [t.lower() for t in l["topics"]]]
+            need(len(logs)==1,"Unique canonical proxy creation event required")
+            singleton=logs[0]["data"].lower().removeprefix("0x")
+            need(len(singleton)==64 and singleton[:24]=="0"*24,"Unexpected proxy constructor argument")
+            need(rpc("eth_getStorageAt",address,"0x0","latest").lower().removeprefix("0x")==singleton,"Safe singleton differs")
+            # Child initcode must be embedded in the already verified factory runtime.
+            need(init in rpc("eth_getCode",parent,"latest").lower(),"Compiled proxy creation code not embedded in factory")
+            actual=init+singleton
+        else:
+            need((receipt.get("contractAddress") or "").lower()==parent and known.get("createNonce")==1,"Parent constructor receipt differs")
+            need(init in actual,"Compiled helper creation code not embedded in parent creation")
+            child["createNonce"]=1
+            actual=init
+    elif tx.get("to") is None:
         need((receipt.get("contractAddress") or "").lower()==address,"Creation receipt address mismatch")
     else:
         need(tx["to"].lower()=="0x4e59b44847b379578588920ca78fbf26c0b4956c" and ((known and known["status"]=="verified_reference_creation") or retained),"Only direct creation or known canonical deterministic deployment supported")
@@ -124,7 +155,7 @@ def verify(request,cache):
         observed=observed[:start]+"0"*length+observed[start+length:]
     need(masked==observed,"Compiled runtime mismatch outside declared immutable locations")
     need(rpc("eth_getBlockByNumber",receipt["blockNumber"],False)["hash"]==block["hash"] and rpc("eth_getCode",address,"latest").lower()==current.lower(),"Canonical state changed while compiling")
-    return {"schema":1,"chainId":7333,"address":address,"status":"exact_creation_and_runtime" if live==runtime else "exact_creation_runtime_immutables_normalized","version":version,"target":target,"compilerSha256":compiler_hash,"transactionHash":txhash,"blockNumber":receipt["blockNumber"],"blockHash":block["hash"],"runtimeSha256":sha(current.lower()),"creationBytecodeSha256":sha("0x"+init),"constructorArguments":args,"immutableRanges":refs,"historicalRuntimeChecked":historical_checked,"input":inp,"abi":contract["abi"],"metadata":json.loads(contract["metadata"]),"runId":os.environ["GITHUB_RUN_ID"],"sourceCommit":os.environ["GITHUB_SHA"]}
+    return {"schema":1,"chainId":7333,"address":address,"status":"exact_creation_and_runtime" if live==runtime else "exact_creation_runtime_immutables_normalized","version":version,"target":target,"compilerSha256":compiler_hash,"transactionHash":txhash,"blockNumber":receipt["blockNumber"],"blockHash":block["hash"],"runtimeSha256":sha(current.lower()),"creationBytecodeSha256":sha("0x"+init),"constructorArguments":args,"immutableRanges":refs,"historicalRuntimeChecked":historical_checked,"input":inp,"abi":contract["abi"],"metadata":json.loads(contract["metadata"]),"runId":os.environ["GITHUB_RUN_ID"],"sourceCommit":os.environ["GITHUB_SHA"],**({"childDeployment":child} if child else {})}
 def main():
     req=os.environ.get("VERIFY_REQUEST","scan/verification-requests/initial-v1.json")
     need(re.fullmatch(r"scan/verification-requests/[a-zA-Z0-9_-]+\.json",req) is not None,"Invalid request path")
