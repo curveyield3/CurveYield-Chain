@@ -266,6 +266,44 @@ def tracked_successor(predecessor=RUN,stage=3-STAGE):
         save_dispatch(path,state)
     return successor_run(state["run_id"],predecessor,stage)
 
+# Shared durable budget for autonomous launches only. A compare-and-swap
+# reservation precedes every POST, including recovery retries. Manual launches
+# and explicitly authorized workflow replacement pushes do not use this path.
+DISPATCH_BUDGET_BRANCH="mainnet-dispatch-budget-v1"
+DISPATCH_BUDGET_PATH="handoff-evidence/automatic-dispatch-budget.json"
+DISPATCH_BUDGET_LIMIT=6
+DISPATCH_BUDGET_WINDOW=7200
+
+def reserve_automatic_dispatch(predecessor,stage):
+    cooldown=STATE/"automatic-dispatch-budget-next"
+    now=time.time()
+    if cooldown.exists() and now<float(cooldown.read_text()):
+        return False
+    endpoint=f"repos/{REPO}/contents/{DISPATCH_BUDGET_PATH}"
+    item=json.loads(h.gh("api","-X","GET","-H","Cache-Control: no-cache",endpoint,
+                         "-f","ref="+DISPATCH_BUDGET_BRANCH))
+    budget=json.loads(base64.b64decode(item["content"]))
+    if budget["schema"]!=1 or budget["chainId"]!=7333 or not isinstance(budget["reservations"],list):
+        raise ValueError("Invalid automatic dispatch budget")
+    now=time.time()
+    reservations=budget["reservations"]
+    if any(type(x["epoch"]) not in (int,float) or not 0<x["epoch"]<=now for x in reservations):
+        raise ValueError("Invalid automatic dispatch budget timestamp")
+    recent=[x for x in reservations if x["epoch"]>now-DISPATCH_BUDGET_WINDOW]
+    if len(recent)>=DISPATCH_BUDGET_LIMIT:
+        resume=sorted(x["epoch"] for x in recent)[-DISPATCH_BUDGET_LIMIT]+DISPATCH_BUDGET_WINDOW
+        cooldown.write_text(str(resume))
+        print("Automatic dispatch safety limit: six launches per rolling two hours; no dispatch",flush=True)
+        return False
+    recent.append({"epoch":now,"run":RUN,"predecessor":predecessor,"stage":stage})
+    payload=base64.b64encode((json.dumps({**budget,"reservations":recent},sort_keys=True)+"\n").encode()).decode()
+    # No retry or refund on an ambiguous reservation or dispatch response.
+    # A stale file SHA cannot overwrite another runner's reservation.
+    h.gh("api","-X","PUT",endpoint,"-f","branch="+DISPATCH_BUDGET_BRANCH,
+         "-f","sha="+item["sha"],"-f","message=Reserve automatic mainnet successor dispatch",
+         "-f","content="+payload)
+    return True
+
 def dispatch(predecessor=RUN,stage=3-STAGE):
     path=dispatch_path(predecessor,stage)
     state=json.loads(path.read_text()) if path.exists() else {"attempts":0,"run_id":None}
@@ -291,6 +329,7 @@ def dispatch(predecessor=RUN,stage=3-STAGE):
     previous_ids={x["id"] for x in existing}
     if state["attempts"]: previous_ids.add(previous["id"])
     state={"attempts":state["attempts"]+1,"run_id":None,"previous_ids":sorted(previous_ids)}
+    if not reserve_automatic_dispatch(predecessor,stage): return
     save_dispatch(path,state)
     response=json.loads(h.gh("api","-X","POST","-H","X-GitHub-Api-Version: 2026-03-10",
         f"repos/{REPO}/actions/workflows/nitro-testnet-handoff.yml/dispatches",
