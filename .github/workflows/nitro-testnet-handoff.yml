@@ -1,5 +1,5 @@
-# v32 — parent RPC equivalents within provider budgets
-name: CurveYield node handoff v32
+# v33 — parent RPC equivalents and explicit restart supersession
+name: CurveYield node handoff v33
 run-name: ${{ github.event_name == 'workflow_dispatch' && inputs.profile == 'mainnet-startup' && format('CurveYield mainnet successor {0}/{1}/{2}', inputs.campaign, inputs.predecessor, inputs.stage) || github.workflow }}
 on:
   workflow_dispatch:
@@ -162,7 +162,7 @@ jobs:
     timeout-minutes: 360
     concurrency:
       group: ${{ github.event_name == 'push' && github.ref == 'refs/heads/mainnet-transaction-journal-v1' && startsWith(github.event.head_commit.message, 'Restart journal-enabled mainnet run ') && 'curveyield-7333-journal-restart' || format('curveyield-7333-startup-{0}', inputs.stage || '1') }}
-      cancel-in-progress: false
+      cancel-in-progress: ${{ github.event_name == 'push' && github.ref == 'refs/heads/mainnet-transaction-journal-v1' && startsWith(github.event.head_commit.message, 'Restart journal-enabled mainnet run ') }}
     permissions:
       contents: write
       actions: write
