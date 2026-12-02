@@ -5,7 +5,7 @@ Uses the existing testnet handoff transport/checkpoint/receipt helpers.
 No testnet credentials, test transaction driver, or disposable parent.
 Actual execution is explicitly dispatched after deployment; never on push.
 """
-import atexit, copy, datetime, hashlib, importlib.util, json, os, pathlib, re, shutil, subprocess, sys, time
+import atexit, base64, copy, datetime, hashlib, importlib.util, json, os, pathlib, re, shutil, subprocess, sys, time
 from eth_account import Account
 from eth_abi import decode, encode
 from eth_utils import keccak, to_checksum_address
@@ -137,11 +137,11 @@ def verify_parent():
     # Do not require an unused full stake balance on the successor after staking.
     # Native BoLD handles stake creation and existing on-chain stake recovery.
 
-def runtime(active=False, flush=False):
+def runtime(active=False, flush=False, reuse_signers=False):
     cfg=copy.deepcopy(BASE)
     # Nitro is local-only behind the journal; tunnel continues to use 8449.
     cfg["http"]["port"]=8450
-    saved=json.loads((STATE/"active.json").read_text()) if flush else None
+    saved=json.loads((STATE/"active.json").read_text()) if flush or reuse_signers else None
     cfg["chain"]["info-files"]=["/etc/curveyield/chain-info.json"]
     cfg["persistent"]["chain"]="/var/lib/curveyield/chain"
     cfg["persistent"]["global-config"]="/var/lib/curveyield/global"
@@ -159,7 +159,7 @@ def runtime(active=False, flush=False):
     cfg["execution"]["forwarding-target"]="" if active else "null"
     if active:
         for env,expected,section in (("NODE_PRODUCTION_SIGNER",poster,"batch-poster"),("MAINNET_VALIDATOR_KEY",validator,"staker")):
-            raw=(saved["node"][section]["parent-chain-wallet"]["private-key"] if flush else os.environ.pop(env,"")).strip()
+            raw=(saved["node"][section]["parent-chain-wallet"]["private-key"] if saved is not None else os.environ.pop(env,"")).strip()
             if not raw: raise SystemExit("Missing active signing credential: "+env)
             try:
                 actual=Account.from_key(raw).address
@@ -330,19 +330,19 @@ def capture_cycle_snapshot():
     (h.SNAP/"manifest.json").write_text(json.dumps(manifest,indent=2)+"\n")
     return manifest
 
-def restore_cycle_snapshot(manifest):
-    if (manifest["version"]!=1 or manifest["run"]!=PREDECESSOR or manifest["campaign"]!=CAMPAIGN
+def restore_cycle_snapshot(manifest, source_run=PREDECESSOR, source_campaign=CAMPAIGN, source_sha=None):
+    if (manifest["version"]!=1 or manifest["run"]!=source_run or manifest["campaign"]!=source_campaign
         or manifest["chainId"]!=7333 or manifest["parentChainId"]!=42161
-        or manifest["configSha"]!=os.environ["GITHUB_SHA"]
+        or manifest["configSha"]!=(source_sha or os.environ["GITHUB_SHA"])
         or manifest["genesis"]!=json.loads((STATE/"genesis.json").read_text())):
         print("Snapshot identity differs; recover from parent and durable journal",flush=True)
         return
-    name="mainnet-cycle-snapshot-"+PREDECESSOR
+    name="mainnet-cycle-snapshot-"+source_run
     h.SNAP.mkdir(exist_ok=False)
     archive=h.SNAP/"snapshot.tar.gz"
     layout=manifest["layout"]
     try:
-        h.gh("run","download",PREDECESSOR,"--name",name,"--dir",str(h.SNAP),"--repo",REPO)
+        h.gh("run","download",source_run,"--name",name,"--dir",str(h.SNAP),"--repo",REPO)
         if (json.loads((h.SNAP/"manifest.json").read_text())!=manifest
             or archive.stat().st_size!=manifest["bytes"] or h.file_digest(archive)!=manifest["sha256"]):
             raise ValueError("Predecessor snapshot integrity mismatch")
@@ -420,6 +420,27 @@ def init():
         if rid!=PREDECESSOR or first["slot"]!=3-STAGE or any(first[k]!=v for k,v in ref.items()): raise SystemExit("Independent genesis or predecessor slot mismatch")
     record("mainnet-genesis",{**ref,"slot":STAGE,"predecessor":PREDECESSOR})
     (STATE/"genesis.json").write_text(json.dumps(ref))
+    source_run=os.environ.get("MAINNET_PUBLISH_SNAPSHOT_RUN","")
+    if source_run:
+        # Explicit one-time publication. Normal restarts do not publish.
+        if PREDECESSOR!="0" or not source_run.isdecimal() or source_run==RUN:
+            raise SystemExit("Invalid explicit publication recovery source")
+        old=json.loads(h.gh("api",f"repos/{REPO}/actions/runs/{source_run}"))
+        if old["status"]!="completed" or old["head_branch"]!=os.environ["GITHUB_REF_NAME"]:
+            raise SystemExit("Publication source is not a terminated mainnet run")
+        item=json.loads(h.gh("api","-X","GET",f"repos/{REPO}/contents/handoff-evidence/mainnet-release-{source_run}.json","-f","ref=handoff-evidence-"+source_run))
+        envelope=json.loads(base64.b64decode(item["content"]))
+        rel=envelope["data"]
+        if (envelope["repository"]!=REPO or str(envelope["run"])!=source_run or rel["run"]!=source_run
+            or rel["chainId"]!=7333 or rel["configSha"]!=old["head_sha"] or not rel.get("snapshot")
+            or rel["snapshot"]["genesis"]!=ref):
+            raise SystemExit("Explicit publication recovery evidence differs")
+        h.wait("Original canonical release and operational nonce drain",lambda:match(rel) if pending_clear() else None)
+        restore_cycle_snapshot(rel["snapshot"],source_run,str(envelope["campaign"]),old["head_sha"])
+        if not (STATE/"restored-snapshot.json").is_file():
+            raise SystemExit("Explicit publication requires the exact preserved snapshot")
+        (STATE/"publish-recovered-snapshot.json").write_text(json.dumps({"source":source_run,"snapshot":rel["snapshot"],"parentBatchCount":h.batch_count()}))
+        record("mainnet-publication-recovery",{"source":source_run,"snapshot":rel["snapshot"]})
     if PREDECESSOR!="0":
         rid,check=h.wait("Incumbent published checkpoint",lambda:evidence("mainnet-checkpoint",PREDECESSOR))
         if rid!=PREDECESSOR: raise SystemExit("Unexpected checkpoint producer")
@@ -483,6 +504,32 @@ def activate():
         h.wait("Restored unpublished child checkpoint",lambda:snapshot_matches(json.loads(restored.read_text())))
     journal=journal_module.Journal(CHILD,T)
     journal.recover()
+    publish=STATE/"publish-recovered-snapshot.json"
+    if publish.exists():
+        # Reuse the normal slot-B flush before reopening public RPC.
+        request=json.loads(publish.read_text())
+        if not snapshot_matches(request["snapshot"]):
+            raise SystemExit("Recovered publication snapshot does not match")
+        target=h.block_ref(h.num(CHILD,"eth_blockNumber"))
+        if not target or target["number"]<request["snapshot"]["block"]["number"]:
+            raise SystemExit("Publication target is behind the recovered snapshot")
+        h.clean_stop()
+        runtime(True,flush=True)
+        h.wait("Explicit publication restored target",lambda:snapshot_matches({"block":target}))
+        def published():
+            x=canonical()
+            if not x or x["block"]["number"]!=x["observedLatest"] or x["block"]["number"]<target["number"]:
+                return None
+            if h.block_ref(target["number"])!=target:
+                raise SystemExit("Published target differs from recovered snapshot")
+            return x
+        final=h.wait("Explicit native batch publication",published)
+        h.wait("Publication operational pending nonce drain",pending_clear)
+        record("mainnet-forced-publication",{"source":request["source"],"target":target,"published":final,"previousParentBatchCount":request["parentBatchCount"]})
+        print("Explicit publication complete:",json.dumps(final),flush=True)
+        h.clean_stop()
+        runtime(True,reuse_signers=True)
+        h.wait("Resume serving exact published recovery",lambda:snapshot_matches({"block":target}))
     stop_journal=journal.start()
     atexit.register(stop_journal)
     record("mainnet-active-"+str(STAGE),{"batchPoster":poster,"validator":validator,"elapsedSeconds":elapsed(),"journalBranch":journal_module.BRANCH,"journalEntries":len(journal.entries)})

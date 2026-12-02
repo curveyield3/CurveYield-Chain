@@ -1,5 +1,5 @@
-# v34 — parent RPC compatibility and transport diagnostics
-name: CurveYield node handoff v36
+# v37 — explicit recovered snapshot publication
+name: CurveYield node handoff v37
 run-name: ${{ github.event_name == 'workflow_dispatch' && inputs.profile == 'mainnet-startup' && format('CurveYield mainnet successor {0}/{1}/{2}', inputs.campaign, inputs.predecessor, inputs.stage) || github.workflow }}
 on:
   workflow_dispatch:
@@ -223,7 +223,11 @@ jobs:
         run: |
           if [ "$GITHUB_EVENT_NAME" = push ] && [ "$GITHUB_REF_NAME" = mainnet-transaction-journal-v1 ]; then
             message="$(git log -1 --format=%s)"
-            if [[ "$message" =~ ^Restart\ journal-enabled\ mainnet\ run\ ([0-9]+)$ ]]; then
+            if [[ "$message" =~ ^Restart\ journal-enabled\ mainnet\ run\ ([0-9]+)\ and\ publish\ recovered\ snapshot$ ]]; then
+              incumbent="${BASH_REMATCH[1]}"
+              [ "$(gh run view "$incumbent" --json status --jq .status)" = completed ] || { echo "Publication recovery requires terminated snapshot producer"; exit 1; }
+              export MAINNET_PUBLISH_SNAPSHOT_RUN="$incumbent"
+            elif [[ "$message" =~ ^Restart\ journal-enabled\ mainnet\ run\ ([0-9]+)$ ]]; then
               incumbent="${BASH_REMATCH[1]}"
               if [ "$(gh run view "$incumbent" --json status --jq .status)" != completed ]; then
                 gh run cancel "$incumbent"
