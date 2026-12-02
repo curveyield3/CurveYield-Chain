@@ -20,6 +20,9 @@ eth_getTransactionByHash eth_getTransactionByBlockNumberAndIndex
 eth_getTransactionByBlockHashAndIndex eth_getTransactionReceipt eth_getBlockReceipts
 eth_getLogs eth_call eth_estimateGas eth_createAccessList debug_traceTransaction""".split())
 
+# Reserve independent origin capacity for ordinary reads and signed writes.
+HEAVY_READS={"eth_getLogs","eth_getProof","eth_getBlockReceipts","debug_traceTransaction"}
+
 class JournalError(RuntimeError): pass
 
 def git(args,cwd=None,timeout=25):
@@ -52,6 +55,7 @@ class Journal:
         self.child=child
         self.work=pathlib.Path(temp)/"mainnet-journal"
         self.lock=threading.RLock()
+        self.heavy_reads=threading.BoundedSemaphore(2)
         self.admitting=False
         self.pending_update=None
         git(["fetch","--no-tags","--depth=1","origin","refs/heads/"+BRANCH])
@@ -82,6 +86,17 @@ class Journal:
                                  headers={"Content-Type":"application/json"})
         with urllib.request.urlopen(q,timeout=25) as r:
             return json.load(r)
+
+    def public_read(self,payload):
+        requests=payload if isinstance(payload,list) else [payload]
+        if not any(isinstance(r,dict) and r.get("method") in HEAVY_READS for r in requests):
+            return self.rpc(payload)
+        if not self.heavy_reads.acquire(timeout=5):
+            raise JournalError("Heavy RPC capacity busy; retry")
+        try:
+            return self.rpc(payload)
+        finally:
+            self.heavy_reads.release()
 
     def read(self,method,params):
         result=self.rpc({"jsonrpc":"2.0","id":1,"method":method,"params":params})
@@ -263,10 +278,10 @@ class Journal:
                             return err({},-32600,"Invalid Request")
                         if r.get("method")=="eth_sendRawTransaction":
                             return journal.write(r)
-                        if r.get("method") in READS: return journal.rpc(r)
+                        if r.get("method") in READS: return journal.public_read(r)
                         return err(r,-32601,"Method not found")
                     if all(isinstance(r,dict) and r.get("method") in READS for r in requests):
-                        answer=journal.rpc(payload)
+                        answer=journal.public_read(payload)
                     else:
                         answers=[one(r) for r in requests]
                         answer=answers if batch else answers[0]
@@ -280,6 +295,7 @@ class Journal:
                 except Exception:
                     self.send_error(503,"RPC unavailable")
         class Server(ThreadingHTTPServer):
+            request_queue_size=128
             daemon_threads=False
             block_on_close=True
         server=Server(("127.0.0.1",8449),Handler)
