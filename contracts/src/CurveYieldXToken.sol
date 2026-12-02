@@ -10,6 +10,8 @@ import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
 import {Ownable} from "@openzeppelin/contracts/access/Ownable.sol";
 import {ReentrancyGuard} from "@openzeppelin/contracts/utils/ReentrancyGuard.sol";
 
+interface IWrappedCYD { function deposit() external payable; }
+
 /// @notice ERC4626 proportional-share vault with configurable share fees.
 /// @dev Supports a conventional exact-transfer, non-rebasing ERC20 underlying.
 ///      Derived from the original SushiBar enter/leave share-accounting model:
@@ -22,6 +24,7 @@ contract CurveYieldXToken is ERC20, IERC4626, Ownable, ReentrancyGuard {
     uint8 private immutable _assetDecimals;
 
     address public feeRecipient;
+    address public gasFeeRecipient;
     address public bridgeGateway;
     address public l1Address;
     // Rates use 1/100,000 of the charged share amount.
@@ -58,7 +61,6 @@ contract CurveYieldXToken is ERC20, IERC4626, Ownable, ReentrancyGuard {
 
     error InvalidConfiguration();
     error InvalidRequest();
-    error NativeFeeFailed();
     error AssetTransferMismatch();
     error ZeroShares();
     error InsufficientShares();
@@ -67,6 +69,7 @@ contract CurveYieldXToken is ERC20, IERC4626, Ownable, ReentrancyGuard {
     event WithdrawFeeExemptionConfigured(address indexed holder, bool exempt);
     event RequestTermsConfigured(uint256 fee, uint64 delay, uint64 duration);
     event FeeRecipientConfigured(address indexed recipient);
+    event GasFeeRecipientConfigured(address indexed recipient);
     event BridgeGatewayConfigured(address indexed gateway);
     event BridgeCounterpartConfigured(address indexed counterpart);
     event PathConfigured(uint256 indexed id, address[] nodes);
@@ -92,6 +95,7 @@ contract CurveYieldXToken is ERC20, IERC4626, Ownable, ReentrancyGuard {
         _underlying = IERC20(address(underlying));
         _assetDecimals = underlying.decimals();
         feeRecipient = recipient_;
+        gasFeeRecipient = recipient_;
         _setRequestTerms(requestFee_, requestDelay_, requestDuration_);
         emit FeeRecipientConfigured(recipient_);
     }
@@ -270,6 +274,11 @@ contract CurveYieldXToken is ERC20, IERC4626, Ownable, ReentrancyGuard {
         feeRecipient = recipient;
         emit FeeRecipientConfigured(recipient);
     }
+    function setGasFeeRecipient(address recipient) external onlyOwner {
+        if (recipient == address(0)) revert InvalidConfiguration();
+        gasFeeRecipient = recipient;
+        emit GasFeeRecipientConfigured(recipient);
+    }
     /// @notice Set the canonical share escrow gateway; zero disables bridge burn interception.
     function setBridgeGateway(address gateway) external onlyOwner {
         bridgeGateway = gateway;
@@ -300,8 +309,13 @@ contract CurveYieldXToken is ERC20, IERC4626, Ownable, ReentrancyGuard {
         uint256 end = start + requestDuration;
         requests[msg.sender] = Request(from, to, start, end);
         if (msg.value != 0) {
-            (bool ok,) = payable(feeRecipient).call{value: msg.value}("");
-            if (!ok) revert NativeFeeFailed();
+            uint256 shares = previewDeposit(msg.value);
+            if (shares == 0) revert ZeroShares();
+            IWrappedCYD(address(_underlying)).deposit{value: msg.value}();
+            address recipient = gasFeeRecipient;
+            _mint(recipient, shares);
+            emit Deposit(msg.sender, recipient, msg.value, shares);
+            _burn(recipient, shares - shares / 2);
         }
         emit ExemptionRequested(msg.sender, from, to, start, end, msg.value);
     }
