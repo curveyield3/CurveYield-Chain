@@ -1,5 +1,5 @@
 # v34 — parent RPC compatibility and transport diagnostics
-name: CurveYield node handoff v35
+name: CurveYield node handoff v36
 run-name: ${{ github.event_name == 'workflow_dispatch' && inputs.profile == 'mainnet-startup' && format('CurveYield mainnet successor {0}/{1}/{2}', inputs.campaign, inputs.predecessor, inputs.stage) || github.workflow }}
 on:
   workflow_dispatch:

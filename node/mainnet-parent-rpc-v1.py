@@ -16,7 +16,7 @@ import itertools, json, os, re, threading, time, urllib.request, urllib.error
 from collections import deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-# Only documented Arbitrum HTTPS methods with published BlockPI RU prices.
+# Published BlockPI fixed-price methods; additional native methods verified through the Hub.
 # Archive-mode costs are represented in tenths of an RU: base * 13.
 BLOCKPI = {
     "eth_chainId":5,"eth_syncing":5,"net_version":5,"eth_blockNumber":10,
@@ -27,8 +27,12 @@ BLOCKPI = {
     "eth_getBlockByNumber":20,"eth_getBlockByHash":20,"eth_call":20,
     "eth_estimateGas":20,"eth_getTransactionByBlockHashAndIndex":30,
     "eth_getTransactionByBlockNumberAndIndex":30,"eth_getTransactionByHash":35,
-    "eth_getLogs":50,"eth_sendRawTransaction":200,
+    "eth_getLogs":50,"eth_sendRawTransaction":200,"eth_getBlockReceipts":150,
 }
+# Native BlockPI methods verified on Arbitrum; published unlisted-method pricing
+# is 5 RU per 250 bytes, multiplied by 1.3 in archive mode.
+BLOCKPI_SIZE = {"eth_getProof","eth_feeHistory","eth_maxPriorityFeePerGas",
+                "eth_createAccessList","eth_config"}
 DRPC = set(BLOCKPI) | {
     "eth_accounts","eth_getProof","eth_getBlockReceipts","eth_feeHistory",
     "eth_maxPriorityFeePerGas","eth_createAccessList","eth_protocolVersion",
@@ -75,6 +79,11 @@ class Endpoint:
         self.calls,self.units,self.batch=(
             (8 if SLOT==1 else 7,1500,750) if kind=="blockpi" else
             (9,180,2) if kind=="drpc" else (2,2,1))
+        # A native receipt request costs 195 RU in archive mode. Give
+        # opposite slots 200/100 RU on the two private keys, retaining
+        # the combined 300 RU/s limit on each endpoint during overlap.
+        if kind=="blockpi" and name in ("blockpi-1","blockpi-2"):
+            self.units=2000 if name==f"blockpi-{SLOT}" else 1000
         self.used=deque()
         self.rate_events=deque()
         self.cool=0
@@ -100,6 +109,10 @@ class Endpoint:
                 return None
             return 20 if m in DRPC else None
         if self.kind!="blockpi": return 1
+        if m in BLOCKPI_SIZE:
+            # Variable response size is unknown before transmission.
+            # Reserve the whole slot budget and settle actual bytes below.
+            return self.units
         if m not in BLOCKPI: return None
         if m=="eth_getLogs":
             p=(r.get("params") or [{}])[0]
@@ -224,9 +237,8 @@ class Router:
         return self.submit([r])[0].future.result(timeout=24)
 
     def block_receipts(self,r):
-        # dRPC documents block-number receipts. BlockPI documents block
-        # lookups and per-transaction receipts. Both are exact JSON-RPC
-        # equivalents when every receipt belongs to the requested block.
+        # Both block-number and block-hash native receipt calls succeeded
+        # on the configured BlockPI archive endpoint. Use native first.
         p=r.get("params",[])
         if len(p)!=1: return reply(r,-32602,"Expected one block identifier")
         ident=p[0]
@@ -237,22 +249,16 @@ class Router:
         by_hash=bool(re.fullmatch(r"0x[0-9a-fA-F]{64}",ident))
         if not by_hash and not re.fullmatch(r"0x[0-9a-fA-F]+|latest|earliest|safe|finalized|pending",ident):
             return reply(r,-32602,"Invalid block identifier")
-        # A native numeric receipt query is the most efficient form.
-        # If dRPC is cooling, use the documented primitive calls instead.
-        with self.cv:
-            now=time.monotonic()
-            native=any(e.kind=="drpc" and not e.disabled and now>=e.cool
-                       and "eth_getBlockReceipts" not in e.unsupported for e in self.endpoints)
-        if native and not by_hash and re.fullmatch(r"0x[0-9a-fA-F]+",ident):
-            direct=self.one(r,"eth_getBlockReceipts",[ident])
-            if "result" in direct: return direct
+        direct=self.one(r,"eth_getBlockReceipts",[ident])
+        if "result" in direct: return direct
+        # Only fall back to exact primitive reads after native providers fail.
         block=self.one(r,"eth_getBlockByHash" if by_hash else "eth_getBlockByNumber",[ident,False])
         if "error" in block or block.get("result") is None: return block
         b=block["result"]
         hashes=b.get("transactions")
         if not isinstance(hashes,list) or not b.get("hash"):
             return reply(r,-32002,"Parent block lacks transaction hashes")
-        if native and (by_hash or not re.fullmatch(r"0x[0-9a-fA-F]+",ident)):
+        if by_hash or not re.fullmatch(r"0x[0-9a-fA-F]+",ident):
             direct=self.one(r,"eth_getBlockReceipts",[b["number"]])
             result=direct.get("result")
             if isinstance(result,list) and len(result)==len(hashes) and all(
@@ -372,9 +378,14 @@ class Router:
             # completion; charge any additional observed BlockPI traffic.
             use[0]=now
             if p.kind=="blockpi" and not probe:
-                use[2]=sum(max(cost,13*BLOCKPI[t.request["method"]]*size_multiplier(
-                    t.request["method"],len(json.dumps(results.get(t.request["id"],{}),separators=(",",":")).encode())))
-                    for t,cost in group)
+                def billed(t,cost):
+                    m=t.request["method"]
+                    response_size=len(json.dumps(results.get(t.request["id"],{}),separators=(",",":")).encode())
+                    if m in BLOCKPI_SIZE:
+                        request_size=len(json.dumps(t.request,separators=(",",":")).encode())
+                        return max(cost,65*((request_size+response_size+249)//250))
+                    return max(cost,13*BLOCKPI[m]*size_multiplier(m,response_size))
+                use[2]=sum(billed(t,cost) for t,cost in group)
             if limited: p.limited(now,retry_after)
             if probe:
                 value=results.get(probe["id"],{}).get("result")
