@@ -1670,9 +1670,9 @@ jobs:
                 ) 2>&1 | tee evidence/cydx-reverse-build.log
                 python3 - <<'PY'
           import base64,gzip,hashlib,json,pathlib
-          prev=gzip.decompress(base64.b64decode(pathlib.Path("contracts/deployment/freezer-artifacts-v4.b64").read_bytes()))
-          assert hashlib.sha256(prev).hexdigest()=="39da860a5e09e41c872c6e950d4a8db5123083a106e9a6c9641648bac7b35150"
-          bundle={"MegaFreezerV8":json.loads(prev)["MegaFreezerV8"]}
+          prev=gzip.decompress(base64.b64decode(pathlib.Path("contracts/deployment/freezer-artifacts-v5.b64").read_bytes()))
+          assert hashlib.sha256(prev).hexdigest()=="ea823fc4a725f158268441ab3bb786e732eacb7681a58e6dd9b4684da36568d2"
+          bundle=json.loads(prev)
           def pack(c,r,refs):
               assert c.startswith("0x") and r.startswith("0x")
               bytes.fromhex(c[2:]);bytes.fromhex(r[2:])
@@ -1686,13 +1686,17 @@ jobs:
           targets={"CurveYieldXToken":"CurveYieldXToken.sol","CurveYieldXTokenExternal":"CurveYieldXTokenExternal.sol","Burner":"Burner.sol","SidechainFreezerV4":"SidechainFreezerV4.sol","ArbitrumFreezerReporterV9":"FreezerReporterV9.sol","CurveYieldFreezerReporterV9":"FreezerReporterV9.sol"}
           for name,file in targets.items():
               a=json.loads((root/file/(name+".json")).read_text())
-              bundle[name]=pack(a["bytecode"]["object"],a["deployedBytecode"]["object"],a["deployedBytecode"].get("immutableReferences",{}))
+              compiled=pack(a["bytecode"]["object"],a["deployedBytecode"]["object"],a["deployedBytecode"].get("immutableReferences",{}))
+              if name in ("CurveYieldXToken","CurveYieldXTokenExternal"):
+                  bundle[name]=compiled
+              else:
+                  assert bundle[name]==compiled, name+" changed unexpectedly"
           root=pathlib.Path("bridge/upstream/build/contracts/contracts/tokenbridge/ReverseGatewaysV1.sol")
           for name in ("CurveYieldL1ReverseGateway","CurveYieldL2ReverseGateway"):
               a=json.loads((root/(name+".json")).read_text())
-              bundle[name]=pack(a["bytecode"],a["deployedBytecode"],{})
+              assert bundle[name]==pack(a["bytecode"],a["deployedBytecode"],{}), name+" changed unexpectedly"
           raw=json.dumps(bundle,separators=(",",":")).encode()
-          pathlib.Path("evidence/freezer-artifacts-v5.json").write_bytes(raw)
+          pathlib.Path("evidence/freezer-artifacts-v6.json").write_bytes(raw)
           print("FREEZER_BUNDLE_SHA256="+hashlib.sha256(raw).hexdigest())
           data=base64.b64encode(gzip.compress(raw,mtime=0)).decode()
           for i in range(0,len(data),3000): print("FREEZER_BUNDLE_CHUNK="+data[i:i+3000])
