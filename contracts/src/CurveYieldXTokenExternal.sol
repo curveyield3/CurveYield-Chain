@@ -113,17 +113,18 @@ contract CurveYieldXTokenExternal is ERC20, Ownable {
     }
 
     function _update(address from, address to, uint256 value) internal override {
-        if (from == address(0) || to == address(0) || value == 0 || hasActiveExemption(from, to)) {
-            super._update(from, to, value);
-            return;
+        if (from != address(0) && to != address(0) && value != 0) {
+            uint256 tax1 = Math.mulDiv(value, transferTaxRate1, RATE_SCALE);
+            uint256 tax2 = Math.mulDiv(value, transferTaxRate2, RATE_SCALE);
+            if ((tax1 != 0 || tax2 != 0) && !hasActiveExemption(from, to)) {
+                uint256 balance = balanceOf(from);
+                if (balance < value) revert ERC20InsufficientBalance(from, balance, value);
+                if (tax1 != 0) super._update(from, taxRecipient1, tax1);
+                if (tax2 != 0) super._update(from, taxRecipient2, tax2);
+                value -= tax1 + tax2;
+                emit TransferCharges(from, to, tax1, tax2);
+            }
         }
-        uint256 balance = balanceOf(from);
-        if (balance < value) revert ERC20InsufficientBalance(from, balance, value);
-        uint256 tax1 = Math.mulDiv(value, transferTaxRate1, RATE_SCALE);
-        uint256 tax2 = Math.mulDiv(value, transferTaxRate2, RATE_SCALE);
-        if (tax1 != 0) super._update(from, taxRecipient1, tax1);
-        if (tax2 != 0) super._update(from, taxRecipient2, tax2);
-        super._update(from, to, value - tax1 - tax2);
-        if (tax1 != 0 || tax2 != 0) emit TransferCharges(from, to, tax1, tax2);
+        super._update(from, to, value);
     }
 }
