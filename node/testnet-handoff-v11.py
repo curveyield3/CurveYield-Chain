@@ -535,3 +535,5 @@ def driver_verify():
     put("handoff-result",{"chainId":7733,"first":a,"second":b,"release":rel,"promotion":pro,"passed":True})
 commands={"snapshot":create_snapshot,"wallet":wallet_init,"fund":fund,"init":init_node,"ready":mark_ready,"tx1":lambda:driver_tx(1),"tx2":lambda:driver_tx(2),"process":process,"standby":standby,"release":stop_a,"promote":promote,"verify":driver_verify}
 if __name__=="__main__": commands[sys.argv[1]]()
+
+# Restart trigger: activate journal RPC listener priority upgrade.
