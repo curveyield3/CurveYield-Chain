@@ -27,7 +27,7 @@ def hexcode(x):
 def compile_input(version,inp,cache):
     need(VERSION.fullmatch(version) is not None,"Exact release compiler required")
     version=version.removeprefix("v")
-    need(inp.get("language")=="Solidity" and isinstance(inp.get("sources"),dict),"Solidity standard JSON required")
+    need(inp.get("language") in ("Solidity","Yul") and isinstance(inp.get("sources"),dict),"Solidity or Yul standard JSON required")
     need(0<len(inp["sources"])<=400 and all(isinstance(v.get("content"),str) for v in inp["sources"].values()),"Every source must have literal content")
     need(len(json.dumps(inp).encode())<=1500000,"Input exceeds 1.5 MB")
     build=next((b for b in cache["manifest"]["builds"] if b["longVersion"]==version and not b.get("prerelease")),None)
@@ -38,7 +38,10 @@ def compile_input(version,inp,cache):
         need(hashlib.sha256(raw).hexdigest()==build["sha256"].removeprefix("0x"),"Official compiler SHA-256 mismatch")
         binary.write_bytes(raw);binary.chmod(0o555)
     settings=dict(inp.get("settings",{}))
-    settings["outputSelection"]={"*":{"*":["abi","metadata","evm.bytecode.object","evm.deployedBytecode.object","evm.deployedBytecode.immutableReferences"]}}
+    if inp["language"]=="Solidity":
+        settings["outputSelection"]={"*":{"*":["abi","metadata","evm.bytecode.object","evm.deployedBytecode.object","evm.deployedBytecode.immutableReferences"]}}
+    else:
+        settings["outputSelection"]={"*":{"*":["evm.bytecode.object","evm.deployedBytecode.object"]}}
     payload=dict(inp,settings=settings)
     cache_key=hashlib.sha256(json.dumps([version,payload],sort_keys=True).encode()).hexdigest()
     if cache_key in cache.setdefault("outputs",{}):return cache["outputs"][cache_key],build["sha256"]
@@ -82,7 +85,7 @@ def verify(request,cache):
         build=request
         try:
             candidate=read(SCAN+"contracts/"+address)["contract"]
-            if candidate["status"] in ("retained_compiler_artifact","verified_reference_creation"):known=candidate
+            if candidate["status"] in ("retained_compiler_artifact","verified_reference_creation","upstream_runtime_match","executable_match_metadata_differs"):known=candidate
         except Exception:pass
     inp,version,target=build["input"],build["version"],build["target"]
     path,name=target.rsplit(":",1)
@@ -108,7 +111,14 @@ def verify(request,cache):
     output,compiler_hash=compile_input(version,inp,cache)
     contract=output["contracts"][path][name]
     init=hexcode(contract["evm"]["bytecode"]["object"])
-    runtime=hexcode(contract["evm"]["deployedBytecode"]["object"])
+    deployed=contract["evm"].get("deployedBytecode",{})
+    runtime=hexcode(deployed.get("object",""))
+    if inp["language"]=="Yul" and not runtime:
+        # Both original 0.5.8 Yul proxies use this exact 14-byte
+        # constant-length CODECOPY/RETURN wrapper. Check the entire
+        # compiled creation input before accepting its returned code.
+        need(init.startswith("60") and init[4:28]=="80600e600039806000f350fe","Unsupported Yul deployment wrapper")
+        n=int(init[2:4],16);runtime=init[28:];need(len(runtime)==2*n,"Yul runtime length differs")
     need(init and runtime,"Empty compiler bytecode")
     actual=tx["input"].lower().removeprefix("0x")
     if child:
@@ -145,7 +155,7 @@ def verify(request,cache):
     expected=(retained or known or {}).get("constructorArguments")
     if expected is not None:need(args==expected.removeprefix("0x").lower(),"Constructor arguments mismatch")
     live=hexcode(current.removeprefix("0x"))
-    refs=[r for a in contract["evm"]["deployedBytecode"].get("immutableReferences",{}).values() for r in a]
+    refs=[r for a in deployed.get("immutableReferences",{}).values() for r in a]
     need(len(live)==len(runtime),"Runtime length mismatch")
     masked=runtime;observed=live
     for r in refs:
@@ -155,7 +165,7 @@ def verify(request,cache):
         observed=observed[:start]+"0"*length+observed[start+length:]
     need(masked==observed,"Compiled runtime mismatch outside declared immutable locations")
     need(rpc("eth_getBlockByNumber",receipt["blockNumber"],False)["hash"]==block["hash"] and rpc("eth_getCode",address,"latest").lower()==current.lower(),"Canonical state changed while compiling")
-    return {"schema":1,"chainId":7333,"address":address,"status":"exact_creation_and_runtime" if live==runtime else "exact_creation_runtime_immutables_normalized","version":version,"target":target,"compilerSha256":compiler_hash,"transactionHash":txhash,"blockNumber":receipt["blockNumber"],"blockHash":block["hash"],"runtimeSha256":sha(current.lower()),"creationBytecodeSha256":sha("0x"+init),"constructorArguments":args,"immutableRanges":refs,"historicalRuntimeChecked":historical_checked,"input":inp,"abi":contract["abi"],"metadata":json.loads(contract["metadata"]),"runId":os.environ["GITHUB_RUN_ID"],"sourceCommit":os.environ["GITHUB_SHA"],**({"childDeployment":child} if child else {})}
+    return {"schema":1,"chainId":7333,"address":address,"status":"exact_creation_and_runtime" if live==runtime else "exact_creation_runtime_immutables_normalized","version":version,"target":target,"compilerSha256":compiler_hash,"transactionHash":txhash,"blockNumber":receipt["blockNumber"],"blockHash":block["hash"],"runtimeSha256":sha(current.lower()),"creationBytecodeSha256":sha("0x"+init),"constructorArguments":args,"immutableRanges":refs,"historicalRuntimeChecked":historical_checked,"input":inp,"abi":contract.get("abi",[]),"metadata":json.loads(contract["metadata"]) if "metadata" in contract else None,"runId":os.environ["GITHUB_RUN_ID"],"sourceCommit":os.environ["GITHUB_SHA"],**({"childDeployment":child} if child else {})}
 def main():
     req=os.environ.get("VERIFY_REQUEST","scan/verification-requests/initial-v1.json")
     need(re.fullmatch(r"scan/verification-requests/[a-zA-Z0-9_-]+\.json",req) is not None,"Invalid request path")
