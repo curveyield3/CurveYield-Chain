@@ -49,7 +49,7 @@ async function freezerStep(storage,p,env,job,safe,dex,market){
  if(!j){
   const parentVault=p.config.parentVault?ensureAddress(p.config.parentVault):null,childVault=p.config.childVault?ensureAddress(p.config.childVault):null;
   demand(!parentVault,'New reverse-bridge jobs deploy a fresh Arbitrum counterpart token; leave the legacy parent field blank.');
-  const requestDelay=qty(p.config.requestDelay??'0').toString(),requestDuration=qty(p.config.requestDuration??'1').toString();
+  const requestDelay=qty(p.config.requestDelay??'120').toString(),requestDuration=qty(p.config.requestDuration??'180').toString();
   demand(BigInt(requestDuration)>0n&&BigInt(requestDuration)<(1n<<64n)&&BigInt(requestDelay)<(1n<<64n),'Invalid CYDx exemption time terms (seconds)');
   demand(BigInt(await jobRPC(env,'eth_chainId',[],'arbitrum'))===42161n&&BigInt(await jobRPC(env,'eth_chainId',[]))===7333n,'Wrong deployment networks');
   demand(BigInt(await fzRead(env,'arbitrum',FZ_ENDPOINT,'eid()'))===30110n,'Arbitrum Endpoint identity differs');
@@ -63,6 +63,7 @@ async function freezerStep(storage,p,env,job,safe,dex,market){
  if(j.phase==='complete')return json(freezerView(j));
  const feeEnabled=j.version>=6,reverse=j.version>=5,modern=j.version>=2,rewards=j.version>=3&&j.config.rewardUnlockTime!=null,names=reverse?['SidechainFreezerV4','ArbitrumFreezerReporterV9','CurveYieldFreezerReporterV9','MegaFreezerV8']:modern?['SidechainFreezerV3','ArbitrumFreezerReporterV8','CurveYieldFreezerReporterV8','MegaFreezerV8']:['SidechainFreezerV2','ArbitrumFreezerReporterV7','CurveYieldFreezerReporterV7','MegaFreezerV7'];
  const a=j.addresses,k=reverse?[-1,11,12,-2,13,0,1,2,3,4,5,14,15,6,7,8][j.cursor]:modern?[-2,-1,0,1,2,3,4,9,...(rewards?[10]:[]),5,6,7,8][j.cursor]:j.cursor,chain=[-2,0,1,4,6,7,9,10,11,13,14].includes(k)?'arbitrum':'curveyield';
+ const repairRegistration=reverse&&!!j.registration?.repair;
  if(reverse&&k===15){
   const parent=j.config.parentVault,child=j.config.childVault,pg=a.CurveYieldL1ReverseGateway,cg=a.CurveYieldL2ReverseGateway;
   const [pToken,pRoute,cToken,cRoute,canonicalGateway,canonicalCounterpart]=await Promise.all([
@@ -71,8 +72,18 @@ async function freezerStep(storage,p,env,job,safe,dex,market){
    dexRead(env,child,'bridgeGateway()'),dexRead(env,child,'l1Address()')]);
   const addr=v=>abiDecode(['address'],v)[0];
   demand(addr(pToken)===child&&addr(pRoute)===pg&&addr(canonicalGateway)===cg&&addr(canonicalCounterpart)===parent,'Canonical or parent bridge registration differs');
-  if(addr(cToken)!==child||addr(cRoute)!==cg){j.phase='awaiting-redemption';j.status='Reverse bridge registration tickets '+j.registration.tickets.join(', ')+' awaiting native redemption. Resume verification after redemption.';return save();}
-  j.registration.verified=true;j.receipts['Reverse bridge registration readback']={parentToken:parent,childToken:child,parentGateway:pg,childGateway:cg,tickets:j.registration.tickets};j.cursor++;j.phase='configured';j.status='Both reverse gateways and token-specific routes verified; preparing initial snapshot.';return save({cursorChanged:true});
+  if(addr(cToken)!==child||addr(cRoute)!==cg){
+   // Ticket 21 executed before journal replay restored the destination gateway.
+   if(!repairRegistration&&addr(cToken)===SAFE_ZERO&&addr(cRoute)===cg&&parent==='0xf8cc3a8dbc3d100a79d2eff4492c7b809837ec0b'&&child==='0xb63c69d13f3a3eeb44ae1a2aa4e2e0cb37c32ac4'&&cg==='0xeb5e92c354d9099c39a75ca988e18bb788ccae74'&&j.registration.tickets.join(',')==='21,22'){
+    const hash='0x96be6a7f2142aa4ccaa2699b6e71a1058b50bed6124cca9f5498f3f6d2f1b1b6';
+    const receipt=await jobRPC(env,'eth_getTransactionReceipt',[hash]);
+    if(receipt&&BigInt(receipt.status)===1n&&lower(receipt.to)===cg&&await jobRPC(env,'eth_getCode',[cg,receipt.blockNumber])==='0x'&&await jobRPC(env,'eth_getCode',[cg,'latest'])!=='0x'){
+     j.registration.repair={originalTicket:'21',originalRedemption:hash,ticket:null};j.parentTyped=null;j.parentSignature=null;j.cursor--;j.phase='running';j.status='Ticket 21 redeemed before gateway restoration. Authorize replacement token mapping only.';return save({cursorChanged:true});
+    }
+   }
+   j.phase='awaiting-redemption';j.status=repairRegistration?'Replacement CYDx token mapping ticket '+(j.registration.repair.ticket||'pending')+' awaiting child registration. Resume verification after redemption.':'Reverse bridge registration tickets '+j.registration.tickets.join(', ')+' awaiting native redemption. Resume verification after redemption.';return save();
+  }
+  j.registration.verified=true;j.receipts['Reverse bridge registration readback']={parentToken:parent,childToken:child,parentGateway:pg,childGateway:cg,tickets:[...j.registration.tickets,...(j.registration.repair?.ticket?[j.registration.repair.ticket]:[])]};j.cursor++;j.phase='configured';j.status='Both reverse gateways and token-specific routes verified; preparing initial snapshot.';return save({cursorChanged:true});
  }
  if(k===8){
   const block=reverse?await jobRPC(env,'eth_blockNumber',[]):'latest';
@@ -126,22 +137,25 @@ async function freezerStep(storage,p,env,job,safe,dex,market){
   if(!j.parentTyped||j.parentTyped.message.nonce!==nonce){j.parentSignature=null;
    const gas='500000',price=BigInt(await jobRPC(env,'eth_gasPrice',[])).toString(),fee=(BigInt(gas)*BigInt(price)).toString();
    const bal=BigInt(await fzRead(env,'arbitrum',FZ_CYD,'balanceOf(address)',[DEX_OLD_DAO]));
-   if(bal<2n*BigInt(fee)){j.phase='awaiting-funds';j.status='Arbitrum governance Safe needs '+(2n*BigInt(fee))+' CYD base units for the two registration retryables.';return save();}
+   const requiredFee=(repairRegistration?1n:2n)*BigInt(fee);
+   if(bal<requiredFee){j.phase='awaiting-funds';j.status='Arbitrum governance Safe needs '+requiredFee+' CYD base units for registration retryable gas.';return save();}
    const multi=SAFE_DEPLOY_V1.find(c=>c.name==='MultiSendCallOnly');
-   demand(safeHash(await jobRPC(env,'eth_getCode',[multi.address,'latest'],'arbitrum'))===multi.runtimeHash,'Arbitrum Safe MultiSendCallOnly runtime mismatch');
+   demand(safeHash(await jobRPC(env,'eth_getCode',[multi.canonical,'latest'],'arbitrum'))===multi.runtimeHash,'Arbitrum Safe MultiSendCallOnly runtime mismatch');
    const funding=callData('transfer(address,uint256)',[FZ_INBOX,fee]);
    const reg=fzRegisterData('forceRegisterTokenToL2(address[],address[],uint256,uint256,uint256,uint256)',j.config.parentVault,j.config.childVault,gas,price,fee);
    const route=fzRegisterData('setGateways(address[],address[],uint256,uint256,uint256,uint256)',j.config.parentVault,a.CurveYieldL1ReverseGateway,gas,price,fee);
-   const calls=[[FZ_CYD,funding],[FZ_EXEC,callData('executeCall(address,bytes)',[a.CurveYieldL1ReverseGateway,reg])],[FZ_CYD,funding],[FZ_EXEC,callData('executeCall(address,bytes)',[FZ_PARENT_ROUTER,route])]];
-   if(feeEnabled)calls.push([j.config.parentVault,callData('setTransferTaxes(address,uint16,address,uint16)',[a[names[0]],'0',a.Burner,'0'])]);
+   const calls=[[FZ_CYD,funding],[FZ_EXEC,callData('executeCall(address,bytes)',[a.CurveYieldL1ReverseGateway,reg])]];
+   if(!repairRegistration)calls.push([FZ_CYD,funding],[FZ_EXEC,callData('executeCall(address,bytes)',[FZ_PARENT_ROUTER,route])]);
+   if(feeEnabled&&!repairRegistration)calls.push([j.config.parentVault,callData('setTransferTaxes(address,uint16,address,uint16)',[a[names[0]],'0',a.Burner,'0'])]);
    const packed='0x'+calls.map(([to,data])=>'00'+to.slice(2)+word(0)+word((data.length-2)/2)+data.slice(2)).join('');
-   const message={to:multi.address,value:'0',data:callData('multiSend(bytes)',[packed]),operation:1,safeTxGas:'0',baseGas:'0',gasPrice:'0',gasToken:SAFE_ZERO,refundReceiver:SAFE_ZERO,nonce};
+   const message={to:multi.canonical,value:'0',data:callData('multiSend(bytes)',[packed]),operation:1,safeTxGas:'0',baseGas:'0',gasPrice:'0',gasToken:SAFE_ZERO,refundReceiver:SAFE_ZERO,nonce};
    j.parentTyped={types:{EIP712Domain:[{name:'chainId',type:'uint256'},{name:'verifyingContract',type:'address'}],SafeTx:DEX_SAFE_FIELDS.map((name,i)=>({name,type:DEX_SAFE_TYPES[i]}))},primaryType:'SafeTx',domain:{chainId:42161,verifyingContract:DEX_OLD_DAO},message};
    j.parentClaimHash=lower(await fzRead(env,'arbitrum',DEX_OLD_DAO,'getTransactionHash(address,uint256,bytes,uint8,uint256,uint256,uint256,address,address,uint256)',DEX_SAFE_FIELDS.map(x=>message[x])));
-   j.registration={gasLimit:gas,gasPrice:price,fee,tickets:[]};
+   if(repairRegistration)Object.assign(j.registration.repair,{gasLimit:gas,gasPrice:price,fee});
+   else j.registration={gasLimit:gas,gasPrice:price,fee,tickets:[]};
   }
   if(!j.parentSignature){
-   j.phase='claim-authorize';j.status='Authorize Arbitrum Safe CYDx-only reverse gateway and token registration.';
+   j.phase='claim-authorize';j.status=repairRegistration?'Authorize Arbitrum Safe replacement CYDx token mapping only.':'Authorize Arbitrum Safe CYDx-only reverse gateway and token registration.';
    if(!p.config.signature)return save({typed:j.parentTyped});
    const sig=p.config.signature;demand(/^0x[0-9a-f]{130}$/i.test(sig),'Expected 65-byte Safe signature');
    let v=parseInt(sig.slice(-2),16);if(v<2)v+=27;demand(v===27||v===28,'Invalid Safe signature recovery byte');
@@ -171,7 +185,7 @@ async function freezerStep(storage,p,env,job,safe,dex,market){
    id='Burner';artifact=(await freezerArtifacts(j.version))[id];
    data=artifact.creation+abiEncode(['address'],[j.config.parentVault]).slice(2);
   }else if(reverse&&k===14){
-   id='Register CYDx reverse bridge through Arbitrum Safe';to=DEX_OLD_DAO;
+   id=repairRegistration?'Repair CYDx token mapping through Arbitrum Safe':'Register CYDx reverse bridge through Arbitrum Safe';to=DEX_OLD_DAO;
    data=callData('execTransaction(address,uint256,bytes,uint8,uint256,uint256,uint256,address,address,bytes)',[...DEX_SAFE_FIELDS.slice(0,9).map(x=>j.parentTyped.message[x]),j.parentSignature]);
   }else if(k<0){
    const parent=k===-2,key=parent?'parentVault':'childVault',asset=parent?FZ_CYD:DEX_WCYD,owner=parent?lower(CONSOLE_OWNER):DEX_DAO;
@@ -283,7 +297,9 @@ async function freezerStep(storage,p,env,job,safe,dex,market){
   demand(rc.logs.some(l=>lower(l.address)===DEX_OLD_DAO&&lower(l.topics[0])===fzEvent('ExecutionSuccess(bytes32,uint256)')),'Arbitrum Safe execution did not succeed');
   if(feeEnabled)demand(abiDecode(['address'],await fzRead(env,'arbitrum',j.config.parentVault,'taxRecipient1()'))[0]===a[names[0]]&&abiDecode(['address'],await fzRead(env,'arbitrum',j.config.parentVault,'taxRecipient2()'))[0]===a.Burner&&BigInt(await fzRead(env,'arbitrum',j.config.parentVault,'transferTaxRate1()'))===0n&&BigInt(await fzRead(env,'arbitrum',j.config.parentVault,'transferTaxRate2()'))===0n,'Arbitrum transfer-tax configuration differs');
   const tickets=rc.logs.filter(l=>lower(l.address)===FZ_INBOX&&lower(l.topics[0])===fzEvent('InboxMessageDelivered(uint256,bytes)')).map(l=>BigInt(l.topics[1]).toString());
-  demand(tickets.length===2,'Expected two native registration tickets');j.registration.tickets=tickets;receipt.tickets=tickets;
+  demand(tickets.length===(repairRegistration?1:2),'Unexpected native registration ticket count');
+  if(repairRegistration)j.registration.repair.ticket=tickets[0];else j.registration.tickets=tickets;
+  receipt.tickets=tickets;
   demand(abiDecode(['address'],await fzRead(env,'arbitrum',a.CurveYieldL1ReverseGateway,'calculateL2TokenAddress(address)',[j.config.parentVault]))[0]===j.config.childVault&&abiDecode(['address'],await fzRead(env,'arbitrum',FZ_PARENT_ROUTER,'getGateway(address)',[j.config.parentVault]))[0]===a.CurveYieldL1ReverseGateway,'Arbitrum token-specific registration differs');
  }
  if(k===6)demand(BigInt(await fzRead(env,'arbitrum',FZ_CYD,'allowance(address,address)',[from,a[names[1]]]))===BigInt(j.fee),'Retryable gas allowance mismatch');
