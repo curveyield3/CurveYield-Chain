@@ -6,7 +6,6 @@ No testnet credentials, test transaction driver, or disposable parent.
 Actual execution is explicitly dispatched after deployment; never on push.
 """
 import atexit, copy, datetime, hashlib, importlib.util, json, os, pathlib, re, shutil, subprocess, sys, time
-import yaml
 from eth_account import Account
 from eth_abi import decode, encode
 from eth_utils import keccak, to_checksum_address
@@ -57,7 +56,6 @@ STATE=T/"mainnet-runtime"
 STATE.mkdir(mode=0o700,exist_ok=True)
 BASE=json.loads((HERE/"mainnet-private-v2.json").read_text())
 NITRO_IMAGE="offchainlabs/nitro-node:v3.12.4-960ca0a@sha256:bb490fc886460c57f8d10f0cd8df9fc2180ba790583f0c35d89302d954218017"
-ERPC_IMAGE="ghcr.io/erpc/erpc@sha256:1d0687aa7b8eb13253a5802e0d56e23a39a0add25b4defd22eeb4985ef654c5c"
 
 def addr(x): return prepare.address(x)
 def rpc(url,method,params=()): return h.rpc(url,method,params)
@@ -102,43 +100,20 @@ def pull_image(image):
             time.sleep(5*attempt)
 
 def start_parent():
-    # Reuse the existing eRPC candidate; remove the testnet network and
-    # unprovisioned private URL, without writing credentials to the repository.
-    router=yaml.safe_load((HERE.parent/"docs/parent-rpc-v2.yaml").read_text())
-    project=router["projects"][0]
-    project["networks"]=[n for n in project["networks"] if n["evm"]["chainId"]==42161]
-    selected=[]
-    private=os.environ.pop("BLOCKPI_ARBITRUM_ONE_RPC","").strip()
-    for u in project["upstreams"]:
-        if u["evm"]["chainId"]!=42161: continue
-        if u["id"]=="blockpi-one":
-            if not private: continue
-            u["endpoint"]=private
-        selected.append(u)
-    project["upstreams"]=selected
-    f=STATE/"erpc.yaml"
-    f.write_text(yaml.safe_dump(router,sort_keys=False))
-    f.chmod(0o444)
-    pull_image(ERPC_IMAGE)
-    h.shell("docker","run","-d","--name","cy-mainnet-parent","--network","host","--mount",f"type=bind,source={f},target=/root/erpc.yaml,readonly",ERPC_IMAGE)
+    # One parent router for Nitro and the existing handoff helpers.
+    with (E/"parent-rpc.log").open("a") as log:
+        proc=subprocess.Popen([sys.executable,str(HERE/"mainnet-parent-rpc-v1.py")],
+                              stdout=log,stderr=log,start_new_session=True)
+    (STATE/"parent-rpc.pid").write_text(str(proc.pid))
     def ready():
+        if proc.poll() is not None: raise SystemExit("Mainnet parent router exited")
         return True if h.num(RPC,"eth_chainId")==42161 else None
     h.wait("Arbitrum One parent routing",ready,pause=5)
 
 def verify_parent():
     h.chaincheck(RPC,42161)
-    # A public upstream can report an archive-token restriction as -32602
-    # (not retried by the router). Fall back to the already configured official
-    # Arbitrum endpoint for this historical read, preserving all receipt checks.
-    def factory_receipt():
-        for endpoint in (RPC,"https://arb1.arbitrum.io/rpc"):
-            try:
-                value=rpc(endpoint,"eth_getTransactionReceipt",[dep["transactionHash"]])
-                if value: return value
-            except (OSError,RuntimeError,ValueError) as e:
-                print("Historical factory receipt provider retry: "+type(e).__name__,flush=True)
-        return None
-    receipt=h.wait("Actual historical factory receipt",factory_receipt,pause=5)
+    receipt=h.wait("Actual historical factory receipt",
+                   lambda:rpc(RPC,"eth_getTransactionReceipt",[dep["transactionHash"]]),pause=5)
     tmp=STATE/"receipt.json"; tmp.write_text(json.dumps(receipt))
     actual=prepare.read_receipt(tmp,addr(p["factory"]),addr(dep["nativeToken"]),addr(roles["deploymentSender"]))
     if actual!=dep: raise SystemExit("Live factory receipt does not match deployment manifest")
@@ -562,8 +537,12 @@ def finish():
 
 def cleanup():
     # Do not print private configuration, environment, or full docker inspect.
-    subprocess.run(["docker","rm","-f",h.NODE,"cy-mainnet-parent"],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
-    for n in ("active.json","erpc.yaml"):
-        (STATE/n).unlink(missing_ok=True)
+    subprocess.run(["docker","rm","-f",h.NODE],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+    pid=STATE/"parent-rpc.pid"
+    if pid.exists():
+        try: os.kill(int(pid.read_text()),15)
+        except ProcessLookupError: pass
+        pid.unlink()
+    (STATE/"active.json").unlink(missing_ok=True)
 
 if __name__=="__main__": {"init":init,"activate":activate,"finish":finish,"cleanup":cleanup,"retry-successor":retry_successor}[sys.argv[1]]()

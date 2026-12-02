@@ -1,5 +1,5 @@
-# v30 — durable journal recovery and explicitly requested restart
-name: CurveYield node handoff v30
+# v31 — existing journal handoff with provider-budgeted parent RPC rotation
+name: CurveYield node handoff v31
 run-name: ${{ github.event_name == 'workflow_dispatch' && inputs.profile == 'mainnet-startup' && format('CurveYield mainnet successor {0}/{1}/{2}', inputs.campaign, inputs.predecessor, inputs.stage) || github.workflow }}
 on:
   workflow_dispatch:
@@ -217,6 +217,9 @@ jobs:
       - name: Verify real deployment and synchronize read-only observer
         env:
           BLOCKPI_ARBITRUM_ONE_RPC: ${{ secrets.BLOCKPI_ARBITRUM_ONE_RPC }}
+          DRPC_ARBITRUM: ${{ secrets.DRPC_ARBITRUM }}
+          BLOCKPI_RPC_ARBITRUM: ${{ secrets.BLOCKPI_RPC_ARBITRUM }}
+          BLOCKPI_RPC_ARBITRUM2: ${{ secrets.BLOCKPI_RPC_ARBITRUM2 }}
         run: |
           if [ "$GITHUB_EVENT_NAME" = push ] && [ "$GITHUB_REF_NAME" = mainnet-transaction-journal-v1 ]; then
             message="$(git log -1 --format=%s)"
@@ -257,8 +260,11 @@ jobs:
       - name: Stop runtime and remove private configuration
         if: always()
         run: |
-          docker rm -f cy-mainnet-handoff cy-mainnet-parent >/dev/null 2>&1 || true
-          rm -f "$RUNNER_TEMP/mainnet-runtime/active.json" "$RUNNER_TEMP/mainnet-runtime/erpc.yaml"
+          docker rm -f cy-mainnet-handoff >/dev/null 2>&1 || true
+          if [ -f "$RUNNER_TEMP/mainnet-runtime/parent-rpc.pid" ]; then
+            kill "$(cat "$RUNNER_TEMP/mainnet-runtime/parent-rpc.pid")" 2>/dev/null || true
+          fi
+          rm -f "$RUNNER_TEMP/mainnet-runtime/active.json" "$RUNNER_TEMP/mainnet-runtime/parent-rpc.pid"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
