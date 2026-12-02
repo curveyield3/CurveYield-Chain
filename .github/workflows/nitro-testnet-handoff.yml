@@ -1,4 +1,5 @@
 # v39 — single tracked successor; preparation at minute 315
+# Controlled replacement target: run 46948649963.
 name: CurveYield node handoff v39
 run-name: ${{ github.event_name == 'workflow_dispatch' && inputs.profile == 'mainnet-startup' && format('CurveYield mainnet successor {0}/{1}/{2}', inputs.campaign, inputs.predecessor, inputs.stage) || github.workflow }}
 on:
