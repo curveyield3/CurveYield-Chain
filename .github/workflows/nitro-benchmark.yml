@@ -1690,7 +1690,11 @@ jobs:
               if name in ("CurveYieldXToken","CurveYieldXTokenExternal"):
                   bundle[name]=compiled
               else:
-                  assert bundle[name]==compiled, name+" changed unexpectedly"
+                  # solc AST IDs may shift when unrelated contracts in the same build change.
+                  # Compare exact bytecode and immutable byte ranges, not AST IDs.
+                  def comparable(entry):
+                      return {**entry,"refs":sorted((ref["start"],ref["length"]) for group in entry["refs"].values() for ref in group)}
+                  assert comparable(bundle[name])==comparable(compiled), name+" changed unexpectedly"
           root=pathlib.Path("bridge/upstream/build/contracts/contracts/tokenbridge/ReverseGatewaysV1.sol")
           for name in ("CurveYieldL1ReverseGateway","CurveYieldL2ReverseGateway"):
               a=json.loads((root/(name+".json")).read_text())
