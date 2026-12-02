@@ -94,14 +94,15 @@ contract CYDxReverseQualificationV1 {
         }
         revert("missing exact retryable payload");
     }
-    function _register(address parent,address child,address token,address vault) private {
+    function _register(address parent,address child,address token,address vault,address burner) private {
         bytes memory a=abi.encodeCall(IReverseGateway.forceRegisterTokenToL2,(_single(token),_single(vault),GAS,PRICE,0,FEE));
         bytes memory b=abi.encodeCall(IReverseRouter.setGateways,(_single(token),_single(parent),GAS,PRICE,0,FEE));
         bytes memory funding=abi.encodeCall(IERC20.transfer,(INBOX,FEE));
         bytes memory packed=bytes.concat(_pack(address(CYD),funding),
             _pack(EXECUTOR,abi.encodeWithSignature("executeCall(address,bytes)",parent,a)),
             _pack(address(CYD),funding),
-            _pack(EXECUTOR,abi.encodeWithSignature("executeCall(address,bytes)",PARENT_ROUTER,b)));
+            _pack(EXECUTOR,abi.encodeWithSignature("executeCall(address,bytes)",PARENT_ROUTER,b)),
+            _pack(token,abi.encodeCall(CurveYieldXTokenExternal.setTransferTaxes,(SAFE,uint16(0),burner,uint16(0)))));
         bytes memory sig=abi.encodePacked(bytes32(uint256(uint160(OWNER))),bytes32(0),uint8(1));
         vm.recordLogs();
         vm.prank(OWNER);
@@ -111,6 +112,7 @@ contract CYDxReverseQualificationV1 {
         _ticket(logs,CHILD_ROUTER,abi.encodeCall(IReverseRouter.setGateway,(_single(token),_single(child))));
         require(IReverseGateway(parent).calculateL2TokenAddress(token)==vault);
         require(IReverseRouter(PARENT_ROUTER).getGateway(token)==parent);
+        require(CurveYieldXTokenExternal(token).taxRecipient1()==SAFE && CurveYieldXTokenExternal(token).taxRecipient2()==burner);
     }
 
     function testParentSafeRegistrationAndBurnerTicket() public {
@@ -120,10 +122,10 @@ contract CYDxReverseQualificationV1 {
         ReverseGatewayDeployer deployer=new ReverseGatewayDeployer();
         address parent=deployer.deploy(bytes.concat(vm.getCode("out-legacy/CurveYieldL1ReverseGateway.json"),abi.encode(child,PARENT_ROUTER,INBOX,EXECUTOR)));
         require(IReverseGateway(parent).counterpartGateway()==child && IReverseGateway(parent).router()==PARENT_ROUTER && IReverseGateway(parent).owner()==EXECUTOR);
-        CurveYieldXTokenExternal token=new CurveYieldXTokenExternal(parent,vault);
+        CurveYieldXTokenExternal token=new CurveYieldXTokenExternal(parent,vault,SAFE,0,1);
         Burner burner=new Burner(ICYDxBridgeToken(address(token)));
         vm.expectRevert(); burner.bridgeBurn(GAS,PRICE);
-        _register(parent,child,address(token),vault);
+        _register(parent,child,address(token),vault,address(burner));
         vm.mockCall(BRIDGE,abi.encodeWithSignature("activeOutbox()"),abi.encode(OUTBOX));
         vm.mockCall(OUTBOX,abi.encodeWithSignature("l2ToL1Sender()"),abi.encode(child));
         bytes memory mintPayload=abi.encodeWithSignature("finalizeInboundTransfer(address,address,address,uint256,bytes)",address(token),address(this),address(this),100 ether,abi.encode(uint256(0),bytes("")));
@@ -156,11 +158,11 @@ contract CYDxReverseQualificationV1 {
         ReverseGatewayDeployer parentDeployer=new ReverseGatewayDeployer();
         address parent=parentDeployer.deploy(bytes.concat(vm.getCode("out-legacy/CurveYieldL1ReverseGateway.json"),abi.encode(child,PARENT_ROUTER,INBOX,EXECUTOR)));
         require(IReverseGateway(parent).counterpartGateway()==child && IReverseGateway(parent).router()==PARENT_ROUTER && IReverseGateway(parent).owner()==EXECUTOR);
-        CurveYieldXTokenExternal token=new CurveYieldXTokenExternal(parent,address(vault));
+        CurveYieldXTokenExternal token=new CurveYieldXTokenExternal(parent,address(vault),SAFE,0,1);
         Burner burner=new Burner(ICYDxBridgeToken(address(token)));
         require(address(burner.cydx())==address(token) && burner.BURN_DESTINATION()==DEAD);
         vm.expectRevert(); burner.bridgeBurn(GAS,PRICE);
-        _register(parent,child,address(token),address(vault));
+        _register(parent,child,address(token),address(vault),address(burner));
         vm.selectFork(childFork);
         require(childDeployer.deploy(bytes.concat(vm.getCode("out-legacy/CurveYieldL2ReverseGateway.json"),abi.encode(parent,CHILD_ROUTER)))==child);
         require(IReverseGateway(child).counterpartGateway()==parent && IReverseGateway(child).router()==CHILD_ROUTER);
