@@ -161,7 +161,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 360
     concurrency:
-      group: ${{ github.event_name == 'push' && github.ref == 'refs/heads/mainnet-transaction-journal-v1' && startsWith(github.event.head_commit.message, 'Restart journal-enabled mainnet run ') && 'curveyield-7333-journal-restart' || format('curveyield-7333-startup-{0}', inputs.stage || '1') }}
+      group: ${{ ((github.event_name == 'push' && github.ref == 'refs/heads/mainnet-transaction-journal-v1' && startsWith(github.event.head_commit.message, 'Restart journal-enabled mainnet run ')) || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/mainnet-transaction-journal-v1' && inputs.profile == 'mainnet-startup' && inputs.campaign == '' && inputs.predecessor == '0' && inputs.stage == '1')) && 'curveyield-7333-journal-restart' || format('curveyield-7333-startup-{0}', inputs.stage || '1') }}
       cancel-in-progress: ${{ github.event_name == 'push' && github.ref == 'refs/heads/mainnet-transaction-journal-v1' && startsWith(github.event.head_commit.message, 'Restart journal-enabled mainnet run ') }}
     permissions:
       contents: write
@@ -221,9 +221,10 @@ jobs:
           BLOCKPI_RPC_ARBITRUM: ${{ secrets.BLOCKPI_RPC_ARBITRUM }}
           BLOCKPI_RPC_ARBITRUM2: ${{ secrets.BLOCKPI_RPC_ARBITRUM2 }}
         run: |
-          if [ "$GITHUB_EVENT_NAME" = push ] && [ "$GITHUB_REF_NAME" = mainnet-transaction-journal-v1 ]; then
+          # Manual fresh-start dispatch on the restart-marked branch is the same restart path.
+          if [ "$GITHUB_REF_NAME" = mainnet-transaction-journal-v1 ] && { [ "$GITHUB_EVENT_NAME" = push ] || { [ "$GITHUB_EVENT_NAME" = workflow_dispatch ] && [ "$PREDECESSOR" = 0 ] && [ "$STAGE" = 1 ] && [ "$CAMPAIGN" = "$GITHUB_RUN_ID" ]; }; }; then
             message="$(git log -1 --format=%s)"
-            if [[ "$message" =~ ^Restart\ journal-enabled\ mainnet\ run\ ([0-9]+)\ and\ publish\ recovered\ snapshot$ ]]; then
+            if [[ "$message" =~ ^Restart\ journal-enabled\ mainnet\ run\ ([0-9]+)\ and\ publish\ recovered\ snapshot$ ]] && [ "$GITHUB_EVENT_NAME" = push ]; then
               incumbent="${BASH_REMATCH[1]}"
               [ "$(gh run view "$incumbent" --json status --jq .status)" = completed ] || { echo "Publication recovery requires terminated snapshot producer"; exit 1; }
               export MAINNET_PUBLISH_SNAPSHOT_RUN="$incumbent"
