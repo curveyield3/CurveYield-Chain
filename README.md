@@ -8,6 +8,8 @@ EVM-compatible optimistic L3 development using upstream Arbitrum Nitro / Orbit. 
 
 ## Documentation
 
+- [Mainnet contract registry v1 — Arbitrum One and CurveYield addresses and purposes](docs/contract-registry-v1.md)
+
 The complete project plan, architecture, research, benchmark measurements, recovery evidence and pending milestones are maintained in [docs/](docs/README.md).
 
 - [Master plan and architecture](docs/master-plan-v22.md)
