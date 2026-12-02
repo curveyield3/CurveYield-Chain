@@ -138,7 +138,8 @@ class Endpoint:
         elif isinstance(out,dict): out=[out]
         if not isinstance(out,list): return {},False,0
         result={x.get("id"):x for x in out if isinstance(x,dict) and ("result" in x or "error" in x)}
-        return result,any(rate_error(x) for x in result.values()),retry_after
+        return result,any(rate_error(x) or (self.kind=="drpc" and
+                          (x.get("error") or {}).get("code") in (15,31)) for x in result.values()),retry_after
 
 class Task:
     def __init__(self,request):
@@ -182,6 +183,91 @@ class Router:
             self.pending.extend(tasks)
             self.cv.notify()
         return tasks
+
+    def one(self,request,method=None,params=None):
+        r={**request}
+        if method is not None: r.update(method=method,params=params)
+        return self.submit([r])[0].future.result(timeout=24)
+
+    def block_receipts(self,r):
+        # dRPC documents block-number receipts. BlockPI documents block
+        # lookups and per-transaction receipts. Both are exact JSON-RPC
+        # equivalents when every receipt belongs to the requested block.
+        p=r.get("params",[])
+        if len(p)!=1: return reply(r,-32602,"Expected one block identifier")
+        ident=p[0]
+        if isinstance(ident,dict):
+            ident=ident.get("blockHash",ident.get("blockNumber"))
+        if not isinstance(ident,str):
+            return reply(r,-32602,"Invalid block identifier")
+        by_hash=bool(re.fullmatch(r"0x[0-9a-fA-F]{64}",ident))
+        if not by_hash and not re.fullmatch(r"0x[0-9a-fA-F]+|latest|earliest|safe|finalized|pending",ident):
+            return reply(r,-32602,"Invalid block identifier")
+        # A native numeric receipt query is the most efficient form.
+        # If dRPC is cooling, use the documented primitive calls instead.
+        with self.cv:
+            now=time.monotonic()
+            native=any(e.kind=="drpc" and not e.disabled and now>=e.cool
+                       and "eth_getBlockReceipts" not in e.unsupported for e in self.endpoints)
+        if native and not by_hash and re.fullmatch(r"0x[0-9a-fA-F]+",ident):
+            direct=self.one(r,"eth_getBlockReceipts",[ident])
+            if "result" in direct: return direct
+        block=self.one(r,"eth_getBlockByHash" if by_hash else "eth_getBlockByNumber",[ident,False])
+        if "error" in block or block.get("result") is None: return block
+        b=block["result"]
+        hashes=b.get("transactions")
+        if not isinstance(hashes,list) or not b.get("hash"):
+            return reply(r,-32002,"Parent block lacks transaction hashes")
+        if native and (by_hash or not re.fullmatch(r"0x[0-9a-fA-F]+",ident)):
+            direct=self.one(r,"eth_getBlockReceipts",[b["number"]])
+            result=direct.get("result")
+            if isinstance(result,list) and len(result)==len(hashes) and all(
+                isinstance(x,dict) and x.get("blockHash")==b["hash"] and x.get("transactionHash")==h
+                for x,h in zip(result,hashes)):
+                return direct
+        # Feed the primitive receipt calls through the same scheduler, so
+        # BlockPI and dRPC can serve them simultaneously within their budgets.
+        tasks=self.submit([{**r,"method":"eth_getTransactionReceipt","params":[h]} for h in hashes])
+        results=[]
+        for h,t in zip(hashes,tasks):
+            item=t.future.result(timeout=24)
+            if "error" in item: return item
+            v=item.get("result")
+            if not isinstance(v,dict) or v.get("transactionHash")!=h or v.get("blockHash")!=b["hash"]:
+                return reply(r,-32002,"Receipt unavailable for exact requested block")
+            results.append(v)
+        return {"jsonrpc":"2.0","id":r.get("id"),"result":results}
+
+    def hash_logs(self,r):
+        # A block-hash filter cannot safely be reduced to a block-number
+        # query after a reorg. Reconstruct matching logs from exact receipts
+        # if the native hash-filter form is unavailable.
+        f=r["params"][0]
+        if "fromBlock" in f or "toBlock" in f:
+            return reply(r,-32602,"blockHash cannot be combined with a block range")
+        direct=self.one(r)
+        if isinstance(direct.get("result"),list) and all(
+            x.get("blockHash")==f["blockHash"] for x in direct["result"]):
+            return direct
+        receipts=self.block_receipts({**r,"method":"eth_getBlockReceipts","params":[f["blockHash"]]})
+        if "error" in receipts: return receipts
+        if receipts.get("result") is None:
+            return reply(r,-32000,"Unknown block")
+        addresses=f.get("address")
+        if isinstance(addresses,str): addresses=[addresses]
+        addresses={a.lower() for a in addresses} if addresses else None
+        topics=f.get("topics",[])
+        logs=[]
+        for receipt in receipts["result"]:
+            for log in receipt["logs"]:
+                if addresses is not None and log["address"].lower() not in addresses: continue
+                actual=log["topics"]
+                if len(actual)<len(topics): continue
+                if all(wanted is None or actual[i].lower() in
+                       [x.lower() for x in (wanted if isinstance(wanted,list) else [wanted])]
+                       for i,wanted in enumerate(topics)):
+                    logs.append(log)
+        return {"jsonrpc":"2.0","id":r.get("id"),"result":logs}
 
     def schedule(self):
         with self.cv:
@@ -265,13 +351,15 @@ class Router:
                 elif not limited: p.cool=now+2
             for t,_ in group:
                 r=results.get(t.request["id"])
-                if r is not None and not retryable(r):
+                limited_item=r is not None and (rate_error(r) or (p.kind=="drpc" and
+                             (r.get("error") or {}).get("code") in (15,31)))
+                if r is not None and not limited_item and not retryable(r):
                     t.finish(r)
                     continue
                 t.last=r or reply(t.original,-32002,"Parent upstream unavailable")
                 if r is not None and (r.get("error") or {}).get("code")==-32601:
                     p.unsupported.add(t.request["method"])
-                if not limited or (r is not None and not rate_error(r)):
+                if not limited or (r is not None and not limited_item):
                     t.tried.add(p.name)
                 self.pending.append(t)
             p.busy=False
@@ -301,12 +389,22 @@ class Handler(BaseHTTPRequestHandler):
             requests=payload if batch else [payload]
             if not requests or not all(isinstance(r,dict) and isinstance(r.get("method"),str) for r in requests):
                 raise ValueError("Invalid RPC request")
-            parts=[split_logs(r) for r in requests]
-            tasks=self.server.router.submit([r for part in parts for r in part])
-            responses=iter(t.future.result(timeout=24) for t in tasks)
+            router=self.server.router
+            def special(r):
+                if r["method"]=="eth_getBlockReceipts": return router.block_receipts
+                if r["method"]=="eth_getLogs" and r.get("params") and isinstance(r["params"][0],dict) and "blockHash" in r["params"][0]:
+                    return router.hash_logs
+                return None
+            work=[]
+            for r in requests:
+                handler=special(r)
+                work.append((r,handler,None if handler else router.submit(split_logs(r))))
             out=[]
-            for request,part in zip(requests,parts):
-                result=[next(responses) for _ in part]
+            for request,handler,tasks in work:
+                if handler:
+                    out.append(handler(request))
+                    continue
+                result=[t.future.result(timeout=24) for t in tasks]
                 if len(result)==1: out.append(result[0])
                 else:
                     failure=next((r for r in result if "error" in r),None)

@@ -1,5 +1,5 @@
-# v31 — existing journal handoff with provider-budgeted parent RPC rotation
-name: CurveYield node handoff v31
+# v32 — parent RPC equivalents within provider budgets
+name: CurveYield node handoff v32
 run-name: ${{ github.event_name == 'workflow_dispatch' && inputs.profile == 'mainnet-startup' && format('CurveYield mainnet successor {0}/{1}/{2}', inputs.campaign, inputs.predecessor, inputs.stage) || github.workflow }}
 on:
   workflow_dispatch:
