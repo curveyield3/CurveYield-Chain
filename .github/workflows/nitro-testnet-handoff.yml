@@ -1,6 +1,5 @@
-# v38 — explicit recovered snapshot publication and RPC priority restart
-# Operator restart request: 2026-12-02, predecessor run 46893169415.
-name: CurveYield node handoff v37
+# v39 — single tracked successor; preparation at minute 315
+name: CurveYield node handoff v39
 run-name: ${{ github.event_name == 'workflow_dispatch' && inputs.profile == 'mainnet-startup' && format('CurveYield mainnet successor {0}/{1}/{2}', inputs.campaign, inputs.predecessor, inputs.stage) || github.workflow }}
 on:
   workflow_dispatch:

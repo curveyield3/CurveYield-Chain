@@ -81,11 +81,11 @@ def record(name,obj,scope=RUN):
     h.publish(name+"-"+scope,obj)
     (E/(name+".json")).write_text(json.dumps(obj,indent=2)+"\n")
     return obj
-# Begin successor preparation three hours before the hosted limit. Preserve
-# the prior normal cutover at minute 270; reserve the last hour for the snapshot.
-DISPATCH_MINUTE=180
-HANDOFF_MINUTE=270
-SNAPSHOT_MINUTE=300
+# Prepare at 5h15; allow synchronization until 5h30 and reserve
+# the final 30 minutes for the clean snapshot and slot-B publication.
+DISPATCH_MINUTE=315
+HANDOFF_MINUTE=325
+SNAPSHOT_MINUTE=330
 
 def pull_image(image):
     # Pull separately so a transient registry failure cannot leave a partially
@@ -235,37 +235,99 @@ def successor_runs(predecessor,stage):
     return sorted((x for x in runs if x["display_title"]==title and x["head_sha"]==os.environ["GITHUB_SHA"]),
                   key=lambda x:x["id"])
 
+def successor_run(rid,predecessor,stage):
+    run=json.loads(h.gh("api",f"repos/{REPO}/actions/runs/{rid}"))
+    title=f"CurveYield mainnet successor {CAMPAIGN}/{predecessor}/{stage}"
+    if (str(run["id"])!=str(rid) or run["display_title"]!=title or
+        run["head_sha"]!=os.environ["GITHUB_SHA"] or
+        run["head_branch"]!=os.environ["GITHUB_REF_NAME"] or run["event"]!="workflow_dispatch"):
+        raise SystemExit("Successor workflow identity mismatch")
+    return run
+
+def dispatch_path(predecessor,stage):
+    return STATE/f"successor-dispatch-{predecessor}-{stage}.json"
+
+def save_dispatch(path,value):
+    tmp=path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(value))
+    tmp.replace(path)
+
+def tracked_successor(predecessor=RUN,stage=3-STAGE):
+    path=dispatch_path(predecessor,stage)
+    if not path.exists(): return None
+    state=json.loads(path.read_text())
+    if state["run_id"] is None:
+        # Recover a lost dispatch response only from an unambiguous new run.
+        # Empty/stale listings are never permission to issue another POST.
+        runs=[x for x in successor_runs(predecessor,stage)
+              if x["id"] not in state["previous_ids"]]
+        if len(runs)!=1: return None
+        state["run_id"]=str(runs[0]["id"])
+        save_dispatch(path,state)
+    return successor_run(state["run_id"],predecessor,stage)
+
 def dispatch(predecessor=RUN,stage=3-STAGE):
-    h.shell("gh","workflow","run","nitro-testnet-handoff.yml","--repo",REPO,
-            "--ref",os.environ["GITHUB_REF_NAME"],"-f","profile=mainnet-startup",
-            "-f","campaign="+CAMPAIGN,"-f","stage="+str(stage),"-f","predecessor="+predecessor,
-            "-f","mainnet_config="+CONFIG,"-f","mainnet_deployment="+DEPLOYMENT)
+    path=dispatch_path(predecessor,stage)
+    state=json.loads(path.read_text()) if path.exists() else {"attempts":0,"run_id":None}
+    if state["attempts"]:
+        previous=tracked_successor(predecessor,stage)
+        if not previous or previous["status"]!="completed" or previous["conclusion"]=="success":
+            return
+        if evidence("mainnet-activation-started",str(previous["id"])):
+            raise SystemExit("Previous successor acquired active authority")
+    if state["attempts"]>=2: return
+    existing=successor_runs(predecessor,stage)
+    live=[x for x in existing if x["status"]!="completed" and str(x["id"])!=RUN]
+    if live:
+        if len(live)==1:
+            save_dispatch(path,{"attempts":max(1,state["attempts"]),"run_id":str(live[0]["id"]),"previous_ids":[]})
+        return
+    ref=os.environ["GITHUB_REF_NAME"]
+    head=json.loads(h.gh("api",f"repos/{REPO}/git/ref/heads/{ref}"))
+    if head["object"]["sha"]!=os.environ["GITHUB_SHA"]:
+        raise SystemExit("Successor source revision changed; use controlled restart")
+    # Persist intent before the non-idempotent POST. A lost response must
+    # remain uncertain, never turn into another dispatch on a polling timer.
+    previous_ids={x["id"] for x in existing}
+    if state["attempts"]: previous_ids.add(previous["id"])
+    state={"attempts":state["attempts"]+1,"run_id":None,"previous_ids":sorted(previous_ids)}
+    save_dispatch(path,state)
+    response=json.loads(h.gh("api","-X","POST","-H","X-GitHub-Api-Version: 2026-03-10",
+        f"repos/{REPO}/actions/workflows/nitro-testnet-handoff.yml/dispatches",
+        "-f","ref="+ref,"-f","inputs[profile]=mainnet-startup",
+        "-f","inputs[campaign]="+CAMPAIGN,"-f","inputs[stage]="+str(stage),
+        "-f","inputs[predecessor]="+predecessor,"-f","inputs[mainnet_config]="+CONFIG,
+        "-f","inputs[mainnet_deployment]="+DEPLOYMENT))
+    rid=response["workflow_run_id"]
+    if not isinstance(rid,int) or rid<=0: raise ValueError("Invalid successor dispatch run ID")
+    state["run_id"]=str(rid)
+    save_dispatch(path,state)
+    print(f"Dispatched successor {rid}; monitoring that exact run",flush=True)
 
 def await_successor(cp):
-    last_dispatch=0
     reported=set()
     while elapsed()<SNAPSHOT_MINUTE*60:
         identity()
         try:
-            runs=successor_runs(RUN,3-STAGE)
-            live=[x for x in runs if x["status"]!="completed"]
-            for x in runs:
-                if x["status"]=="completed" and x["id"] not in reported:
-                    print(f"Successor {x['id']} completed: {x['conclusion']}",flush=True)
-                    reported.add(x["id"])
-            for x in live:
-                rid=str(x["id"])
-                v=evidence("mainnet-synced",rid)
-                if v:
-                    producer,sync=v
-                    if producer!=rid or sync["predecessor"]!=RUN or sync["block"]!=cp["block"] or sync["batch"]!=cp["batch"]:
-                        raise SystemExit("Replacement checkpoint mismatch")
-                    if elapsed()>=HANDOFF_MINUTE*60:
-                        return rid
-            if not live and time.monotonic()-last_dispatch>=90:
-                last_dispatch=time.monotonic()
+            run=tracked_successor()
+            if run:
+                rid=str(run["id"])
+                if run["status"]=="completed":
+                    if rid not in reported:
+                        print(f"Successor {rid} completed: {run['conclusion']}",flush=True)
+                        reported.add(rid)
+                    if run["conclusion"]!="success":
+                        dispatch()
+                else:
+                    v=evidence("mainnet-synced",rid)
+                    if v:
+                        producer,sync=v
+                        if producer!=rid or sync["predecessor"]!=RUN or sync["block"]!=cp["block"] or sync["batch"]!=cp["batch"]:
+                            raise SystemExit("Replacement checkpoint mismatch")
+                        if elapsed()>=HANDOFF_MINUTE*60:
+                            return rid
+            elif not dispatch_path(RUN,3-STAGE).exists():
                 dispatch()
-                print("Dispatched successor; monitoring its actual workflow state",flush=True)
         except (OSError,KeyError,ValueError,RuntimeError,subprocess.CalledProcessError) as e:
             print("Successor monitoring retry: "+str(e)[:160],flush=True)
         time.sleep(10)
@@ -295,6 +357,11 @@ def retry_successor():
         if time.monotonic()>=deadline:
             raise SystemExit("Incumbent still running; released snapshot remains preserved")
         time.sleep(10)
+    assigned=release[1].get("successor")
+    if assigned and assigned!=RUN:
+        current=successor_run(assigned,PREDECESSOR,STAGE)
+        if current["status"]!="completed" or current["conclusion"]=="success":
+            return
     if prior_activation(PREDECESSOR,STAGE):
         raise SystemExit("Another successor acquired active authority; recover that run instead")
     runs=successor_runs(PREDECESSOR,STAGE)
@@ -457,10 +524,9 @@ def init():
         # An assigned successor may be replaced only before activation.
         # An unassigned deadline release is safe for a synchronized successor
         # on this exact campaign/revision and alternating slot.
-        if not any(str(x["id"])==RUN for x in successor_runs(PREDECESSOR,STAGE)):
-            raise SystemExit("Successor workflow identity mismatch")
+        successor_run(RUN,PREDECESSOR,STAGE)
         if rel and rel["successor"] not in (None,RUN):
-            assigned=next((x for x in successor_runs(PREDECESSOR,STAGE) if str(x["id"])==rel["successor"]),None)
+            assigned=successor_run(rel["successor"],PREDECESSOR,STAGE)
             if not assigned or assigned["status"]!="completed" or assigned["conclusion"]=="success":
                 raise SystemExit("Assigned successor has not failed")
         if prior_activation(PREDECESSOR,STAGE):
@@ -584,13 +650,20 @@ def finish():
         f=h.wait("Slot B published final head",final)
         h.clean_stop()
     h.wait("Incumbent operational pending nonce drain",pending_clear)
-    record("mainnet-release",{"successor":state["successor"],"block":f["block"],"batch":f["batch"],
-          **({"snapshot":snapshot} if STAGE==1 else {}),
-          "elapsedSeconds":elapsed(),"dispatchToReleaseSeconds":time.time()-state["dispatchEpoch"]})
-    # If every candidate failed while the snapshot was being uploaded or
-    # slot B was publishing, a new candidate can consume the durable release.
-    if not any(x["status"]!="completed" for x in successor_runs(RUN,3-STAGE)):
+    # Resolve an actual terminal failure during snapshot/publication before
+    # releasing authority. After release only the failing successor retries.
+    assigned=state["successor"]
+    try:
         dispatch()
+        candidate=tracked_successor()
+        if candidate and candidate["status"]!="completed":
+            assigned=str(candidate["id"])
+    except (OSError,KeyError,ValueError,RuntimeError,subprocess.CalledProcessError) as e:
+        print("Final successor status unavailable: "+str(e)[:160],flush=True)
+    finally:
+        record("mainnet-release",{"successor":assigned,"block":f["block"],"batch":f["batch"],
+              **({"snapshot":snapshot} if STAGE==1 else {}),
+              "elapsedSeconds":elapsed(),"dispatchToReleaseSeconds":time.time()-state["dispatchEpoch"]})
 
 def cleanup():
     # Do not print private configuration, environment, or full docker inspect.
