@@ -53,7 +53,16 @@ def compile_input(version,inp,cache):
 def verify(request,cache):
     address=request["address"].lower();need(ADDR.fullmatch(address) is not None,"Invalid address")
     known=None
-    if "input" not in request:
+    # Reverify a replayed deployment using the exact previously accepted
+    # compiler input, transaction hash and constructor arguments. Do not
+    # depend on stale scanner indexing or the former runtime hash.
+    retained=None
+    if request.get("retainedRecord"):
+        retained=json.loads((ROOT/"verified"/(address+".json")).read_text())
+        need(retained.get("schema")==1 and retained.get("chainId")==7333 and retained.get("address")==address and retained.get("status") in ("exact_creation_and_runtime","exact_creation_runtime_immutables_normalized"),"Invalid retained compiler record")
+        request=dict(request,input=retained["input"],version=retained["version"],target=retained["target"],transactionHash=retained["transactionHash"])
+        build=request
+    elif "input" not in request:
         known=read(SCAN+"contracts/"+address)["contract"]
         need(known["status"] in ("retained_compiler_artifact","verified_reference_creation"),"Canonical retained deployment evidence not established")
         build=read(SCAN+"build/"+address)
@@ -75,10 +84,12 @@ def verify(request,cache):
     current=rpc("eth_getCode",address,"latest")
     need(current!="0x","Runtime unavailable")
     if known:need(sha(current.lower())==known["runtimeSha256"],"Scanner runtime evidence changed")
+    if retained and retained["blockHash"]==block["hash"] and retained["blockNumber"]==receipt["blockNumber"] and retained["runtimeSha256"]==sha(current.lower()):
+        return retained
     historical_checked=True
     try: historical=rpc("eth_getCode",address,receipt["blockNumber"])
     except ValueError as e:
-        if not known or "missing trie node" not in str(e):raise
+        if not (known or retained) or "missing trie node" not in str(e):raise
         historical_checked=False
         historical=None
     if historical_checked:need(current.lower()==historical.lower(),"Runtime changed since deployment")
@@ -91,12 +102,16 @@ def verify(request,cache):
     if tx.get("to") is None:
         need((receipt.get("contractAddress") or "").lower()==address,"Creation receipt address mismatch")
     else:
-        need(known and tx["to"].lower()=="0x4e59b44847b379578588920ca78fbf26c0b4956c" and known["status"]=="verified_reference_creation","Only direct creation or known canonical deterministic deployment supported")
-        need(known["creationSha256"]==sha(tx["input"].lower()),"Factory input evidence mismatch")
+        need(tx["to"].lower()=="0x4e59b44847b379578588920ca78fbf26c0b4956c" and ((known and known["status"]=="verified_reference_creation") or retained),"Only direct creation or known canonical deterministic deployment supported")
+        if retained:
+            # CREATE2 binds the exact salt and initcode to the destination.
+            # The original signed hash is unchanged; verify deployed runtime below.
+            need(txhash.lower()==retained["transactionHash"].lower(),"Retained factory transaction differs")
+        else:need(known["creationSha256"]==sha(tx["input"].lower()),"Factory input evidence mismatch")
         actual=actual[64:]
     need(actual.startswith(init),"Compiled creation bytecode mismatch: compiled "+str(len(init)//2)+" bytes; actual "+str(len(actual)//2)+" bytes; first differing byte "+str(next((i//2 for i,(a,b) in enumerate(zip(init,actual)) if a!=b),min(len(init),len(actual))//2)))
     args=actual[len(init):]
-    expected=(known or {}).get("constructorArguments")
+    expected=(retained or known or {}).get("constructorArguments")
     if expected is not None:need(args==expected.removeprefix("0x").lower(),"Constructor arguments mismatch")
     live=hexcode(current.removeprefix("0x"))
     refs=[r for a in contract["evm"]["deployedBytecode"].get("immutableReferences",{}).values() for r in a]
@@ -114,10 +129,32 @@ def main():
     req=os.environ.get("VERIFY_REQUEST","scan/verification-requests/initial-v1.json")
     need(re.fullmatch(r"scan/verification-requests/[a-zA-Z0-9_-]+\.json",req) is not None,"Invalid request path")
     request=json.loads(pathlib.Path(req).read_text())
-    jobs=request.get("contracts",[request]);need(1<=len(jobs)<=40,"Invalid batch size")
+    jobs=request.get("contracts",[request]);need(1<=len(jobs)<=40 or (40<len(jobs)<=100 and all(j.get("retainedRecord") for j in jobs)),"Invalid batch size")
     need(int(rpc("eth_chainId"),16)==7333,"Wrong RPC chain")
     results=ROOT/"verified";results.mkdir(exist_ok=True)
     report=[]
+    # Optional recovery audit of the actual canonical chain, not a new test.
+    # Compare every sender nonce with successful receipts in canonical blocks.
+    if request.get("recovery"):
+        audit=request["recovery"];first=int(audit["firstBlock"]);head=int(rpc("eth_blockNumber"),16)
+        sender=audit["sender"].lower();owner=audit["owner"].lower()
+        seen={};owner_rows=[]
+        for height in range(first,head+1):
+            block=rpc("eth_getBlockByNumber",hex(height),True)
+            need(block and int(block["number"],16)==height,"Recovery block unavailable")
+            for tx in block["transactions"]:
+                who=tx.get("from","").lower()
+                if who not in (sender,owner):continue
+                r=rpc("eth_getTransactionReceipt",tx["hash"])
+                need(r and r["blockHash"]==block["hash"] and r["status"]=="0x1","Recovery receipt failed or not canonical: "+tx["hash"])
+                item={"nonce":int(tx["nonce"],16),"hash":tx["hash"],"to":tx.get("to"),"valueWei":str(int(tx["value"],16)),"gasUsed":int(r["gasUsed"],16),"feeWei":str(int(r["gasUsed"],16)*int(r["effectiveGasPrice"],16)),"created":r.get("contractAddress"),"block":height}
+                if who==sender:
+                    need(item["nonce"] not in seen,"Duplicate Hub nonce")
+                    seen[item["nonce"]]=item
+                else:owner_rows.append(item)
+        need(set(seen)==set(range(int(audit["firstNonce"]),int(audit["endNonce"]))),"Recovered Hub nonce range differs")
+        need(seen[int(audit["firstNonce"])]["valueWei"]=="400000000000000000" and seen[int(audit["firstNonce"])]["to"].lower()==owner,"Owner funding differs")
+        print("RECOVERY_CANONICAL "+json.dumps({"hubReceipts":len(seen),"ownerReceipts":len(owner_rows),"ownerFunding":seen[int(audit["firstNonce"])],"hubFeesWei":str(sum(int(x["feeWei"]) for x in seen.values())),"ownerFeesWei":str(sum(int(x["feeWei"]) for x in owner_rows)),"ownerTransactions":owner_rows,"created":[x["created"] for x in seen.values() if x["created"]],"head":head}),flush=True)
     with tempfile.TemporaryDirectory() as d:
         cache={"dir":pathlib.Path(d),"manifest":read(BIN+"list.json")}
         for j in jobs:
