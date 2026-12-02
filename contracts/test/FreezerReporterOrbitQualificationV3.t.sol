@@ -87,7 +87,7 @@ contract FreezerReporterOrbitQualificationV3 {
         // code on the disposable fork; no production vault address is presumed.
         vm.prank(HOLDER);
         CYD.transfer(address(this),100 ether);
-        CurveYieldXTokenExternal token = new CurveYieldXTokenExternal(address(this),address(0x1234));
+        CurveYieldXTokenExternal token = new CurveYieldXTokenExternal(address(this),address(0x1234),address(this),0,1);
         token.bridgeMint(address(this),50 ether);
         SidechainFreezerV4 freezer = new SidechainFreezerV4(CYD,IERC20(address(token)));
         CYD.transfer(address(freezer),10 ether);
