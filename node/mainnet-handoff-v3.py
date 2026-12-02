@@ -408,6 +408,7 @@ def init():
                         print("Observer child head",h.num(CHILD,"eth_blockNumber"),
                               "syncing",rpc(CHILD,"eth_syncing"),"published",x,flush=True)
                         print((E/"parent-rpc.log").read_text()[-4000:],flush=True)
+                        subprocess.run(["docker","logs","--tail","15",h.NODE],check=False)
                     return None
                 if not pending_clear(): return None
                 if transition.get("checkpoint") and not match(transition["checkpoint"]): return None

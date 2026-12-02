@@ -389,7 +389,10 @@ class Router:
                 r=results.get(t.request["id"])
                 limited_item=r is not None and (rate_error(r) or (p.kind=="drpc" and
                              (r.get("error") or {}).get("code") in (15,31)))
-                if r is not None and not limited_item and not retryable(r):
+                # dRPC range/result caps and free-tier timeouts are
+                # provider-specific, not terminal errors for the caller.
+                provider_rejected=p.kind=="drpc" and r is not None and (r.get("error") or {}).get("code") in (35,38,40,46,48,51,29,13,1,2)
+                if r is not None and not limited_item and not provider_rejected and not retryable(r):
                     t.finish(r)
                     continue
                 t.last=r or reply(t.original,-32002,"Parent upstream unavailable")
