@@ -127,13 +127,13 @@ async function freezerStep(storage,p,env,job,safe,dex,market){
    const bal=BigInt(await fzRead(env,'arbitrum',FZ_CYD,'balanceOf(address)',[DEX_OLD_DAO]));
    if(bal<2n*BigInt(fee)){j.phase='awaiting-funds';j.status='Arbitrum governance Safe needs '+(2n*BigInt(fee))+' CYD base units for the two registration retryables.';return save();}
    const multi=SAFE_DEPLOY_V1.find(c=>c.name==='MultiSendCallOnly');
-   demand(safeHash(await jobRPC(env,'eth_getCode',[multi.address,'latest'],'arbitrum'))===multi.runtimeHash,'Arbitrum Safe MultiSendCallOnly runtime mismatch');
+   demand(safeHash(await jobRPC(env,'eth_getCode',[multi.canonical,'latest'],'arbitrum'))===multi.runtimeHash,'Arbitrum Safe MultiSendCallOnly runtime mismatch');
    const funding=callData('transfer(address,uint256)',[FZ_INBOX,fee]);
    const reg=fzRegisterData('forceRegisterTokenToL2(address[],address[],uint256,uint256,uint256,uint256)',j.config.parentVault,j.config.childVault,gas,price,fee);
    const route=fzRegisterData('setGateways(address[],address[],uint256,uint256,uint256,uint256)',j.config.parentVault,a.CurveYieldL1ReverseGateway,gas,price,fee);
    const calls=[[FZ_CYD,funding],[FZ_EXEC,callData('executeCall(address,bytes)',[a.CurveYieldL1ReverseGateway,reg])],[FZ_CYD,funding],[FZ_EXEC,callData('executeCall(address,bytes)',[FZ_PARENT_ROUTER,route])]];
    const packed='0x'+calls.map(([to,data])=>'00'+to.slice(2)+word(0)+word((data.length-2)/2)+data.slice(2)).join('');
-   const message={to:multi.address,value:'0',data:callData('multiSend(bytes)',[packed]),operation:1,safeTxGas:'0',baseGas:'0',gasPrice:'0',gasToken:SAFE_ZERO,refundReceiver:SAFE_ZERO,nonce};
+   const message={to:multi.canonical,value:'0',data:callData('multiSend(bytes)',[packed]),operation:1,safeTxGas:'0',baseGas:'0',gasPrice:'0',gasToken:SAFE_ZERO,refundReceiver:SAFE_ZERO,nonce};
    j.parentTyped={types:{EIP712Domain:[{name:'chainId',type:'uint256'},{name:'verifyingContract',type:'address'}],SafeTx:DEX_SAFE_FIELDS.map((name,i)=>({name,type:DEX_SAFE_TYPES[i]}))},primaryType:'SafeTx',domain:{chainId:42161,verifyingContract:DEX_OLD_DAO},message};
    j.parentClaimHash=lower(await fzRead(env,'arbitrum',DEX_OLD_DAO,'getTransactionHash(address,uint256,bytes,uint8,uint256,uint256,uint256,address,address,uint256)',DEX_SAFE_FIELDS.map(x=>message[x])));
    j.registration={gasLimit:gas,gasPrice:price,fee,tickets:[]};
