@@ -1670,8 +1670,8 @@ jobs:
                 ) 2>&1 | tee evidence/cydx-reverse-build.log
                 python3 - <<'PY'
           import base64,gzip,hashlib,json,pathlib
-          prev=gzip.decompress(base64.b64decode(pathlib.Path("contracts/deployment/freezer-artifacts-v5.b64").read_bytes()))
-          assert hashlib.sha256(prev).hexdigest()=="ea823fc4a725f158268441ab3bb786e732eacb7681a58e6dd9b4684da36568d2"
+          prev=gzip.decompress(base64.b64decode(pathlib.Path("contracts/deployment/freezer-artifacts-v6.b64").read_bytes()))
+          assert hashlib.sha256(prev).hexdigest()=="f75eb026ee0b8a80ec31aa3bbc871be58b02c85a956fae1de6404ba401b38785"
           bundle=json.loads(prev)
           def pack(c,r,refs):
               assert c.startswith("0x") and r.startswith("0x")
@@ -1700,7 +1700,7 @@ jobs:
               a=json.loads((root/(name+".json")).read_text())
               assert bundle[name]==pack(a["bytecode"],a["deployedBytecode"],{}), name+" changed unexpectedly"
           raw=json.dumps(bundle,separators=(",",":")).encode()
-          pathlib.Path("evidence/freezer-artifacts-v6.json").write_bytes(raw)
+          pathlib.Path("evidence/freezer-artifacts-v7.json").write_bytes(raw)
           print("FREEZER_BUNDLE_SHA256="+hashlib.sha256(raw).hexdigest())
           data=base64.b64encode(gzip.compress(raw,mtime=0)).decode()
           for i in range(0,len(data),3000): print("FREEZER_BUNDLE_CHUNK="+data[i:i+3000])
