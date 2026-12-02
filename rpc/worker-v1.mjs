@@ -1,6 +1,11 @@
-// CurveYield public L3 RPC adapter v1. No signer, storage, cache or scheduled work.
+// CurveYield public L3 RPC adapter v2. No signer, durable storage or scheduled work.
 // Until a verified origin is configured, the endpoint deliberately reports unavailable.
-const VERSION = "1";
+const VERSION = "2";
+// Best-effort isolate-local scalar caches; no request-scoped I/O is shared.
+const originStates = new Map();
+const HEALTH_TTL = 15000;
+const READ_TTL = new Map([["eth_chainId",15000],["net_version",15000],["eth_blockNumber",250],["eth_gasPrice",1000]]);
+const TRANSIENT = new Set([429,502,503,504]);
 const METHODS = new Set([
   "web3_clientVersion","net_version","net_listening","net_peerCount",
   "eth_chainId","eth_blockNumber","eth_syncing","eth_gasPrice","eth_maxPriorityFeePerGas",
@@ -32,26 +37,88 @@ function config(env,hostname) {
        !/^0x[1-9a-f][0-9a-f]*$/i.test(c.chainId) ||
        typeof c.accessClientId!=="string" || !c.accessClientId ||
        typeof c.accessClientSecret!=="string" || !c.accessClientSecret) return null;
+    const slot=hostname==="rpc.curveyield.org"?"mainnet":"testnet";
+    const key=JSON.stringify([c.url,c.chainId,c.accessClientId,c.accessClientSecret]);
+    let state=originStates.get(slot);
+    if(!state || state.key!==key) {
+      state={key,healthyUntil:0,reads:new Map()};
+      originStates.set(slot,state);
+    }
+    c.state=state;
     return c;
   } catch { return null; }
 }
-async function upstream(c,payload) {
-  const r=await fetch(c.url,{
-    method:"POST",redirect:"manual",signal:AbortSignal.timeout(12000),
-    headers:{"content-type":"application/json","CF-Access-Client-Id":c.accessClientId,
-      "CF-Access-Client-Secret":c.accessClientSecret},
-    body:JSON.stringify(payload)
-  });
-  if(!r.ok) { await r.body?.cancel(); throw Error("origin unavailable"); }
-  return await r.json();
-}
-async function ready(c) {
-  if(!c) return false;
+async function upstream(c,payload,deadline=Infinity) {
+  const timeout=Math.min(12000,deadline-Date.now());
+  if(timeout<=0) throw Error("origin deadline exceeded");
+  let r;
   try {
-    const r=await upstream(c,{jsonrpc:"2.0",id:"cy-chain-check",method:"eth_chainId",params:[]});
-    return r?.jsonrpc==="2.0" && r.id==="cy-chain-check" && typeof r.result==="string" &&
+    r=await fetch(c.url,{
+      method:"POST",redirect:"manual",signal:AbortSignal.timeout(timeout),
+      headers:{"content-type":"application/json","CF-Access-Client-Id":c.accessClientId,
+        "CF-Access-Client-Secret":c.accessClientSecret},
+      body:JSON.stringify(payload)
+    });
+  } catch {
+    throw Object.assign(Error("origin transport unavailable"),{retryable:true,delay:0});
+  }
+  if(!r.ok) {
+    const retryAfter=r.headers.get("retry-after");
+    const seconds=retryAfter===null?0:Number(retryAfter);
+    const delay=retryAfter===null?0:Number.isFinite(seconds)?Math.max(0,seconds*1000):Math.max(0,Date.parse(retryAfter)-Date.now());
+    const retryable=TRANSIENT.has(r.status);
+    await r.body?.cancel();
+    throw Object.assign(Error("origin unavailable"),{retryable,delay:Number.isFinite(delay)?delay:0});
+  }
+  try { return await r.json(); }
+  catch { throw Error("invalid origin response"); }
+}
+function invalidate(c) {
+  if(c) { c.state.healthyUntil=0; c.state.reads.clear(); }
+}
+async function retryDelay(e,attempt,deadline) {
+  if(!e.retryable || attempt>=2 || e.delay>2000) return false;
+  const delay=Math.max(e.delay,250*2**attempt)+Math.floor(Math.random()*100);
+  if(Date.now()+delay>=deadline) return false;
+  await new Promise(resolve=>setTimeout(resolve,delay));
+  return true;
+}
+async function ready(c,force,deadline) {
+  if(!c) return false;
+  if(!force && c.state.healthyUntil>Date.now()) return true;
+  try {
+    const r=await upstream(c,{jsonrpc:"2.0",id:"cy-chain-check",method:"eth_chainId",params:[]},deadline);
+    const ok=r?.jsonrpc==="2.0" && r.id==="cy-chain-check" && typeof r.result==="string" &&
       /^0x[0-9a-f]+$/i.test(r.result) && BigInt(r.result)===BigInt(c.chainId);
-  } catch { return false; }
+    if(ok) c.state.healthyUntil=Date.now()+HEALTH_TTL;
+    else invalidate(c);
+    return ok;
+  } catch(e) { invalidate(c); throw e; }
+}
+async function readyWithRetry(c,force,deadline) {
+  for(let attempt=0;;attempt++) {
+    try { return await ready(c,force,deadline); }
+    catch(e) { if(!await retryDelay(e,attempt,deadline)) return false; }
+  }
+}
+async function forwardRead(c,payload,deadline) {
+  for(let attempt=0;;attempt++) {
+    try { return await upstream(c,payload,deadline); }
+    catch(e) {
+      invalidate(c);
+      if(!await retryDelay(e,attempt,deadline) || !await readyWithRetry(c,true,deadline)) throw e;
+    }
+  }
+}
+function readKey(r) {
+  return READ_TTL.has(r.method) && (r.params===undefined || r.params.length===0)?r.method:null;
+}
+function cacheRead(c,key,result) {
+  if(!key || typeof result!=="string") return;
+  if(key==="net_version"? !/^\d+$/.test(result): !/^0x[0-9a-f]+$/i.test(result)) return;
+  if(key==="eth_chainId" && BigInt(result)!==BigInt(c.chainId)) { invalidate(c); return; }
+  if(key==="net_version" && BigInt(result)!==BigInt(c.chainId)) return;
+  c.state.reads.set(key,{result,until:Date.now()+READ_TTL.get(key)});
 }
 function valid(r) {
   return r && typeof r==="object" && !Array.isArray(r) && r.jsonrpc==="2.0" &&
@@ -64,7 +131,7 @@ export default {
     const c=config(env,u.hostname);
     if(request.method==="OPTIONS") return new Response(null,{status:204,headers});
     if(request.method==="GET" && (u.pathname==="/" || u.pathname==="/health")) {
-      const online=await ready(c);
+      const online=await readyWithRetry(c,true,Date.now()+12000);
       return json({service:"curveyield-l3-rpc",version:VERSION,network:u.hostname==="rpc.curveyield.org"?"mainnet":"testnet",
         status:online?"ready":"unavailable",chainId:online?c.chainId:null},online?200:503);
     }
@@ -102,20 +169,38 @@ export default {
       forward.push({i,r});
     }
     if(forward.length) {
-      if(!await ready(c)) {
+      const readOnly=forward.every(({r})=>r.method!=="eth_sendRawTransaction");
+      const deadline=Date.now()+12000;
+      if(!await readyWithRetry(c,!readOnly,deadline)) {
         for(const {i,r} of forward) if("id" in r) answers[i]=error(r.id,-32002,"L3 node unavailable");
         const out=answers.filter(x=>x!==undefined);
         return out.length?json(batch?out:out[0],503):new Response(null,{status:204,headers});
       }
-      // Single upstream submission; no automatic write retry or invented success.
-      // Unique internal IDs prevent collisions in client batches.
-      const payload=forward.map(({i,r})=>({jsonrpc:"2.0",id:i,method:r.method,params:r.params??[]}));
+      // Never replay a batch containing a write. Cache and coalesce only safe scalar reads.
+      const payload=[], aliases=new Map(), duplicates=new Map();
+      for(const {i,r} of forward) {
+        const key=readOnly?readKey(r):null;
+        const cached=key?c.state.reads.get(key):null;
+        if(cached && cached.until>Date.now()) {
+          if("id" in r) answers[i]={jsonrpc:"2.0",id:r.id,result:cached.result};
+          continue;
+        }
+        if(key && duplicates.has(key)) { aliases.set(i,duplicates.get(key)); continue; }
+        if(key) duplicates.set(key,i);
+        payload.push({jsonrpc:"2.0",id:i,method:r.method,params:r.params??[]});
+      }
       try {
-        const result=await upstream(c,batch?payload:payload[0]);
-        const responses=Array.isArray(result)?result:[result];
+        if(!readOnly) invalidate(c);
+        const result=payload.length?await (readOnly?forwardRead(c,batch?payload:payload[0],deadline):upstream(c,batch?payload:payload[0])):[];
+        if(!readOnly) invalidate(c);
+        const responses=new Map();
+        for(const x of Array.isArray(result)?result:[result])
+          if(x?.jsonrpc==="2.0" && !responses.has(x.id)) responses.set(x.id,x);
         for(const {i,r} of forward) {
+          if(answers[i]!==undefined) continue;
+          const answer=responses.get(aliases.get(i)??i);
+          if(readOnly && answer && Object.hasOwn(answer,"result")) cacheRead(c,readKey(r),answer.result);
           if(!("id" in r)) continue;
-          const answer=responses.find(x=>x?.jsonrpc==="2.0" && x.id===i);
           if(answer && Object.hasOwn(answer,"result")) answers[i]={jsonrpc:"2.0",id:r.id,result:answer.result};
           else if(answer?.error && Number.isInteger(answer.error.code)) {
             // Origin errors may include private endpoint details; do not expose them.
@@ -123,6 +208,7 @@ export default {
           } else answers[i]=error(r.id,-32002,"Origin response unavailable; transaction status may be unknown");
         }
       } catch {
+        invalidate(c);
         for(const {i,r} of forward) if("id" in r) answers[i]=error(r.id,-32002,"Origin response unavailable; transaction status may be unknown");
         const out=answers.filter(x=>x!==undefined);
         return out.length?json(batch?out:out[0],503):new Response(null,{status:204,headers});
