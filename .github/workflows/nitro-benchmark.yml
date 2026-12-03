@@ -1977,6 +1977,68 @@ jobs:
           print("Accepted v7 CYDx and Freezer creation bytecode reproduced exactly")
           PY
                 forge test --use 0.8.25 --evm-version cancun --via-ir --optimizer-runs 1 --skip WETH9.sol --match-path test/FraxtalCYDxQualificationV1.t.sol -vvv
+                # Execute the actual unsigned planner on disposable loopback forks, never on public RPCs.
+                cd ..
+                python3 - <<'PY'
+          import json,os,pathlib,subprocess,time
+          env=dict(os.environ)
+          urls={"arbitrum":"http://127.0.0.1:8545","fraxtal":"http://127.0.0.1:8546"}
+          owner="0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266"
+          verifier="0x70997970c51812dc3a010c7d01b50e0d17dc79c8"
+          cfg=json.load(open("bridge/fraxtal-cydx-config-v1.json"))
+          p=[]
+          def command(*args):
+              return subprocess.check_output(args,text=True,stderr=subprocess.STDOUT)
+          def rpc(n,*args):
+              return command("cast","rpc",*args,"--rpc-url",urls[n])
+          def send(t):
+              n=t["chain"]; u=urls[n]
+              assert u.startswith("http://127.0.0.1:")
+              args=["cast","send","--unlocked","--from",t["from"],"--rpc-url",u,"--json","--value",t["valueWei"]]
+              args+=["--create",t["data"]] if t["to"] is None else [t["to"],t["data"]]
+              r=json.loads(command(*args))
+              assert int(r["status"],16)==1,r
+              return r["transactionHash"]
+          def planner(mode):
+              f.write_text(json.dumps(d))
+              return json.loads(subprocess.check_output(["python3","bridge/deploy-fraxtal-cydx-v1.py",str(f),mode],text=True,env=env))
+          try:
+              for n,prefix,port in (("arbitrum","LZ_ARB",8545),("fraxtal","LZ_FRAX",8546)):
+                  p.append(subprocess.Popen(["anvil","--host","127.0.0.1","--port",str(port),"--fork-url",env[prefix+"_RPC"],"--fork-block-number",env[prefix+"_BLOCK"],"--chain-id",str(cfg["chains"][n]["chainId"])],stdout=open("evidence/fraxtal-script-"+n+".log","w"),stderr=subprocess.STDOUT))
+              for n in urls:
+                  for attempt in range(30):
+                      try:
+                          assert int(command("cast","chain-id","--rpc-url",urls[n]).strip())==cfg["chains"][n]["chainId"]
+                          break
+                      except (subprocess.CalledProcessError,AssertionError):
+                          time.sleep(1)
+                  else: raise RuntimeError("local fork unavailable")
+                  for a in {owner,cfg["existing"]["arbitrumOwner"],cfg["existing"]["reporterAdmin"]}:
+                      rpc(n,"anvil_impersonateAccount",a)
+                      rpc(n,"anvil_setBalance",a,hex(1000*10**18))
+              env.update(LZ_ARB_RPC=urls["arbitrum"],LZ_FRAX_RPC=urls["fraxtal"])
+              d={"chains":{n:{"owner":owner,"deployer":owner,"verifier":verifier,"confirmations":20,"dvnFeeWei":1,"executorFeeWei":1,"maxMessageSize":10000} for n in urls},"requestFeeWei":0,"receipts":{}}
+              f=pathlib.Path(os.environ["RUNNER_TEMP"])/"fraxtal-script-fixture.json"
+              for i in range(12):
+                  plan=planner("deploy")
+                  if plan.get("complete"): break
+                  d["receipts"][plan["step"]]=send(plan["transaction"])
+                  print("Script deployed:",plan["step"],flush=True)
+              else: raise RuntimeError("deployment did not complete")
+              for mode in ("configure","activate"):
+                  plan=planner(mode)
+                  for t in plan["transactions"]: send(t)
+                  assert not planner(mode)["transactions"],mode
+                  print("Script applied and read back:",mode,flush=True)
+              result=planner("verify")
+              assert result["verifiedConfigurationAndPeers"] and len(result["addresses"])==12
+              pathlib.Path("evidence/fraxtal-script-qualification.json").write_text(json.dumps({"result":result,"deploymentReceipts":d["receipts"]},indent=2))
+              print("Actual Fraxtal deployment and configuration script passed on isolated forks",flush=True)
+          finally:
+              for proc in p: proc.terminate()
+              for proc in p: proc.wait(timeout=15)
+          PY
+
               ) 2>&1 | tee evidence/compile.log
               ;;
             layerzero-bridge-v1)
