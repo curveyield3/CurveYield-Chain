@@ -2008,7 +2008,7 @@ jobs:
               return json.loads(subprocess.check_output(["python3","bridge/deploy-fraxtal-cydx-v1.py",str(f),mode],text=True,env=env))
           try:
               for n,prefix,port in (("arbitrum","LZ_ARB",8545),("fraxtal","LZ_FRAX",8546),("curveyield","LZ_CHILD",8547)):
-                  p.append(subprocess.Popen(["anvil","--host","127.0.0.1","--port",str(port),"--fork-url",env[prefix+"_RPC"],"--fork-block-number",env[prefix+"_BLOCK"],"--chain-id",str(chainids[n])],stdout=open("evidence/fraxtal-script-"+n+".log","w"),stderr=subprocess.STDOUT))
+                  p.append(subprocess.Popen(["anvil","--host","127.0.0.1","--port",str(port),"--fork-url",env[prefix+"_RPC"],"--fork-block-number",env[prefix+"_BLOCK"],"--chain-id",str(chainids[n])]+(["--hardfork","shanghai"] if n=="curveyield" else []),stdout=open("evidence/fraxtal-script-"+n+".log","w"),stderr=subprocess.STDOUT))
               for n in urls:
                   for attempt in range(30):
                       try:
@@ -2216,7 +2216,9 @@ jobs:
               proof={"burnAmount":str(burn_amount),"before":{k:str(v) for k,v in before.items()},"after":{k:str(v) for k,v in after.items()},"nativeTicket":matches[0],"nativePayload":payload,"transactions":trace,"simulation":"actual LayerZero PacketSent, impersonated external DVNs and local verifier; ArbSys stub and backed native initial mint; native retryable aliased finalization"}
               pathlib.Path("evidence/fraxtal-canonical-burn-v1.json").write_text(json.dumps(proof,indent=2))
               print("TRUE CANONICAL BURN VERIFIED "+json.dumps({k:proof[k] for k in ("burnAmount","before","after","nativeTicket")}),flush=True)
-
+          except subprocess.CalledProcessError as exc:
+              print("Fork command failure:",exc.output,flush=True)
+              raise
           finally:
               for proc in p: proc.terminate()
               for proc in p: proc.wait(timeout=15)
