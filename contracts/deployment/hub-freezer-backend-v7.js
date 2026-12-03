@@ -64,6 +64,7 @@ async function freezerStep(storage,p,env,job,safe,dex,market){
  const feeEnabled=j.version>=6,reverse=j.version>=5,modern=j.version>=2,rewards=j.version>=3&&j.config.rewardUnlockTime!=null,names=reverse?['SidechainFreezerV4','ArbitrumFreezerReporterV9','CurveYieldFreezerReporterV9','MegaFreezerV8']:modern?['SidechainFreezerV3','ArbitrumFreezerReporterV8','CurveYieldFreezerReporterV8','MegaFreezerV8']:['SidechainFreezerV2','ArbitrumFreezerReporterV7','CurveYieldFreezerReporterV7','MegaFreezerV7'];
  const a=j.addresses,k=reverse?[-1,11,12,-2,13,0,1,2,3,4,5,14,15,6,7,8][j.cursor]:modern?[-2,-1,0,1,2,3,4,9,...(rewards?[10]:[]),5,6,7,8][j.cursor]:j.cursor,chain=[-2,0,1,4,6,7,9,10,11,13,14].includes(k)?'arbitrum':'curveyield';
  const repairRegistration=reverse&&!!j.registration?.repair;
+ const safePublication=reverse&&(k===6||k===7)&&(!j.pending||j.pending.id==='Publish first aggregate snapshot through Arbitrum Safe');
  if(reverse&&k===15){
   const parent=j.config.parentVault,child=j.config.childVault,pg=a.CurveYieldL1ReverseGateway,cg=a.CurveYieldL2ReverseGateway;
   const [pToken,pRoute,cToken,cRoute,canonicalGateway,canonicalCounterpart]=await Promise.all([
@@ -164,6 +165,34 @@ async function freezerStep(storage,p,env,job,safe,dex,market){
    j.parentSignature=lower(sig.slice(0,-2)+v.toString(16));j.phase='running';await storage.put(stateKey,j);
   }
  }
+ if(safePublication&&!j.pending){
+  const nonce=BigInt(await fzRead(env,'arbitrum',DEX_OLD_DAO,'nonce()')).toString();
+  if(!j.publicationAuth||j.publicationAuth.typed.message.nonce!==nonce){
+   const [owners,threshold]=await Promise.all([fzRead(env,'arbitrum',DEX_OLD_DAO,'getOwners()'),fzRead(env,'arbitrum',DEX_OLD_DAO,'getThreshold()')]);
+   const o=abiDecode(['address[]'],owners)[0];
+   demand(BigInt(threshold)===1n&&o.length===1&&lower(o[0])===lower(CONSOLE_OWNER),'Arbitrum governance Safe owner configuration changed');
+   j.gasLimit='500000';j.gasPrice=BigInt(await jobRPC(env,'eth_gasPrice',[])).toString();j.fee=(BigInt(j.gasLimit)*BigInt(j.gasPrice)).toString();
+   const bal=BigInt(await fzRead(env,'arbitrum',FZ_CYD,'balanceOf(address)',[DEX_OLD_DAO]));
+   if(bal<BigInt(j.fee)){j.phase='awaiting-funds';j.status='Arbitrum governance Safe needs '+j.fee+' CYD base units for publication; balance '+bal;return save();}
+   const multi=SAFE_DEPLOY_V1.find(c=>c.name==='MultiSendCallOnly');
+   demand(safeHash(await jobRPC(env,'eth_getCode',[multi.canonical,'latest'],'arbitrum'))===multi.runtimeHash,'Arbitrum Safe MultiSendCallOnly runtime mismatch');
+   const calls=[[FZ_CYD,callData('approve(address,uint256)',[a[names[1]],j.fee])],[a[names[1]],callData('publish(uint256,uint256)',[j.gasLimit,j.gasPrice])]];
+   const packed='0x'+calls.map(([to,data])=>'00'+to.slice(2)+word(0)+word((data.length-2)/2)+data.slice(2)).join('');
+   const message={to:multi.canonical,value:'0',data:callData('multiSend(bytes)',[packed]),operation:1,safeTxGas:'0',baseGas:'0',gasPrice:'0',gasToken:SAFE_ZERO,refundReceiver:SAFE_ZERO,nonce};
+   const typed={types:{EIP712Domain:[{name:'chainId',type:'uint256'},{name:'verifyingContract',type:'address'}],SafeTx:DEX_SAFE_FIELDS.map((name,i)=>({name,type:DEX_SAFE_TYPES[i]}))},primaryType:'SafeTx',domain:{chainId:42161,verifyingContract:DEX_OLD_DAO},message};
+   const hash=lower(await fzRead(env,'arbitrum',DEX_OLD_DAO,'getTransactionHash(address,uint256,bytes,uint8,uint256,uint256,uint256,address,address,uint256)',DEX_SAFE_FIELDS.map(x=>message[x])));
+   j.publicationAuth={typed,hash,signature:null};
+  }
+  if(!j.publicationAuth.signature){
+   j.phase='claim-authorize';j.status='Authorize Arbitrum Safe snapshot publication using '+j.fee+' CYD base units from the Safe.';
+   if(!p.config.signature)return save({typed:j.publicationAuth.typed});
+   const sig=p.config.signature;demand(/^0x[0-9a-f]{130}$/i.test(sig),'Expected 65-byte Safe signature');
+   let v=parseInt(sig.slice(-2),16);if(v<2)v+=27;demand(v===27||v===28,'Invalid Safe signature recovery byte');
+   const recovered=await jobRPC(env,'eth_call',[{to:SAFE_SENTINEL,data:j.publicationAuth.hash+word(v)+sig.slice(2,130)},'latest'],'arbitrum');
+   demand(/^0x[0-9a-f]{64}$/i.test(recovered)&&lower('0x'+recovered.slice(-40))===lower(CONSOLE_OWNER),'Arbitrum Safe publication signature did not recover the owner');
+   j.publicationAuth.signature=lower(sig.slice(0,-2)+v.toString(16));j.phase='running';await storage.put(stateKey,j);
+  }
+ }
  if(!j.pending){
   const nonce=BigInt(await jobRPC(env,'eth_getTransactionCount',[from,'pending'],chain));
   if(chain==='curveyield')demand(nonce===BigInt(await jobRPC(env,'eth_getTransactionCount',[from,'latest'],chain)),'Wait for existing Hub signer transaction to settle');
@@ -208,7 +237,10 @@ async function freezerStep(storage,p,env,job,safe,dex,market){
   else if(k===10){id='Configure Arbitrum CYDx reward unlock time';to=j.config.parentVault;data=callData('setRewardUnlockTime(uint64)',[j.config.rewardUnlockTime]);}
   else if(k===4){id='Configure Arbitrum child receiver';to=a[names[1]];data=callData('setChildReceiver(address)',[a[names[2]]]);}
   else if(k===5){id='Configure MegaFreezer reporter through Safe';to=DEX_DAO;data=callData('execTransaction(address,uint256,bytes,uint8,uint256,uint256,uint256,address,address,bytes)',[...DEX_SAFE_FIELDS.slice(0,9).map(x=>j.typed.message[x]),j.claimSignature]);}
-  else{
+  else if(safePublication){
+   id='Publish first aggregate snapshot through Arbitrum Safe';to=DEX_OLD_DAO;
+   data=callData('execTransaction(address,uint256,bytes,uint8,uint256,uint256,uint256,address,address,bytes)',[...DEX_SAFE_FIELDS.slice(0,9).map(x=>j.publicationAuth.typed.message[x]),j.publicationAuth.signature]);
+  }else{
    if(!j.gasPrice){j.gasPrice=BigInt(await jobRPC(env,'eth_gasPrice',[])).toString();j.gasLimit='500000';j.fee=(BigInt(j.gasLimit)*BigInt(j.gasPrice)).toString();}
    const bal=BigInt(await fzRead(env,'arbitrum',FZ_CYD,'balanceOf(address)',[from]));
    if(bal<BigInt(j.fee)){if(k===6)j.gasPrice=null;j.phase='awaiting-funds';j.status='Contracts configured. Arbitrum wallet needs '+j.fee+' CYD base units for retryable gas; balance '+bal+'. Fund wallet and resume publication.';return save();}
@@ -236,6 +268,10 @@ async function freezerStep(storage,p,env,job,safe,dex,market){
    if(reverse&&k===14){
     if(await fzParentSafeCheck(env,a.CurveYieldL1ReverseGateway)!==j.parentTyped.message.nonce){j.pending=null;j.parentTyped=null;j.parentSignature=null;j.phase='running';j.status='Arbitrum Safe nonce changed; refresh authorization.';return save();}
     const sim=await jobRPC(env,'eth_call',[{from:t.from,to:t.to,data:t.data},'latest'],'arbitrum');demand(BigInt(sim)===1n,'Arbitrum Safe registration simulation failed');
+   }
+   if(safePublication){
+    if(BigInt(await fzRead(env,'arbitrum',DEX_OLD_DAO,'nonce()')).toString()!==j.publicationAuth.typed.message.nonce){j.pending=null;j.publicationAuth=null;j.phase='running';j.status='Arbitrum Safe nonce changed; refresh publication authorization.';return save();}
+    const sim=await jobRPC(env,'eth_call',[{from:t.from,to:t.to,data:t.data},'latest'],'arbitrum');demand(BigInt(sim)===1n,'Arbitrum Safe snapshot publication simulation failed');
    }
    j.phase='running';return save({walletTx:{to:t.to,data:t.data,nonce:hexQty(t.nonce)}});
   }
@@ -266,7 +302,7 @@ async function freezerStep(storage,p,env,job,safe,dex,market){
  const tx=rec.transaction,rc=rec.receipt;
  demand(fzMatch(tx,t)&&rc&&lower(tx.blockHash)===lower(rec.canonicalBlockHash),'Receipt does not match the prepared freezer operation');
  if(rec.state==='reverted'){
-  j.receipts[t.id+' reverted '+j.attempt]={hash:t.hash};j.pending=null;j.attempt++;j.phase='recover';j.status=t.id+' reverted. Retry after repairing the reported cause.';if(k===5){j.claimSignature=null;j.typed=null;}if(reverse&&k===14){j.parentSignature=null;j.parentTyped=null;}return save({retry:true});
+  j.receipts[t.id+' reverted '+j.attempt]={hash:t.hash};j.pending=null;j.attempt++;j.phase='recover';j.status=t.id+' reverted. Retry after repairing the reported cause.';if(k===5){j.claimSignature=null;j.typed=null;}if(reverse&&k===14){j.parentSignature=null;j.parentTyped=null;}if(safePublication)j.publicationAuth=null;return save({retry:true});
  }
  const receipt={hash:t.hash,nonce:t.nonce,block:rc.blockNumber};
  if(t.artifact){
@@ -302,13 +338,14 @@ async function freezerStep(storage,p,env,job,safe,dex,market){
   receipt.tickets=tickets;
   demand(abiDecode(['address'],await fzRead(env,'arbitrum',a.CurveYieldL1ReverseGateway,'calculateL2TokenAddress(address)',[j.config.parentVault]))[0]===j.config.childVault&&abiDecode(['address'],await fzRead(env,'arbitrum',FZ_PARENT_ROUTER,'getGateway(address)',[j.config.parentVault]))[0]===a.CurveYieldL1ReverseGateway,'Arbitrum token-specific registration differs');
  }
- if(k===6)demand(BigInt(await fzRead(env,'arbitrum',FZ_CYD,'allowance(address,address)',[from,a[names[1]]]))===BigInt(j.fee),'Retryable gas allowance mismatch');
- if(k===7){
+ if(k===6&&!safePublication)demand(BigInt(await fzRead(env,'arbitrum',FZ_CYD,'allowance(address,address)',[from,a[names[1]]]))===BigInt(j.fee),'Retryable gas allowance mismatch');
+ if(k===7||safePublication){
+  if(safePublication)demand(rc.logs.some(l=>lower(l.address)===DEX_OLD_DAO&&lower(l.topics[0])===fzEvent('ExecutionSuccess(bytes32,uint256)')),'Arbitrum Safe publication execution did not succeed');
   const l=rc.logs.find(l=>lower(l.address)===a[names[1]]&&lower(l.topics[0])===fzEvent('SnapshotPublished(uint256,uint256,uint256,uint256,uint256)'));
   demand(!!l,'Snapshot publication event missing');
   j.snapshot={nonce:BigInt(l.topics[1]).toString(),ticket:BigInt(l.topics[2]).toString(),values:abiDecode(['uint256','uint256','uint256'],l.data),block:rc.blockNumber};receipt.snapshot=j.snapshot;
  }
- j.receipts[t.id]=receipt;j.pending=null;j.cursor++;j.attempt=0;
+ j.receipts[t.id]=receipt;j.pending=null;j.cursor+=safePublication&&k===6?2:1;j.attempt=0;
  j.phase=k===5&&!reverse?'configured':'running';j.status=k===5?(reverse?'Canonical vault and MegaFreezer configured; authorize Arbitrum reverse bridge registration next.':modern?'All six contracts deployed or reused and linked; preparing initial snapshot.':'All four contracts deployed and linked; preparing initial snapshot.'):t.id+' verified.';
  return save({cursorChanged:true});
 }
