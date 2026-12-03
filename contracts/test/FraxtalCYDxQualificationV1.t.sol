@@ -251,6 +251,9 @@ contract FraxtalCYDxQualificationV1 {
         require(arbX.balanceOf(address(this))==userX+principal&&arbCYD.balanceOf(address(this))==userC+principal);
         require(arbX.balanceOf(address(ax))==escrowX+(20 ether-3.02 ether)-principal);
         require(arbCYD.balanceOf(address(ac))==escrowC+(20 ether-3.02 ether)-principal);
+        // Expire the earlier Burner delivery exemption before exercising two taxable payout legs.
+        (,,,uint256 expiry)=arbX.requests(address(ax));vm.warp(expiry);
+        require(!arbX.hasActiveExemption(address(ax),burner));
         // Exact bridge-fee net payouts remain intact with asymmetric existing transfer taxes.
         vm.prank(safe);arbX.setTransferTaxes(af,100,burner,50);
         uint256 a0=arbX.balanceOf(address(ax));
