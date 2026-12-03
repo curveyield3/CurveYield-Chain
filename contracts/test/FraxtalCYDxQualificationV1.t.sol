@@ -52,7 +52,7 @@ contract FraxtalCYDxQualificationV1 {
         s.dvn=new CurveYieldDVNV1(address(this),s.send,s.recv,s.remote,verifier,1);
         s.executor=new CurveYieldExecutorV1(address(this),s.send,s.remote,1);
         s.dvns=new address[](4);s.dvns[0]=a?address(uint160(0x002f55c492897526677c5b68fb199ea31e2c126416)):address(uint160(0x00cce466a522984415bc91338c232d98869193d46e));
-        s.dvns[1]=a?address(uint160(0x00eae839784e5f6c79bbaf34b6023a2f62e134ab39)):address(uint160(0x00c8b7744afd77c3eecf3103837a07584766a51a));
+        s.dvns[1]=a?address(uint160(0x00eae839784e5f6c79bbaf34b6023a2f62e134ab39)):address(uint160(0x00c8b7744afd77c3eecf310383837a07584766a51a));
         s.dvns[2]=address(uint160(0x00a7b5189bca84cd304d8553977c7c614329750d99));s.dvns[3]=address(s.dvn);
         for(uint256 i;i<4;i++)for(uint256 j=i+1;j<4;j++)if(s.dvns[i]>s.dvns[j]){(s.dvns[i],s.dvns[j])=(s.dvns[j],s.dvns[i]);}
         require(ep.isRegisteredLibrary(s.send)&&ep.isRegisteredLibrary(s.recv));
