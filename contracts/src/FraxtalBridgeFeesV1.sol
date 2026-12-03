@@ -52,7 +52,7 @@ abstract contract FraxtalBridgeFees is Ownable {
     }
 
     /// @notice ETH charge is payable as native ETH on Arbitrum, or ERC20 WETH on Fraxtal.
-    /// CYDx flat token fee is in share units, calibrated from the canonical vault's previewWithdraw.
+    /// CYDx flat token fee is in share units, calibrated from the canonical vault's convertToShares.
     function bridgeFees(address sender,uint256 gross) public view returns(uint256 ethFee,uint256 tokenFee) {
         if(!feeExempt[sender]){
             ethFee=bridgeEthFee;
@@ -87,8 +87,9 @@ contract FraxtalCYDAdapterV1 is CurveYieldOFTAdapterV1,FraxtalBridgeFees {
 
     function _debitView(uint256 amount,uint256 minimum,uint32 dstEid) internal view override returns(uint256 sent,uint256 received) {
         (,uint256 fee)=bridgeFees(msg.sender,amount);
-        if(fee>amount)revert InvalidBridgeFee();
+        if(fee!=0&&fee>=amount)revert InvalidBridgeFee();
         (,received)=super._debitView(amount-fee,minimum,dstEid);
+        if(fee!=0&&received==0)revert InvalidBridgeFee();
         sent=received+fee;
     }
     function _debit(address from,uint256 amount,uint256 minimum,uint32 dstEid) internal override returns(uint256 sent,uint256 received) {
@@ -108,8 +109,9 @@ contract FraxtalCYDOFTV1 is CurveYieldOFTV1,FraxtalBridgeFees {
 
     function _debitView(uint256 amount,uint256 minimum,uint32 dstEid) internal view override returns(uint256 sent,uint256 received) {
         (,uint256 fee)=bridgeFees(msg.sender,amount);
-        if(fee>amount)revert InvalidBridgeFee();
+        if(fee!=0&&fee>=amount)revert InvalidBridgeFee();
         (,received)=super._debitView(amount-fee,minimum,dstEid);
+        if(fee!=0&&received==0)revert InvalidBridgeFee();
         sent=received+fee;
     }
     function _debit(address from,uint256 amount,uint256 minimum,uint32 dstEid) internal override returns(uint256 sent,uint256 received) {

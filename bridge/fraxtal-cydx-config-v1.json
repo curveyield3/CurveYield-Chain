@@ -1,5 +1,5 @@
 {
-  "version": 2,
+  "version": 3,
   "existing": {
     "arbitrumCYD": "0xcd01ee483a91177dfd70e4feea4f9dfe150f3078",
     "arbitrumCYDx": "0xf8cc3a8dbc3d100a79d2eff4492c7b809837ec0b",
@@ -7,7 +7,8 @@
     "arbitrumReporter": "0x6375ac2fe22a5514d782c17008cbb72ee8b1e3a4",
     "arbitrumOwner": "0x47623c62f281807d615eeb4a2ceee9d97f9d3c49",
     "reporterAdmin": "0x9f2b20a772246960810045905b7daccf960ee288",
-    "canonicalVault": "0xb63c69d13f3a3eeb44ae1a2aa4e2e0cb37c32ac4"
+    "canonicalVault": "0xb63c69d13f3a3eeb44ae1a2aa4e2e0cb37c32ac4",
+    "arbitrumFreezer": "0x19ea806bd62cdb7d94fae372cc618381947e4c13"
   },
   "chains": {
     "arbitrum": {
@@ -43,5 +44,13 @@
   "requestDelay": 120,
   "requestDuration": 180,
   "freezerBundleSha256": "78cc3f3a9543ec96904706aeec61612af09412532d9cb9e8b4422bd5bc99ed0e",
-  "dependency": "9c741e7f9790639537b1710a203bcdfd73b0b9ac"
+  "dependency": "9c741e7f9790639537b1710a203bcdfd73b0b9ac",
+  "bridgeFees": {
+    "ethWei": "100000000000000",
+    "cydWei": "3000000000000000000",
+    "cydxShares": "3000000000000000000",
+    "bps": 10,
+    "safe": "0x47623c62f281807d615eeb4a2ceee9d97f9d3c49",
+    "fraxtalWeth": "0xa8a59d73388d0c4344a7b0ba287ddb654227c38a"
+  }
 }

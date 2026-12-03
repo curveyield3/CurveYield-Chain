@@ -23,6 +23,11 @@ S=D["chains"]
 S["arbitrum"]["owner"]=E["arbitrumOwner"]
 delay=D.get("requestDelay",M["requestDelay"])
 duration=D.get("requestDuration",M["requestDuration"])
+# Owner-configurable initial settings. CYDx flat amount is in canonical share units.
+F=dict(M["bridgeFees"]); F.update(D.get("bridgeFees",{}))
+for k in ("ethWei","cydWei","cydxShares","bps"): F[k]=int(F[k])
+if not 0<=F["bps"]<=10000 or any(not 0<=F[k]<2**256 for k in ("ethWei","cydWei","cydxShares")): raise ValueError("invalid bridge fees")
+F["safe"]=M["bridgeFees"]["safe"]
 
 def cast(*a):
     return subprocess.check_output(["cast",*map(str,a)],text=True).strip().lower()
@@ -80,6 +85,10 @@ num(delay,64);num(duration,64,True);num(D["requestFeeWei"],256)
 a=E["arbitrumCYDx"]; n="arbitrum"
 equal(read(n,a,"owner()"),peer(E["arbitrumOwner"]),"existing CYDx owner")
 equal(read(n,E["arbitrumBurner"],"cydx()"),peer(a),"existing Burner asset")
+# The designated Safe already receives Arbitrum public exemption fees; verify it remains so.
+for chain in C:
+    code(chain,F["safe"])
+code("fraxtal",M["bridgeFees"]["fraxtalWeth"])
 equal(read(n,C[n]["endpoint"],"delegates(address)",E["arbitrumReporter"]),peer(E["reporterAdmin"]),"existing reporter delegate")
 bundle=gzip.decompress(base64.b64decode((ROOT/"contracts/deployment/freezer-artifacts-v7.b64").read_text()))
 equal(hashlib.sha256(bundle).hexdigest(),M["freezerBundleSha256"],"accepted freezer bundle")
@@ -99,9 +108,9 @@ for n,c in C.items():
     deploy(n,p+"dvn",init("CurveYieldLayerZeroWorkersV1.sol","CurveYieldDVNV1","f(address,address,address,uint32,address,uint256)",s["owner"],c["send"],c["receive"],e,s["verifier"],s["dvnFeeWei"]))
     deploy(n,p+"executor",init("CurveYieldLayerZeroWorkersV1.sol","CurveYieldExecutorV1","f(address,address,uint32,uint256)",s["owner"],c["send"],e,s["executorFeeWei"]))
     if n=="arbitrum":
-        deploy(n,p+"cydApp",init("CurveYieldLayerZeroV1.sol","CurveYieldOFTAdapterV1","f(address,address,address)",E["arbitrumCYD"],c["endpoint"],s["owner"]))
+        deploy(n,p+"cydApp",init("FraxtalBridgeFeesV1.sol","FraxtalCYDAdapterV1","f(address,address,address)",E["arbitrumCYD"],c["endpoint"],s["owner"]))
     else:
-        deploy(n,p+"cydApp",init("CurveYieldLayerZeroV1.sol","CurveYieldOFTV1","f(string,string,address,address)","CurveYield","CYD",c["endpoint"],s["owner"]))
+        deploy(n,p+"cydApp",init("FraxtalBridgeFeesV1.sol","FraxtalCYDOFTV1","f(string,string,address,address)","CurveYield","CYD",c["endpoint"],s["owner"]))
     deploy(n,p+"cydxApp",init("CurveYieldCYDxFraxtalV1.sol","CurveYieldCYDxFraxtalGatewayV1","f(address,address,address,address,uint64,uint64)",c["endpoint"],s["owner"],E["arbitrumCYDx"],E["arbitrumBurner"],delay,duration))
 n="fraxtal"; c=C[n]; s=S[n]
 A["fraxtal_cydx"]=readaddr(n,A["fraxtal_cydxApp"],"token()")
@@ -179,8 +188,25 @@ if (read(n,token,"taxRecipient1()")!=peer(A["fraxtal_freezer"]) or read(n,token,
     configs.append(tx(n,owner,token,data("setTransferTaxes(address,uint16,address,uint16)",A["fraxtal_freezer"],rate1,A["fraxtal_burner"],rate2)))
 if (read(n,token,"requestFee()")!=word(D["requestFeeWei"]) or read(n,token,"requestDelay()")!=word(delay) or read(n,token,"requestDuration()")!=word(duration)):
     configs.append(tx(n,owner,token,data("setRequestTerms(uint256,uint64,uint64)",D["requestFeeWei"],delay,duration)))
+# Set only fee-related state on the fresh bridge apps and the existing token's native setter.
+for n in C:
+    owner=S[n]["owner"]
+    freezer=E["arbitrumFreezer"] if n=="arbitrum" else A["fraxtal_freezer"]
+    burner=E["arbitrumBurner"] if n=="arbitrum" else A["fraxtal_burner"]
+    token=E["arbitrumCYDx"] if n=="arbitrum" else A["fraxtal_cydx"]
+    if read(n,token,"gasFeeRecipient()")!=peer(F["safe"]):
+        configs.append(tx(n,owner,token,data("setGasFeeRecipient(address)",F["safe"])))
+    for key,flat in (("cydApp",F["cydWei"]),("cydxApp",F["cydxShares"])):
+        app=A[n+"_"+key]
+        if read(n,app,"feeFreezer()")!=peer(freezer) or read(n,app,"feeBurner()")!=peer(burner):
+            configs.append(tx(n,owner,app,data("setBridgeFeeRecipients(address,address)",freezer,burner)))
+        for account in (F["safe"],burner):
+            if read(n,app,"feeExempt(address)",account)!=word(1):
+                configs.append(tx(n,owner,app,data("setBridgeFeeExempt(address,bool)",account,"true")))
+        if (read(n,app,"bridgeEthFee()")!=word(F["ethWei"]) or read(n,app,"bridgeFlatTokenFee()")!=word(flat) or read(n,app,"bridgeFeeBps()")!=word(F["bps"])):
+            configs.append(tx(n,owner,app,data("setBridgeFees(uint256,uint256,uint16)",F["ethWei"],flat,F["bps"])))
 if mode=="configure":
-    emit({"phase":"configure","transactions":configs,"addresses":A,"readback":state});sys.exit(0)
+    emit({"phase":"configure","transactions":configs,"addresses":A,"readback":state,"bridgeFees":F});sys.exit(0)
 if configs: raise RuntimeError("configuration incomplete; run configure first")
 if mode=="activate":
     # Reporter peer is last: V9 blocks publication until the first snapshot arrives.
@@ -195,4 +221,4 @@ if mode=="report":
           "next":"Confirm LayerZero delivery and Arbitrum SnapshotAccepted; invoke existing Arbitrum reporter publish() with caller-funded CYD."})
 else:
     emit({"phase":"verify","verifiedConfigurationAndPeers":True,"addresses":A,"readback":state,
-          "operationalDeliveryVerified":False,"note":"Configuration only. Confirm first snapshot with CurveYield-only DVN delivery and actual four-DVN token delivery separately."})
+          "bridgeFees":F,"operationalDeliveryVerified":False,"note":"Configuration only. Confirm first snapshot with CurveYield-only DVN delivery and actual four-DVN token delivery separately."})

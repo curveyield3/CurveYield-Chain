@@ -1,6 +1,6 @@
 
-// Fraxtal extension configuration revision 2: port of the qualified unsigned deployment planner, using the existing Hub transaction coordinator.
-const FX_KEY='fraxtal-cydx-deployment-v1', FX_MANIFEST={"version":2,"existing":{"arbitrumCYD":"0xcd01ee483a91177dfd70e4feea4f9dfe150f3078","arbitrumCYDx":"0xf8cc3a8dbc3d100a79d2eff4492c7b809837ec0b","arbitrumBurner":"0x1deb3b12b8e6dd2180bacb843ac5e78cc8f16763","arbitrumReporter":"0x6375ac2fe22a5514d782c17008cbb72ee8b1e3a4","arbitrumOwner":"0x47623c62f281807d615eeb4a2ceee9d97f9d3c49","reporterAdmin":"0x9f2b20a772246960810045905b7daccf960ee288","canonicalVault":"0xb63c69d13f3a3eeb44ae1a2aa4e2e0cb37c32ac4"},"chains":{"arbitrum":{"chainId":42161,"eid":30110,"remoteEid":30255,"endpoint":"0x1a44076050125825900e736c501f859c50fe728c","send":"0x975bcd720be66659e3eb3c0e4f1866a3020e493a","receive":"0x7b9e184e07a6ee1ac23eae0fe8d6be2f663f05e6","externalDVNs":["0x2f55c492897526677c5b68fb199ea31e2c126416","0xeae839784e5f6c79bbaf34b6023a2f62e134ab39","0xa7b5189bca84cd304d8553977c7c614329750d99"]},"fraxtal":{"chainId":252,"eid":30255,"remoteEid":30110,"endpoint":"0x1a44076050125825900e736c501f859c50fe728c","send":"0x377530cda84dfb2673bf4d145dcf0c4d7fdcb5b6","receive":"0x8bc1e36f015b9902b54b1387a4d733cebc2f5a4e","externalDVNs":["0xcce466a522984415bc91338c232d98869193d46e","0xc8b7744afd77c3eecf310383837a07584766a51a","0xa7b5189bca84cd304d8553977c7c614329750d99"]}},"requiredDVNs":4,"reportRequiredDVNs":1,"optionalDVNs":0,"requestDelay":120,"requestDuration":180,"freezerBundleSha256":"78cc3f3a9543ec96904706aeec61612af09412532d9cb9e8b4422bd5bc99ed0e","dependency":"9c741e7f9790639537b1710a203bcdfd73b0b9ac"};
+// Fraxtal extension configuration revision 3: port of the qualified unsigned deployment planner, using the existing Hub transaction coordinator.
+const FX_KEY='fraxtal-cydx-deployment-v1', FX_MANIFEST={"version":3,"existing":{"arbitrumCYD":"0xcd01ee483a91177dfd70e4feea4f9dfe150f3078","arbitrumCYDx":"0xf8cc3a8dbc3d100a79d2eff4492c7b809837ec0b","arbitrumBurner":"0x1deb3b12b8e6dd2180bacb843ac5e78cc8f16763","arbitrumReporter":"0x6375ac2fe22a5514d782c17008cbb72ee8b1e3a4","arbitrumOwner":"0x47623c62f281807d615eeb4a2ceee9d97f9d3c49","reporterAdmin":"0x9f2b20a772246960810045905b7daccf960ee288","canonicalVault":"0xb63c69d13f3a3eeb44ae1a2aa4e2e0cb37c32ac4","arbitrumFreezer":"0x19ea806bd62cdb7d94fae372cc618381947e4c13"},"chains":{"arbitrum":{"chainId":42161,"eid":30110,"remoteEid":30255,"endpoint":"0x1a44076050125825900e736c501f859c50fe728c","send":"0x975bcd720be66659e3eb3c0e4f1866a3020e493a","receive":"0x7b9e184e07a6ee1ac23eae0fe8d6be2f663f05e6","externalDVNs":["0x2f55c492897526677c5b68fb199ea31e2c126416","0xeae839784e5f6c79bbaf34b6023a2f62e134ab39","0xa7b5189bca84cd304d8553977c7c614329750d99"]},"fraxtal":{"chainId":252,"eid":30255,"remoteEid":30110,"endpoint":"0x1a44076050125825900e736c501f859c50fe728c","send":"0x377530cda84dfb2673bf4d145dcf0c4d7fdcb5b6","receive":"0x8bc1e36f015b9902b54b1387a4d733cebc2f5a4e","externalDVNs":["0xcce466a522984415bc91338c232d98869193d46e","0xc8b7744afd77c3eecf310383837a07584766a51a","0xa7b5189bca84cd304d8553977c7c614329750d99"]}},"requiredDVNs":4,"reportRequiredDVNs":1,"optionalDVNs":0,"requestDelay":120,"requestDuration":180,"freezerBundleSha256":"78cc3f3a9543ec96904706aeec61612af09412532d9cb9e8b4422bd5bc99ed0e","dependency":"9c741e7f9790639537b1710a203bcdfd73b0b9ac","bridgeFees":{"ethWei":"100000000000000","cydWei":"3000000000000000000","cydxShares":"3000000000000000000","bps":10,"safe":"0x47623c62f281807d615eeb4a2ceee9d97f9d3c49","fraxtalWeth":"0xa8a59d73388d0c4344a7b0ba287ddb654227c38a"}};
 const FX_BUNDLE_URL='https://raw.githubusercontent.com/curveyield3/CurveYield-Chain/172662cccc996366195bee87de025cf781696026/contracts/deployment/fraxtal-hub-artifacts-v1.b64';
 const FX_BUNDLE_HASH='0x6c55105b1afeb9e954cea8bcdff42119efa1fe49a987ba73fe5bcfcf1c3c901d';
 const fxPeer=a=>'0x'+word(BigInt(a)),fxZero='0x'+word(0),fxHex=n=>'0x'+word(n);
@@ -12,7 +12,9 @@ async function fxArtifacts(){
   const bytes=Uint8Array.from(atob((await r.text()).trim()),x=>x.charCodeAt(0));
   const content=await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).text();
   demand(await sha256Text(content)===FX_BUNDLE_HASH,'Qualified Fraxtal artifact checksum mismatch');
-  return JSON.parse(content);
+  const artifacts=JSON.parse(content);
+  demand(artifacts.FraxtalCYDAdapterV1&&artifacts.FraxtalCYDOFTV1,'Fee-enabled Fraxtal artifact bundle not yet packaged');
+  return artifacts;
  })().catch(e=>{fxArtifactCache=null;throw e});
  return fxArtifactCache;
 }
@@ -22,7 +24,7 @@ function fxNum(v,bits,positive=false){
 }
 function fxAddress(a){a=ensureAddress(a);demand(a!==SAFE_ZERO,'Zero address is not allowed');return a}
 function fxSettings(p){
- const cfg={chains:{},requestDelay:fxNum(p.requestDelay,64),requestDuration:fxNum(p.requestDuration,64,true),requestFeeWei:fxNum(p.requestFeeWei,256)};
+ const cfg={chains:{},bridgeFees:{...FX_MANIFEST.bridgeFees},requestDelay:fxNum(p.requestDelay,64),requestDuration:fxNum(p.requestDuration,64,true),requestFeeWei:fxNum(p.requestFeeWei,256)};
  for(const n of ['arbitrum','fraxtal']){
   const x=p.chains?.[n]||{};
   cfg.chains[n]={owner:n==='arbitrum'?fxE.arbitrumOwner:fxAddress(x.owner),verifier:fxAddress(x.verifier),confirmations:fxNum(x.confirmations,64,true),dvnFeeWei:fxNum(x.dvnFeeWei,256),executorFeeWei:fxNum(x.executorFeeWei,256),maxMessageSize:fxNum(x.maxMessageSize,32,true)};
@@ -63,8 +65,8 @@ function fxDeploymentSpecs(j){
   const add=(key,artifact,types,args)=>steps.push({id:n+'_'+key,chain:n,artifact,types,args});
   add('dvn','CurveYieldDVNV1',['address','address','address','uint32','address','uint256'],[v.owner,c.send,c.receive,e,v.verifier,v.dvnFeeWei]);
   add('executor','CurveYieldExecutorV1',['address','address','uint32','uint256'],[v.owner,c.send,e,v.executorFeeWei]);
-  if(n==='arbitrum')add('cydApp','CurveYieldOFTAdapterV1',['address','address','address'],[fxE.arbitrumCYD,c.endpoint,v.owner]);
-  else add('cydApp','CurveYieldOFTV1',['string','string','address','address'],['CurveYield','CYD',c.endpoint,v.owner]);
+  if(n==='arbitrum')add('cydApp','FraxtalCYDAdapterV1',['address','address','address'],[fxE.arbitrumCYD,c.endpoint,v.owner]);
+  else add('cydApp','FraxtalCYDOFTV1',['string','string','address','address'],['CurveYield','CYD',c.endpoint,v.owner]);
   add('cydxApp','CurveYieldCYDxFraxtalGatewayV1',['address','address','address','address','uint64','uint64'],[c.endpoint,v.owner,fxE.arbitrumCYDx,fxE.arbitrumBurner,s.requestDelay,s.requestDuration]);
  }
  const c=fxC.fraxtal,v=s.chains.fraxtal;
@@ -123,6 +125,18 @@ function fxRouteSpecs(j){
  const n='fraxtal',t=a.fraxtal_cydx,actor=s.chains.fraxtal.owner;
  config.push({id:'Fraxtal CYDx tax recipients',chain:n,actor,to:t,tax:true,checks:[check(n,'Freezer recipient',t,'taxRecipient1()',[],fxPeer(a.fraxtal_freezer)),check(n,'Burner recipient',t,'taxRecipient2()',[],fxPeer(a.fraxtal_burner))]},
  {id:'Fraxtal CYDx exemption terms',chain:n,actor,to:t,data:callData('setRequestTerms(uint256,uint64,uint64)',[s.requestFeeWei,s.requestDelay,s.requestDuration]),checks:[check(n,'request fee',t,'requestFee()',[],fxHex(s.requestFeeWei)),check(n,'request delay',t,'requestDelay()',[],fxHex(s.requestDelay)),check(n,'request duration',t,'requestDuration()',[],fxHex(s.requestDuration))]});
+ const fees=s.bridgeFees||FX_MANIFEST.bridgeFees;
+ for(const n of ['arbitrum','fraxtal']){
+  const actor=s.chains[n].owner,freezer=n==='arbitrum'?fxE.arbitrumFreezer:a.fraxtal_freezer,burner=n==='arbitrum'?fxE.arbitrumBurner:a.fraxtal_burner;
+  const token=n==='arbitrum'?fxE.arbitrumCYDx:a.fraxtal_cydx;
+  config.push({id:n+' public exemption fee recipient',chain:n,actor,to:token,data:callData('setGasFeeRecipient(address)',[fees.safe]),checks:[check(n,'gas fee recipient',token,'gasFeeRecipient()',[],fxPeer(fees.safe))]});
+  for(const [key,flat] of [['cydApp',fees.cydWei],['cydxApp',fees.cydxShares]]){
+   const app=a[n+'_'+key],label=n+' '+key;
+   config.push({id:label+' bridge fee recipients',chain:n,actor,to:app,data:callData('setBridgeFeeRecipients(address,address)',[freezer,burner]),checks:[check(n,label+' freezer',app,'feeFreezer()',[],fxPeer(freezer)),check(n,label+' burner',app,'feeBurner()',[],fxPeer(burner))]});
+   for(const exempt of [fees.safe,burner])config.push({id:label+' fee exemption '+exempt,chain:n,actor,to:app,data:callData('setBridgeFeeExempt(address,bool)',[exempt,true]),checks:[check(n,label+' fee exemption '+exempt,app,'feeExempt(address)',[exempt],fxHex(1))]});
+   config.push({id:label+' bridge fee rates',chain:n,actor,to:app,data:callData('setBridgeFees(uint256,uint256,uint16)',[fees.ethWei,flat,fees.bps]),checks:[check(n,label+' ETH fee',app,'bridgeEthFee()',[],fxHex(fees.ethWei)),check(n,label+' flat fee',app,'bridgeFlatTokenFee()',[],fxHex(flat)),check(n,label+' bps',app,'bridgeFeeBps()',[],fxHex(fees.bps))]});
+  }
+ }
  return {config,activate,checks:[...checks,...config.flatMap(x=>x.checks)]};
 }
 async function fxChecks(env,checks){
@@ -148,6 +162,7 @@ async function fxHubStep(storage,p,env,job,safe,dex,market){
  const save=async(more={})=>{await storage.put(FX_KEY,j);return json(fxView(j,more))};
  if(!j){
   demand(mode==='deploy','Begin with deployment');const config=fxSettings(input);
+  config.bridgeFees.cydxShares=BigInt(await fxRead(env,'curveyield',fxE.canonicalVault,'convertToShares(uint256)',[config.bridgeFees.cydWei])).toString();
   await fxPreflight(env);await fxArtifacts();
   j={id:toHex(crypto.getRandomValues(new Uint8Array(12))).slice(2),phase:'deploy',cursor:0,status:'Deploying qualified artifacts through Hub signer 1.',config,addresses:{},receipts:{},signer:signerIdentity(env,1).address,attempt:0};
   await storage.put(FX_KEY,j);
