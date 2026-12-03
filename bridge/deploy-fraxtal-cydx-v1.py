@@ -166,6 +166,7 @@ for n,c in C.items():
         equal(read(n,w,"owner()"),peer(s["owner"]),"worker owner")
         equal(read(n,w,"remoteEid()"),word(c["remoteEid"]),"worker EID")
         equal(read(n,w,"sendLibrary()"),peer(c["send"]),"worker send library")
+        equal(read(n,w,"fee()"),word(s[key+"FeeWei"]),"worker fee")
     equal(read(n,A[n+"_dvn"],"receiveLibrary()"),peer(c["receive"]),"DVN receive library")
     equal(read(n,A[n+"_dvn"],"verifier()"),peer(s["verifier"]),"DVN verifier")
 route("fraxtal",A["fraxtal_reporter"],S["fraxtal"]["owner"],E["arbitrumReporter"],True,False,False)
