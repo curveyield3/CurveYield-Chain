@@ -1,5 +1,5 @@
 {
-  "version": 3,
+  "version": 4,
   "existing": {
     "arbitrumCYD": "0xcd01ee483a91177dfd70e4feea4f9dfe150f3078",
     "arbitrumCYDx": "0xf8cc3a8dbc3d100a79d2eff4492c7b809837ec0b",
@@ -51,6 +51,6 @@
     "cydxShares": "3000000000000000000",
     "bps": 10,
     "safe": "0x47623c62f281807d615eeb4a2ceee9d97f9d3c49",
-    "fraxtalWeth": "0xa8a59d73388d0c4344a7b0ba287ddb654227c38a"
+    "fraxWei": "1000000000000000000"
   }
 }

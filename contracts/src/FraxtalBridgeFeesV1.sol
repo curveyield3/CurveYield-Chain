@@ -10,10 +10,8 @@ import {CurveYieldOFTAdapterV1,CurveYieldOFTV1} from "./CurveYieldLayerZeroV1.so
 
 /// @notice Source-side bridge surcharges, independent of native LayerZero messaging fees.
 abstract contract FraxtalBridgeFees is Ownable {
-    using SafeERC20 for IERC20;
     address public constant FEE_SAFE = 0x47623C62f281807D615eeb4A2CEee9d97F9D3C49;
-    // Official Fraxtal L2 Standard Bridge representation of Ethereum WETH (remoteToken = 0xC02a...).
-    IERC20 public constant FRAXTAL_WETH = IERC20(address(uint160(0x00a8a59d73388d0c4344a7b0ba287ddb654227c38a)));
+    // Retain the existing getter/setter ABI; the fee is denominated in the source chain's native currency.
     uint256 public bridgeEthFee;
     uint256 public bridgeFlatTokenFee;
     uint16 public bridgeFeeBps;
@@ -51,7 +49,7 @@ abstract contract FraxtalBridgeFees is Ownable {
         emit BridgeFeeExemptionSet(account,exempt);
     }
 
-    /// @notice ETH charge is payable as native ETH on Arbitrum, or ERC20 WETH on Fraxtal.
+    /// @notice Native charge is paid in ETH on Arbitrum or FRAX on Fraxtal.
     /// CYDx flat token fee is in share units, calibrated from the canonical vault's convertToShares.
     function bridgeFees(address sender,uint256 gross) public view returns(uint256 ethFee,uint256 tokenFee) {
         if(!feeExempt[sender]){
@@ -61,7 +59,7 @@ abstract contract FraxtalBridgeFees is Ownable {
     }
 
     function _feeQuote(MessagingFee memory fee) internal view returns(MessagingFee memory) {
-        if(block.chainid==42161&&!feeExempt[msg.sender])fee.nativeFee+=bridgeEthFee;
+        if(!feeExempt[msg.sender])fee.nativeFee+=bridgeEthFee;
         return fee;
     }
 
@@ -70,13 +68,9 @@ abstract contract FraxtalBridgeFees is Ownable {
         if(msg.value!=quotedNative) revert InvalidBridgeFee();
         uint256 charge=feeExempt[msg.sender]?0:bridgeEthFee;
         if(charge==0)return quotedNative;
-        if(block.chainid==42161){
-            (bool ok,)=payable(FEE_SAFE).call{value:charge}("");
-            if(!ok)revert BridgeNativeFeeFailed();
-            return quotedNative-charge;
-        }
-        FRAXTAL_WETH.safeTransferFrom(msg.sender,FEE_SAFE,charge);
-        return quotedNative;
+        (bool ok,)=payable(FEE_SAFE).call{value:charge}("");
+        if(!ok)revert BridgeNativeFeeFailed();
+        return quotedNative-charge;
     }
 }
 

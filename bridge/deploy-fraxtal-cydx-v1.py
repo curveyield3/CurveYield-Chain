@@ -25,8 +25,8 @@ delay=D.get("requestDelay",M["requestDelay"])
 duration=D.get("requestDuration",M["requestDuration"])
 # Owner-configurable initial settings. CYDx flat amount is in canonical share units.
 F=dict(M["bridgeFees"]); F.update(D.get("bridgeFees",{}))
-for k in ("ethWei","cydWei","cydxShares","bps"): F[k]=int(F[k])
-if not 0<=F["bps"]<=10000 or any(not 0<=F[k]<2**256 for k in ("ethWei","cydWei","cydxShares")): raise ValueError("invalid bridge fees")
+for k in ("ethWei","fraxWei","cydWei","cydxShares","bps"): F[k]=int(F[k])
+if not 0<=F["bps"]<=10000 or any(not 0<=F[k]<2**256 for k in ("ethWei","fraxWei","cydWei","cydxShares")): raise ValueError("invalid bridge fees")
 F["safe"]=M["bridgeFees"]["safe"]
 
 def cast(*a):
@@ -88,7 +88,6 @@ equal(read(n,E["arbitrumBurner"],"cydx()"),peer(a),"existing Burner asset")
 # The designated Safe already receives Arbitrum public exemption fees; verify it remains so.
 for chain in C:
     code(chain,F["safe"])
-code("fraxtal",M["bridgeFees"]["fraxtalWeth"])
 equal(read(n,C[n]["endpoint"],"delegates(address)",E["arbitrumReporter"]),peer(E["reporterAdmin"]),"existing reporter delegate")
 bundle=gzip.decompress(base64.b64decode((ROOT/"contracts/deployment/freezer-artifacts-v7.b64").read_text()))
 equal(hashlib.sha256(bundle).hexdigest(),M["freezerBundleSha256"],"accepted freezer bundle")
@@ -196,6 +195,7 @@ for n in C:
     token=E["arbitrumCYDx"] if n=="arbitrum" else A["fraxtal_cydx"]
     if read(n,token,"gasFeeRecipient()")!=peer(F["safe"]):
         configs.append(tx(n,owner,token,data("setGasFeeRecipient(address)",F["safe"])))
+    native_fee=F["ethWei"] if n=="arbitrum" else F["fraxWei"]
     for key,flat in (("cydApp",F["cydWei"]),("cydxApp",F["cydxShares"])):
         app=A[n+"_"+key]
         if read(n,app,"feeFreezer()")!=peer(freezer) or read(n,app,"feeBurner()")!=peer(burner):
@@ -203,8 +203,8 @@ for n in C:
         for account in (F["safe"],burner):
             if read(n,app,"feeExempt(address)",account)!=word(1):
                 configs.append(tx(n,owner,app,data("setBridgeFeeExempt(address,bool)",account,"true")))
-        if (read(n,app,"bridgeEthFee()")!=word(F["ethWei"]) or read(n,app,"bridgeFlatTokenFee()")!=word(flat) or read(n,app,"bridgeFeeBps()")!=word(F["bps"])):
-            configs.append(tx(n,owner,app,data("setBridgeFees(uint256,uint256,uint16)",F["ethWei"],flat,F["bps"])))
+        if (read(n,app,"bridgeEthFee()")!=word(native_fee) or read(n,app,"bridgeFlatTokenFee()")!=word(flat) or read(n,app,"bridgeFeeBps()")!=word(F["bps"])):
+            configs.append(tx(n,owner,app,data("setBridgeFees(uint256,uint256,uint16)",native_fee,flat,F["bps"])))
 if mode=="configure":
     emit({"phase":"configure","transactions":configs,"addresses":A,"readback":state,"bridgeFees":F});sys.exit(0)
 if configs: raise RuntimeError("configuration incomplete; run configure first")
