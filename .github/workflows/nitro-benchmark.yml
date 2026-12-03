@@ -12,6 +12,7 @@ on:
     paths:
       - '.github/workflows/nitro-benchmark.yml'
       - 'Markets/deploy-markets-v1.mjs'
+      - 'contracts/src/FraxtalBridgeFeesV1.sol'
       - 'contracts/src/CurveYieldCYDxFraxtalV1.sol'
       - 'contracts/test/FraxtalCYDxQualificationV1.t.sol'
       - 'bridge/deploy-fraxtal-cydx-v1.py'
@@ -1990,7 +1991,7 @@ jobs:
               python3 -m py_compile bridge/deploy-fraxtal-cydx-v1.py
               (
                 cd contracts
-                forge build src/CurveYieldCYDxFraxtalV1.sol src/CurveYieldLayerZeroV1.sol src/CurveYieldLayerZeroWorkersV1.sol --use 0.8.25 --evm-version cancun --via-ir --optimizer-runs 1 --out out-modern --build-info --sizes
+                forge build src/CurveYieldCYDxFraxtalV1.sol src/FraxtalBridgeFeesV1.sol src/CurveYieldLayerZeroV1.sol src/CurveYieldLayerZeroWorkersV1.sol --use 0.8.25 --evm-version cancun --via-ir --optimizer-runs 1 --out out-modern --build-info --sizes
                 export LZ_ARB_RPC=https://arb1.arbitrum.io/rpc
                 export LZ_FRAX_RPC=https://fraxtal-rpc.publicnode.com
                 export LZ_ARB_BLOCK=$(( $(cast block-number --rpc-url "$LZ_ARB_RPC") - 1000 ))
@@ -2053,7 +2054,7 @@ jobs:
                       rpc(n,"anvil_impersonateAccount",a)
                       rpc(n,"anvil_setBalance",a,hex(1000*10**18))
               env.update(LZ_ARB_RPC=urls["arbitrum"],LZ_FRAX_RPC=urls["fraxtal"])
-              d={"chains":{n:{"owner":owner,"deployer":owner,"verifier":verifier,"confirmations":20,"dvnFeeWei":1,"executorFeeWei":1,"maxMessageSize":10000} for n in cfg["chains"]},"requestFeeWei":0,"receipts":{}}
+              d={"chains":{n:{"owner":owner,"deployer":owner,"verifier":verifier,"confirmations":20,"dvnFeeWei":1,"executorFeeWei":1,"maxMessageSize":10000} for n in cfg["chains"]},"requestFeeWei":0,"bridgeFees":{"ethWei":0,"cydWei":0,"cydxShares":0,"bps":0},"receipts":{}}
               f=pathlib.Path(os.environ["RUNNER_TEMP"])/"fraxtal-script-fixture.json"
               for i in range(12):
                   plan=planner("deploy")
@@ -2256,6 +2257,30 @@ jobs:
               for proc in p: proc.wait(timeout=15)
           PY
 
+                python3 - <<'PY'
+          import base64,gzip,hashlib,json,pathlib
+          names=("CurveYieldDVNV1","CurveYieldExecutorV1","FraxtalCYDAdapterV1","FraxtalCYDOFTV1","CurveYieldCYDxFraxtalGatewayV1","CurveYieldXTokenExternal","SidechainFreezerV4","FraxtalBurnerV1","FraxtalFreezerReportSenderV1")
+          out={}
+          for n in names:
+              matches=list(pathlib.Path("contracts/out-modern").glob("*/"+n+".json"))
+              assert len(matches)==1,(n,matches)
+              a=json.loads(matches[0].read_text())
+              creation=a["bytecode"]["object"].lower()
+              deployed=a["deployedBytecode"];runtime=deployed["object"].lower()
+              refs=deployed.get("immutableReferences",{});h=runtime[2:]
+              for group in refs.values():
+                  for r in group:
+                      start=r["start"]*2;length=r["length"]*2
+                      h=h[:start]+"0"*length+h[start+length:]
+              assert creation.startswith("0x") and runtime.startswith("0x")
+              out[n]={"creation":creation,"runtimeBytes":(len(runtime)-2)//2,"refs":refs,"normalizedSha256":"0x"+hashlib.sha256(("0x"+h).encode()).hexdigest()}
+          content=json.dumps(out,separators=(",",":"),sort_keys=True)
+          b64=base64.b64encode(gzip.compress(content.encode(),mtime=0)).decode()
+          pathlib.Path("evidence/fraxtal-hub-artifacts-v2.b64").write_text(b64)
+          print("FRAxTAL_BUNDLE_SHA256 "+hashlib.sha256(content.encode()).hexdigest())
+          for i in range(0,len(b64),2400): print("FRAxTAL_BUNDLE_PART "+str(i//2400)+" "+b64[i:i+2400])
+          print("FRAxTAL_BUNDLE_END "+str(len(b64)))
+          PY
               ) 2>&1 | tee evidence/compile.log
               ;;
             layerzero-bridge-v1)

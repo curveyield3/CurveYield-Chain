@@ -5,7 +5,7 @@ import {ILayerZeroEndpointV2,Origin,MessagingFee,MessagingReceipt} from "@layerz
 import {SetConfigParam} from "@layerzerolabs/lz-evm-protocol-v2/contracts/interfaces/IMessageLibManager.sol";
 import {IOFT,SendParam} from "@layerzerolabs/lz-evm-oapp-v2/contracts/oft/interfaces/IOFT.sol";
 import {CurveYieldCYDxFraxtalGatewayV1,FraxtalBurnerV1,FraxtalFreezerReportSenderV1} from "../src/CurveYieldCYDxFraxtalV1.sol";
-import {CurveYieldOFTV1,CurveYieldOFTAdapterV1} from "../src/CurveYieldLayerZeroV1.sol";
+import {FraxtalCYDOFTV1,FraxtalCYDAdapterV1,FraxtalBridgeFees} from "../src/FraxtalBridgeFeesV1.sol";
 import {CurveYieldDVNV1,CurveYieldExecutorV1} from "../src/CurveYieldLayerZeroWorkersV1.sol";
 import {CurveYieldXTokenExternal} from "../src/CurveYieldXTokenExternal.sol";
 import {SidechainFreezerV4} from "../src/SidechainFreezerV4.sol";
@@ -32,6 +32,7 @@ interface IFraxtalULN {
     function getAppUlnConfig(address,uint32) external view returns(UlnFraxtalV1 memory);
 }
 interface IFraxtalPeer {function setPeer(uint32,bytes32) external;}
+interface IFixtureWETH is IERC20 {function mint(address,uint256) external;function bridge() external view returns(address);}
 contract FraxtalCYDxQualificationV1 {
     VmFraxtalV1 private constant vm=VmFraxtalV1(address(uint160(uint256(keccak256("hevm cheat code")))));
     ILayerZeroEndpointV2 private constant ep=ILayerZeroEndpointV2(0x1a44076050125825900e736c501f859c50fE728c);
@@ -59,7 +60,9 @@ contract FraxtalCYDxQualificationV1 {
         require(ep.isRegisteredLibrary(s.send)&&ep.isRegisteredLibrary(s.recv));
     }
     function _configure(Side memory s,address app,address remoteApp,address admin,bool sends,bool receives,bool setPeer) private {
-        bytes memory cfg=abi.encode(UlnFraxtalV1(CONF,4,255,0,s.dvns,new address[](0)));
+        bool reportOnly=!sends||!receives;
+        if(reportOnly){s.dvns=new address[](1);s.dvns[0]=address(s.dvn);}
+        bytes memory cfg=abi.encode(UlnFraxtalV1(CONF,uint8(s.dvns.length),255,0,s.dvns,new address[](0)));
         SetConfigParam[] memory p=new SetConfigParam[](2);
         p[0]=SetConfigParam(s.remote,2,cfg);
         p[1]=SetConfigParam(s.remote,1,abi.encode(uint32(10000),address(s.executor)));
@@ -79,17 +82,18 @@ contract FraxtalCYDxQualificationV1 {
     }
     function _check(Side memory s,address lib,address app) private view {
         UlnFraxtalV1 memory effective=IFraxtalULN(lib).getUlnConfig(app,s.remote);
-        require(effective.requiredDVNCount==4&&effective.optionalDVNCount==0&&effective.optionalDVNThreshold==0&&effective.confirmations==CONF);
+        require(effective.requiredDVNCount==s.dvns.length&&effective.optionalDVNCount==0&&effective.optionalDVNThreshold==0&&effective.confirmations==CONF);
         require(keccak256(abi.encode(effective.requiredDVNs))==keccak256(abi.encode(s.dvns)));
         UlnFraxtalV1 memory stored=IFraxtalULN(lib).getAppUlnConfig(app,s.remote);
-        require(keccak256(abi.encode(stored))==keccak256(abi.encode(UlnFraxtalV1(CONF,4,255,0,s.dvns,new address[](0)))));
+        require(keccak256(abi.encode(stored))==keccak256(abi.encode(UlnFraxtalV1(CONF,uint8(s.dvns.length),255,0,s.dvns,new address[](0)))));
     }
     function _deliver(Side memory s,address source,address target,MessagingReceipt memory receipt,bytes memory msg_) private {
         bytes memory header=abi.encodePacked(uint8(1),receipt.nonce,s.remote,b32(source),s.eid,b32(target));
         bytes32 hash=keccak256(abi.encodePacked(receipt.guid,msg_));
         Origin memory origin=Origin(s.remote,b32(source),receipt.nonce);
         IFraxtalULN lib=IFraxtalULN(s.recv);
-        for(uint256 i;i<4;i++)if(s.dvns[i]!=address(s.dvn)){vm.prank(s.dvns[i]);lib.verify(header,hash,CONF);}
+        // Reports deliberately have only CurveYield DVN; token routes still require all four.
+        if(target!=address(reporter))for(uint256 i;i<s.dvns.length;i++)if(s.dvns[i]!=address(s.dvn)){vm.prank(s.dvns[i]);lib.verify(header,hash,CONF);}
         vm.expectRevert();lib.commitVerification(header,hash);
         vm.expectRevert();s.dvn.attest(header,hash,CONF);
         vm.prank(verifier);s.dvn.attest(header,hash,CONF);
@@ -106,13 +110,18 @@ contract FraxtalCYDxQualificationV1 {
         MessagingFee memory f=app.quoteSend(p,false);
         (r,)=app.send{value:f.nativeFee}(p,f,address(this));
     }
+    function _feeSendCyd(IOFT app,uint32 dst,uint256 amount,uint256 min) private returns(MessagingReceipt memory r){
+        SendParam memory p=SendParam(dst,b32(address(this)),amount,min,options(),"","");
+        MessagingFee memory f=app.quoteSend(p,false);
+        (r,)=app.send{value:f.nativeFee}(p,f,address(this));
+    }
     function testFraxtalExtension() external {
         uint256 arb=vm.createSelectFork(vm.envString("LZ_ARB_RPC"),vm.envUint("LZ_ARB_BLOCK"));
         require(block.chainid==42161);
         vm.deal(address(this),100 ether);
         Side memory a=_side(true);
         CurveYieldCYDxFraxtalGatewayV1 ax=new CurveYieldCYDxFraxtalGatewayV1(address(ep),address(this),address(arbX),burner,120,180);
-        CurveYieldOFTAdapterV1 ac=new CurveYieldOFTAdapterV1(address(arbCYD),address(ep),address(this));
+        FraxtalCYDAdapterV1 ac=new FraxtalCYDAdapterV1(address(arbCYD),address(ep),address(this));
         require(ax.escrow()&&address(ax.token())==address(arbX));
         // Only on the isolated fork: create a fixture share balance through the actual deployed gateway authority.
         vm.prank(arbX.gateway());arbX.bridgeMint(address(this),100 ether);
@@ -124,7 +133,7 @@ contract FraxtalCYDxQualificationV1 {
         require(block.chainid==252);vm.deal(address(this),100 ether);
         Side memory b=_side(false);
         CurveYieldCYDxFraxtalGatewayV1 bx=new CurveYieldCYDxFraxtalGatewayV1(address(ep),address(this),address(arbX),burner,120,180);
-        CurveYieldOFTV1 bc=new CurveYieldOFTV1("CurveYield","CYD",address(ep),address(this));
+        FraxtalCYDOFTV1 bc=new FraxtalCYDOFTV1("CurveYield","CYD",address(ep),address(this));
         CurveYieldXTokenExternal t=bx.token();
         require(!bx.escrow()&&t.gateway()==address(bx)&&t.l1Address()==address(arbX)&&t.totalSupply()==0);
         SidechainFreezerV4 freezer=new SidechainFreezerV4(IERC20(address(bc)),IERC20(address(t)));
@@ -176,6 +185,71 @@ contract FraxtalCYDxQualificationV1 {
         _deliver(a,address(fr),address(reporter),report,abi.encode(1 ether,1 ether));
         (uint256 frozenCyd,uint256 frozenShares)=reporter.frozenShares();
         require(frozenCyd>=1 ether&&frozenShares>=1 ether);
+        // New source-fee scenarios. Keep the preceding accepted no-surcharge behavior unchanged.
+        _testBridgeFees(arb,fx,a,b,ax,bx,ac,bc,freezer,fb);
+    }
+    function _testBridgeFees(uint256 arb,uint256 fx,Side memory a,Side memory b,CurveYieldCYDxFraxtalGatewayV1 ax,CurveYieldCYDxFraxtalGatewayV1 bx,FraxtalCYDAdapterV1 ac,FraxtalCYDOFTV1 bc,SidechainFreezerV4 freezer,FraxtalBurnerV1 fb) private {
+        address af=address(uint160(0x0019ea806bd62cdb7d94fae372cc618381947e4c13));
+        uint256 ethFee=0.0001 ether;uint256 gross=20 ether;
+        uint256 charge=3 ether+gross/1000;uint256 principal=gross-charge;
+        vm.selectFork(arb);
+        // Existing token transfer tax is an independent feature; zero rates isolate the added bridge fee.
+        vm.prank(safe);arbX.setTransferTaxes(af,0,burner,0);
+        ax.setBridgeFeeRecipients(af,burner);ac.setBridgeFeeRecipients(af,burner);
+        ax.setBridgeFees(ethFee,3 ether,10);ac.setBridgeFees(ethFee,3 ether,10);
+        require(ax.feeExempt(safe)&&ax.feeExempt(burner)&&ac.feeExempt(safe)&&ac.feeExempt(burner));
+        vm.expectRevert();vm.prank(address(0xBEEF));ax.setBridgeFees(0,0,0);
+        vm.expectRevert();vm.prank(address(0xBEEF));ac.setBridgeFeeExempt(address(0xBEEF),true);
+        uint256 safeBefore=safe.balance;
+        uint256 f0=arbX.balanceOf(af);uint256 b0=arbX.balanceOf(burner);
+        uint256 escrowX=arbX.balanceOf(address(ax));uint256 escrowC=arbCYD.balanceOf(address(ac));
+        uint256 cydBefore=arbCYD.balanceOf(af);
+        MessagingReceipt memory x=_send(ax,address(this),gross,principal);
+        require(arbX.balanceOf(af)==f0+charge/2&&arbX.balanceOf(burner)==b0+charge/2);
+        require(arbX.balanceOf(address(ax))==escrowX+principal);
+        MessagingReceipt memory c=_feeSendCyd(IOFT(address(ac)),30255,gross,principal);
+        require(arbCYD.balanceOf(af)==cydBefore+charge&&arbCYD.balanceOf(address(ac))==escrowC+principal);
+        require(safe.balance==safeBefore+2*ethFee);
+        ax.setBridgeFeeExempt(address(this),true);ac.setBridgeFeeExempt(address(this),true);
+        (uint256 e,uint256 tfee)=ax.bridgeFees(address(this),gross);require(e==0&&tfee==0);
+        (e,tfee)=ac.bridgeFees(address(this),gross);require(e==0&&tfee==0);
+        ax.setBridgeFeeExempt(address(this),false);ac.setBridgeFeeExempt(address(this),false);
+        vm.selectFork(fx);
+        // Fork-only simulated canonical WETH issuance through the real token's verified native bridge authority.
+        IFixtureWETH weth=IFixtureWETH(address(bx.FRAXTAL_WETH()));
+        address wethBridge=weth.bridge();vm.prank(wethBridge);weth.mint(address(this),1 ether);
+        weth.approve(address(bx),1 ether);weth.approve(address(bc),1 ether);
+        bx.setBridgeFeeRecipients(address(freezer),address(fb));bc.setBridgeFeeRecipients(address(freezer),address(fb));
+        bx.setBridgeFees(ethFee,3 ether,10);bc.setBridgeFees(ethFee,3 ether,10);
+        require(bx.feeExempt(safe)&&bx.feeExempt(address(fb))&&bc.feeExempt(safe)&&bc.feeExempt(address(fb)));
+        CurveYieldXTokenExternal t=bx.token();
+        t.setGasFeeRecipient(safe);t.setRequestTerms(0.00002 ether,120,180);
+        uint256 nativeBefore=safe.balance;t.requestExemption{value:0.00002 ether}(address(this),address(0xBEEF));
+        require(safe.balance==nativeBefore+0.00002 ether);
+        _deliver(b,address(ax),address(bx),x,abi.encode(address(this),principal,principal));
+        _deliver(b,address(ac),address(bc),c,abi.encodePacked(b32(address(this)),uint64(principal/1e12)));
+        // Smaller return, as the prior no-surcharge path spent some of the initial balance.
+        gross=10 ether;charge=3 ether+gross/1000;principal=gross-charge;
+        uint256 wethBefore=weth.balanceOf(safe);f0=t.balanceOf(address(freezer));b0=t.balanceOf(address(fb));
+        uint256 supplyX=t.totalSupply();uint256 supplyC=bc.totalSupply();cydBefore=bc.balanceOf(address(freezer));
+        x=_send(bx,address(this),gross,principal);
+        require(t.balanceOf(address(freezer))==f0+charge/2&&t.balanceOf(address(fb))==b0+charge/2);
+        require(t.totalSupply()==supplyX-principal);
+        c=_feeSendCyd(IOFT(address(bc)),30110,gross,principal);
+        require(bc.balanceOf(address(freezer))==cydBefore+charge&&bc.totalSupply()==supplyC-principal);
+        require(weth.balanceOf(safe)==wethBefore+2*ethFee);
+        (e,tfee)=bx.bridgeFees(address(fb),gross);require(e==0&&tfee==0);
+        (e,tfee)=bc.bridgeFees(safe,gross);require(e==0&&tfee==0);
+        bx.setBridgeFees(2*ethFee,2 ether,25);
+        (e,tfee)=bx.bridgeFees(address(this),gross);require(e==2*ethFee&&tfee==2 ether+gross*25/10000);
+        bx.setBridgeFees(ethFee,3 ether,10);
+        vm.selectFork(arb);
+        uint256 userX=arbX.balanceOf(address(this));uint256 userC=arbCYD.balanceOf(address(this));
+        _deliver(a,address(bx),address(ax),x,abi.encode(address(this),principal,principal));
+        _deliver(a,address(bc),address(ac),c,abi.encodePacked(b32(address(this)),uint64(principal/1e12)));
+        require(arbX.balanceOf(address(this))==userX+principal&&arbCYD.balanceOf(address(this))==userC+principal);
+        require(arbX.balanceOf(address(ax))==escrowX+(20 ether-3.02 ether)-principal);
+        require(arbCYD.balanceOf(address(ac))==escrowC+(20 ether-3.02 ether)-principal);
     }
     receive() external payable {}
 }
