@@ -61,31 +61,32 @@ contract FraxtalCYDxQualificationV1 {
     }
     function _configure(Side memory s,address app,address remoteApp,address admin,bool sends,bool receives,bool setPeer) private {
         bool reportOnly=!sends||!receives;
-        if(reportOnly){s.dvns=new address[](1);s.dvns[0]=address(s.dvn);}
-        bytes memory cfg=abi.encode(UlnFraxtalV1(CONF,uint8(s.dvns.length),255,0,s.dvns,new address[](0)));
+        address[] memory expected=s.dvns;
+        if(reportOnly){expected=new address[](1);expected[0]=address(s.dvn);}
+        bytes memory cfg=abi.encode(UlnFraxtalV1(CONF,uint8(expected.length),255,0,expected,new address[](0)));
         SetConfigParam[] memory p=new SetConfigParam[](2);
         p[0]=SetConfigParam(s.remote,2,cfg);
         p[1]=SetConfigParam(s.remote,1,abi.encode(uint32(10000),address(s.executor)));
         if(sends){
             vm.prank(admin);ep.setSendLibrary(app,s.remote,s.send);
             vm.prank(admin);ep.setConfig(app,s.send,p);
-            _check(s,s.send,app);
+            _check(s,s.send,app,expected);
         }
         if(receives){
             (address lib,bool def)=ep.getReceiveLibrary(app,s.remote);
             if(def||lib!=s.recv){vm.prank(admin);ep.setReceiveLibrary(app,s.remote,s.recv,0);}
             SetConfigParam[] memory q=new SetConfigParam[](1);q[0]=p[0];
             vm.prank(admin);ep.setConfig(app,s.recv,q);
-            _check(s,s.recv,app);
+            _check(s,s.recv,app,expected);
         }
         if(setPeer){vm.prank(admin);IFraxtalPeer(app).setPeer(s.remote,b32(remoteApp));}
     }
-    function _check(Side memory s,address lib,address app) private view {
+    function _check(Side memory s,address lib,address app,address[] memory expected) private view {
         UlnFraxtalV1 memory effective=IFraxtalULN(lib).getUlnConfig(app,s.remote);
-        require(effective.requiredDVNCount==s.dvns.length&&effective.optionalDVNCount==0&&effective.optionalDVNThreshold==0&&effective.confirmations==CONF);
-        require(keccak256(abi.encode(effective.requiredDVNs))==keccak256(abi.encode(s.dvns)));
+        require(effective.requiredDVNCount==expected.length&&effective.optionalDVNCount==0&&effective.optionalDVNThreshold==0&&effective.confirmations==CONF);
+        require(keccak256(abi.encode(effective.requiredDVNs))==keccak256(abi.encode(expected)));
         UlnFraxtalV1 memory stored=IFraxtalULN(lib).getAppUlnConfig(app,s.remote);
-        require(keccak256(abi.encode(stored))==keccak256(abi.encode(UlnFraxtalV1(CONF,uint8(s.dvns.length),255,0,s.dvns,new address[](0)))));
+        require(keccak256(abi.encode(stored))==keccak256(abi.encode(UlnFraxtalV1(CONF,uint8(expected.length),255,0,expected,new address[](0)))));
     }
     function _deliver(Side memory s,address source,address target,MessagingReceipt memory receipt,bytes memory msg_) private {
         bytes memory header=abi.encodePacked(uint8(1),receipt.nonce,s.remote,b32(source),s.eid,b32(target));
@@ -250,6 +251,32 @@ contract FraxtalCYDxQualificationV1 {
         require(arbX.balanceOf(address(this))==userX+principal&&arbCYD.balanceOf(address(this))==userC+principal);
         require(arbX.balanceOf(address(ax))==escrowX+(20 ether-3.02 ether)-principal);
         require(arbCYD.balanceOf(address(ac))==escrowC+(20 ether-3.02 ether)-principal);
+        // Exact bridge-fee net payouts remain intact with asymmetric existing transfer taxes.
+        vm.prank(safe);arbX.setTransferTaxes(af,100,burner,50);
+        uint256 a0=arbX.balanceOf(address(ax));
+        uint256 af0=arbX.balanceOf(af);uint256 ab0=arbX.balanceOf(burner);
+        uint256 small=10 ether;uint256 fee=3 ether+small/1000;
+        // The native CYDx tax remains a separate charge. Compute the exact bridge payout gross-ups.
+        uint256 half=fee/2;
+        uint256 fGross=half*100000/99950;while(fGross-fGross*50/100000<half)++fGross;
+        uint256 bGross=half*100000/99900;while(bGross-bGross*100/100000<half)++bGross;
+        uint256 net=small-small*100/100000-small*50/100000-fGross-bGross;
+        x=_send(ax,address(this),small,net);
+        require(arbX.balanceOf(af)==af0+small*100/100000+half+bGross*100/100000);
+        require(arbX.balanceOf(burner)==ab0+small*50/100000+half+fGross*50/100000);
+        require(arbX.balanceOf(address(ax))==a0+net);
+        vm.prank(safe);arbX.setTransferTaxes(af,0,burner,0);
+        vm.selectFork(fx);
+        _deliver(b,address(ax),address(bx),x,abi.encode(address(this),net,net));
+        // Accumulated fee shares actually return without a second protocol surcharge.
+        uint256 accumulated=t.balanceOf(address(fb));
+        uint256 wethSafe=weth.balanceOf(safe);uint256 frozenBefore=t.balanceOf(address(freezer));
+        MessagingFee memory burnQuote=fb.quoteBurn(options());
+        MessagingReceipt memory burnReceipt=fb.bridgeBurn{value:burnQuote.nativeFee}(options());
+        require(t.balanceOf(address(fb))==0&&weth.balanceOf(safe)==wethSafe&&t.balanceOf(address(freezer))==frozenBefore);
+        vm.selectFork(arb);ab0=arbX.balanceOf(burner);
+        _deliver(a,address(bx),address(ax),burnReceipt,abi.encode(burner,accumulated,accumulated));
+        require(arbX.balanceOf(burner)==ab0+accumulated);
     }
     receive() external payable {}
 }

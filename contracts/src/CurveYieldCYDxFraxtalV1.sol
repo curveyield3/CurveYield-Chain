@@ -3,6 +3,7 @@ pragma solidity ^0.8.25;
 
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
+import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
 import {Ownable} from "@openzeppelin/contracts/access/Ownable.sol";
 import {OApp,Origin,MessagingFee,MessagingReceipt} from "@layerzerolabs/lz-evm-oapp-v2/contracts/oapp/OApp.sol";
 import {ILayerZeroEndpointV2,MessagingParams} from "@layerzerolabs/lz-evm-protocol-v2/contracts/interfaces/ILayerZeroEndpointV2.sol";
@@ -62,18 +63,39 @@ contract CurveYieldCYDxFraxtalGatewayV1 is OApp,FraxtalBridgeFees {
             if(feeFreezer==address(0)||feeBurner==address(0))revert InvalidBridgeFee();
             uint256 half=fee/2;
             if(escrow){
-                // Existing token transfer taxes, if enabled, remain separate from this bridge surcharge.
-                IERC20(address(token)).safeTransfer(feeFreezer,fee-half);
-                if(half!=0)IERC20(address(token)).safeTransfer(feeBurner,half);
+                // Preserve exact nominal bridge-fee receipts even if the existing token's
+                // separate transfer taxes are enabled. Only actual escrow expenditure is deducted.
+                uint256 before_=token.balanceOf(address(this));
+                _payEscrowFee(feeFreezer,fee-half);
+                if(half!=0)_payEscrowFee(feeBurner,half);
+                uint256 spent=before_-token.balanceOf(address(this));
+                if(spent>=shares)revert Slippage();
+                shares-=spent;
             }else{
                 token.bridgeMint(feeFreezer,fee-half);
                 if(half!=0)token.bridgeMint(feeBurner,half);
+                shares-=fee;
             }
-            shares-=fee;
         }
         if(shares==0||shares<minReceived) revert Slippage();
         r=_lzSend(remoteEid,abi.encode(recipient,shares,minReceived),options,MessagingFee(msg.value,0),refundTo);
         emit SharesSent(r.guid,msg.sender,recipient,amount,shares);
+    }
+
+    function _payEscrowFee(address recipient,uint256 net) private {
+        // The immutable external token credits taxes to its own configured recipients.
+        // A tax paid to this recipient itself does not reduce its balance receipt.
+        uint256 gross=net;
+        if(!token.hasActiveExemption(address(this),recipient)){
+            uint256 r1=token.taxRecipient1()==recipient?0:token.transferTaxRate1();
+            uint256 r2=token.taxRecipient2()==recipient?0:token.transferTaxRate2();
+            if(r1+r2!=0){
+                gross=Math.mulDiv(net,100_000,100_000-r1-r2,Math.Rounding.Ceil);
+                // Existing taxes round down separately, so remove any over-rounding.
+                while(gross-Math.mulDiv(gross,r1,100_000)-Math.mulDiv(gross,r2,100_000)>net)--gross;
+            }
+        }
+        IERC20(address(token)).safeTransfer(recipient,gross);
     }
 
     function _quote(uint32 eid,bytes memory message,bytes memory options,bool lzToken) internal view override returns(MessagingFee memory) {
