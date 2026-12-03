@@ -12,6 +12,7 @@ on:
         default: 'scan/verification-requests/initial-v1.json'
 permissions:
   contents: write
+  actions: read
 concurrency:
   group: scan-source-verification
   cancel-in-progress: false
@@ -38,6 +39,8 @@ jobs:
           [[ "$REQUEST" =~ ^scan/verification-requests/[a-zA-Z0-9_-]+\.json$ && -f "$REQUEST" ]]
           echo "VERIFY_REQUEST=$REQUEST" >> "$GITHUB_ENV"
       - name: Compile and verify against canonical chain
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           docker pull ubuntu:22.04
           python3 scan/verify-source-v1.py
