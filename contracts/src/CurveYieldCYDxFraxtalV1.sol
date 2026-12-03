@@ -8,12 +8,13 @@ import {OApp,Origin,MessagingFee,MessagingReceipt} from "@layerzerolabs/lz-evm-o
 import {ILayerZeroEndpointV2,MessagingParams} from "@layerzerolabs/lz-evm-protocol-v2/contracts/interfaces/ILayerZeroEndpointV2.sol";
 import {CurveYieldXTokenExternal} from "./CurveYieldXTokenExternal.sol";
 import {SidechainFreezerV4} from "./SidechainFreezerV4.sol";
+import {FraxtalBridgeFees} from "./FraxtalBridgeFeesV1.sol";
 
 /// @notice Exact-share bridge for the existing taxed CYDx representation.
 /// @dev Arbitrum escrows; Fraxtal's unchanged external token mints/burns exclusively through this gateway.
 /// Native OApp authentication and endpoint replay protection are inherited. Full uint256 share units,
 /// not OFT's six-decimal wire denomination, avoid stranding a burn accumulator's fractional shares.
-contract CurveYieldCYDxFraxtalGatewayV1 is OApp {
+contract CurveYieldCYDxFraxtalGatewayV1 is OApp,FraxtalBridgeFees {
     using SafeERC20 for IERC20;
     CurveYieldXTokenExternal public immutable token;
     uint32 public immutable remoteEid;
@@ -35,6 +36,7 @@ contract CurveYieldCYDxFraxtalGatewayV1 is OApp {
             token=new CurveYieldXTokenExternal(address(this),arbitrumCYDx,owner_,delay,duration);
         } else revert WrongChain();
         arbitrumBurner=burner_;
+        if(escrow)feeExempt[burner_]=true;
     }
 
     /// @notice Native messaging quote only. Destination tax/minimum is enforced on actual delivery.
@@ -54,10 +56,30 @@ contract CurveYieldCYDxFraxtalGatewayV1 is OApp {
             IERC20(address(token)).safeTransferFrom(msg.sender,address(this),amount);
             shares=token.balanceOf(address(this))-before_;
         } else token.bridgeBurn(msg.sender,amount);
+        (,uint256 fee)=bridgeFees(msg.sender,amount);
+        if(fee>=shares) revert Slippage();
+        if(fee!=0){
+            if(feeFreezer==address(0)||feeBurner==address(0))revert InvalidBridgeFee();
+            uint256 half=fee/2;
+            if(escrow){
+                // Existing token transfer taxes, if enabled, remain separate from this bridge surcharge.
+                IERC20(address(token)).safeTransfer(feeFreezer,fee-half);
+                if(half!=0)IERC20(address(token)).safeTransfer(feeBurner,half);
+            }else{
+                token.bridgeMint(feeFreezer,fee-half);
+                if(half!=0)token.bridgeMint(feeBurner,half);
+            }
+            shares-=fee;
+        }
         if(shares==0||shares<minReceived) revert Slippage();
         r=_lzSend(remoteEid,abi.encode(recipient,shares,minReceived),options,MessagingFee(msg.value,0),refundTo);
         emit SharesSent(r.guid,msg.sender,recipient,amount,shares);
     }
+
+    function _quote(uint32 eid,bytes memory message,bytes memory options,bool lzToken) internal view override returns(MessagingFee memory) {
+        return _feeQuote(super._quote(eid,message,options,lzToken));
+    }
+    function _payNative(uint256 amount) internal override returns(uint256) {return _collectBridgeEth(amount);}
 
     /// @notice Existing address-pair exemption mechanism, specifically for the fixed Arbitrum Burner.
     /// No privileged bypass. Anyone may fund the request; an unexpired request cannot be overwritten.
