@@ -96,7 +96,9 @@ def verify(request,cache):
             original=json.loads(archive.read(info))
         version=request["version"]
         need(original["solcLongVersion"] in (version,version.split("+")[0]),"Original compiler version differs")
-        build={"input":original["input"],"version":version,"target":request["target"]}
+        # Foundry build-info also includes CLI-only path and version fields.
+        standard={k:original["input"][k] for k in ("language","sources","settings")}
+        build={"input":standard,"version":version,"target":request["target"]}
     elif "input" not in request:
         known=read(SCAN+"contracts/"+address)["contract"]
         need(known["status"] in ("retained_compiler_artifact","verified_reference_creation"),"Canonical retained deployment evidence not established")
@@ -124,7 +126,7 @@ def verify(request,cache):
     historical_checked=True
     try: historical=rpc("eth_getCode",address,receipt["blockNumber"])
     except ValueError as e:
-        if not (known or retained) or "missing trie node" not in str(e):raise
+        if not (known or retained or request.get("buildArtifact")) or "missing trie node" not in str(e):raise
         historical_checked=False
         historical=None
     if historical_checked:need(current.lower()==historical.lower(),"Runtime changed since deployment")
