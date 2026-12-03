@@ -1,0 +1,48 @@
+{
+  "contracts": [
+    {
+      "address": "0xb63c69d13f3a3eeb44ae1a2aa4e2e0cb37c32ac4",
+      "transactionHash": "0x9b13a2d5cfa538dfb715ca9501113089f092801896965f6d56cb02226322be57",
+      "version": "0.8.25+commit.b61c2a91",
+      "target": "src/CurveYieldXToken.sol:CurveYieldXToken",
+      "buildArtifact": {
+        "id": 15582105808,
+        "sha256": "49a081071d4bd1859418e619b091b7b2b676d904eea6d64d8dcd061305bc26fb",
+        "member": "contracts/out-modern/cydx-reverse/build-info/309727a329d34bf4.json"
+      }
+    },
+    {
+      "address": "0xeb5e92c354d9099c39a75ca988e18bb788ccae74",
+      "transactionHash": "0xb22cb0613e2a31467162c8b27e11045a6e798a18702b4dfc709dec3c816655e2",
+      "version": "0.8.16+commit.07a7930e",
+      "target": "contracts/tokenbridge/ReverseGatewaysV1.sol:CurveYieldL2ReverseGateway",
+      "buildArtifact": {
+        "id": 15548908716,
+        "sha256": "2d083d696f21c8ed90e65b51e2bccab1c2fabe65817945fa2e45b03d7a343872",
+        "member": "bridge/upstream/build/contracts/build-info/c8426df73a9e601feca5d06fd7ae1c78.json"
+      }
+    },
+    {
+      "address": "0x679ae9ea711f56d47c3d82232ab1b94be01d9b84",
+      "transactionHash": "0x215097f9f54996c1e52a2c9fec40ae0c5ec03af4c81f7f013d484934ebf8883f",
+      "version": "0.8.25+commit.b61c2a91",
+      "target": "src/FreezerReporterV9.sol:CurveYieldFreezerReporterV9",
+      "buildArtifact": {
+        "id": 15548908716,
+        "sha256": "2d083d696f21c8ed90e65b51e2bccab1c2fabe65817945fa2e45b03d7a343872",
+        "member": "contracts/out-modern/cydx-reverse/build-info/bd8d3b54a3a98c19.json"
+      }
+    },
+    {
+      "address": "0x87b0f750e4251295a52152d3305d62ce8936fe4d",
+      "transactionHash": "0xcbf514503ff9ae965eece4f6a96749735b9dabec910bc573c786c7976660f509",
+      "version": "0.8.25+commit.b61c2a91",
+      "target": "src/MegaFreezerV8.sol:MegaFreezerV8",
+      "buildArtifact": {
+        "id": 15526842497,
+        "sha256": "2cc1e4dd78da07e748cd5c62af05647cfb9fc851a566fb91a8cc83948b32cbcb",
+        "member": "contracts/out-modern/build-info/05e9e13d890f2749.json"
+      }
+    }
+  ]
+}
