@@ -1978,11 +1978,15 @@ jobs:
           PY
                 forge test --use 0.8.25 --evm-version cancun --via-ir --optimizer-runs 1 --skip WETH9.sol --match-path test/FraxtalCYDxQualificationV1.t.sol -vvv
                 # Execute the actual unsigned planner on disposable loopback forks, never on public RPCs.
+                export LZ_CHILD_RPC=https://rpc.curveyield.org
+                export LZ_CHILD_BLOCK=$(cast block-number --rpc-url "$LZ_CHILD_RPC")
+                cast block "$LZ_CHILD_BLOCK" --rpc-url "$LZ_CHILD_RPC" --json > ../evidence/fraxtal-curveyield-fork.json
                 cd ..
                 python3 - <<'PY'
           import json,os,pathlib,subprocess,time
           env=dict(os.environ)
-          urls={"arbitrum":"http://127.0.0.1:8545","fraxtal":"http://127.0.0.1:8546"}
+          urls={"arbitrum":"http://127.0.0.1:8545","fraxtal":"http://127.0.0.1:8546","curveyield":"http://127.0.0.1:8547"}
+          chainids={"arbitrum":42161,"fraxtal":252,"curveyield":7333}
           owner="0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266"
           verifier="0x70997970c51812dc3a010c7d01b50e0d17dc79c8"
           cfg=json.load(open("bridge/fraxtal-cydx-config-v1.json"))
@@ -2003,12 +2007,12 @@ jobs:
               f.write_text(json.dumps(d))
               return json.loads(subprocess.check_output(["python3","bridge/deploy-fraxtal-cydx-v1.py",str(f),mode],text=True,env=env))
           try:
-              for n,prefix,port in (("arbitrum","LZ_ARB",8545),("fraxtal","LZ_FRAX",8546)):
-                  p.append(subprocess.Popen(["anvil","--host","127.0.0.1","--port",str(port),"--fork-url",env[prefix+"_RPC"],"--fork-block-number",env[prefix+"_BLOCK"],"--chain-id",str(cfg["chains"][n]["chainId"])],stdout=open("evidence/fraxtal-script-"+n+".log","w"),stderr=subprocess.STDOUT))
+              for n,prefix,port in (("arbitrum","LZ_ARB",8545),("fraxtal","LZ_FRAX",8546),("curveyield","LZ_CHILD",8547)):
+                  p.append(subprocess.Popen(["anvil","--host","127.0.0.1","--port",str(port),"--fork-url",env[prefix+"_RPC"],"--fork-block-number",env[prefix+"_BLOCK"],"--chain-id",str(chainids[n])],stdout=open("evidence/fraxtal-script-"+n+".log","w"),stderr=subprocess.STDOUT))
               for n in urls:
                   for attempt in range(30):
                       try:
-                          assert int(command("cast","chain-id","--rpc-url",urls[n]).strip())==cfg["chains"][n]["chainId"]
+                          assert int(command("cast","chain-id","--rpc-url",urls[n]).strip())==chainids[n]
                           break
                       except (subprocess.CalledProcessError,AssertionError):
                           time.sleep(1)
@@ -2017,7 +2021,7 @@ jobs:
                       rpc(n,"anvil_impersonateAccount",a)
                       rpc(n,"anvil_setBalance",a,hex(1000*10**18))
               env.update(LZ_ARB_RPC=urls["arbitrum"],LZ_FRAX_RPC=urls["fraxtal"])
-              d={"chains":{n:{"owner":owner,"deployer":owner,"verifier":verifier,"confirmations":20,"dvnFeeWei":1,"executorFeeWei":1,"maxMessageSize":10000} for n in urls},"requestFeeWei":0,"receipts":{}}
+              d={"chains":{n:{"owner":owner,"deployer":owner,"verifier":verifier,"confirmations":20,"dvnFeeWei":1,"executorFeeWei":1,"maxMessageSize":10000} for n in cfg["chains"]},"requestFeeWei":0,"receipts":{}}
               f=pathlib.Path(os.environ["RUNNER_TEMP"])/"fraxtal-script-fixture.json"
               for i in range(12):
                   plan=planner("deploy")
@@ -2034,6 +2038,185 @@ jobs:
               assert result["verifiedConfigurationAndPeers"] and len(result["addresses"])==12
               pathlib.Path("evidence/fraxtal-script-qualification.json").write_text(json.dumps({"result":result,"deploymentReceipts":d["receipts"]},indent=2))
               print("Actual Fraxtal deployment and configuration script passed on isolated forks",flush=True)
+
+              # Continue from the actual script deployment, not separately deployed fixture apps.
+              A=result["addresses"]; E=cfg["existing"]
+              ar,fx,cy="arbitrum","fraxtal","curveyield"
+              ep=cfg["chains"][ar]["endpoint"]
+              parent="0xc1c1a534771ac216a40e96c7540b77e6e3910963"
+              child="0xeb5e92c354d9099c39a75ca988e18bb788ccae74"
+              router="0x32675fd3705a4f9f57721cebeee0dbf755b28f91"
+              parent_router="0x6a523739d9d3e794690587c0e643d221b5aeefb0"
+              inbox="0xde4d823525352007e64b9388d4b88bc1cfbba8bc"
+              dead="0x"+"0"*36+"dead"; zero="0x"+"0"*40
+              vault=E["canonicalVault"]; arbX=E["arbitrumCYDx"]; cyd=E["arbitrumCYD"]; arbBurn=E["arbitrumBurner"]
+              unit=10**18; opts="0x000301001101"+format(300000,"032x")
+              trace=[]
+              def call(n,to,sig,*args):
+                  return command("cast","call",to,sig,*map(str,args),"--rpc-url",urls[n]).strip().lower()
+              def integer(n,to,sig,*args): return int(call(n,to,sig,*args),16)
+              def address(n,to,sig,*args): return "0x"+call(n,to,sig,*args)[-40:]
+              def balance(n,t,a): return integer(n,t,"balanceOf(address)",a)
+              def supply(n,t): return integer(n,t,"totalSupply()")
+              def impersonate(n,a):
+                  rpc(n,"anvil_impersonateAccount",a)
+                  rpc(n,"anvil_setBalance",a,hex(1000*unit))
+              def txdata(n,actor,to,calldata,value=0,label=""):
+                  h=send({"chain":n,"from":actor,"to":to,"data":calldata,"valueWei":str(value)})
+                  trace.append({"chain":n,"action":label,"from":actor,"to":to,"hash":h})
+                  return json.loads(rpc(n,"eth_getTransactionReceipt",h))
+              def tx(n,actor,to,sig,*args,value=0):
+                  return txdata(n,actor,to,command("cast","calldata",sig,*map(str,args)).strip(),value,sig)
+              def topic(sig): return command("cast","keccak",sig).strip().lower()
+              def b32(a): return "0x"+a[2:].zfill(64)
+              def raw(x): return bytes.fromhex(x.removeprefix("0x"))
+              def hx(x): return "0x"+x.hex()
+              def dyn(buf):
+                  pos=int.from_bytes(buf[:32],"big")
+                  length=int.from_bytes(buf[pos:pos+32],"big")
+                  assert pos+32+length<=len(buf)
+                  return buf[pos+32:pos+32+length]
+              def reject(n,to,sig,*args):
+                  try: call(n,to,sig,*args)
+                  except subprocess.CalledProcessError as e:
+                      assert "revert" in e.output.lower(),e.output
+                  else: raise AssertionError("expected revert: "+sig)
+              def relay(r,source,dest,sender,receiver):
+                  logs=[l for l in r["logs"] if l["address"].lower()==ep and l["topics"][0].lower()==topic("PacketSent(bytes,bytes,address)")]
+                  assert len(logs)==1,"missing actual PacketSent"
+                  pck=dyn(raw(logs[0]["data"]))
+                  assert pck[0]==1 and len(pck)>=113
+                  assert int.from_bytes(pck[9:13],"big")==cfg["chains"][source]["eid"]
+                  assert hx(pck[13:45])==b32(sender).lower()
+                  assert int.from_bytes(pck[45:49],"big")==cfg["chains"][dest]["eid"]
+                  assert hx(pck[49:81])==b32(receiver).lower()
+                  header=hx(pck[:81]); guid=hx(pck[81:113]); message=hx(pck[113:])
+                  payload_hash=topic(hx(pck[81:]))
+                  lib=cfg["chains"][dest]["receive"]
+                  for dvn in cfg["chains"][dest]["externalDVNs"]:
+                      impersonate(dest,dvn)
+                      tx(dest,dvn,lib,"verify(bytes,bytes32,uint64)",header,payload_hash,20)
+                  reject(dest,lib,"commitVerification(bytes,bytes32)",header,payload_hash)
+                  impersonate(dest,verifier)
+                  tx(dest,verifier,A[dest+"_dvn"],"attest(bytes,bytes32,uint64)",header,payload_hash,20)
+                  tx(dest,owner,lib,"commitVerification(bytes,bytes32)",header,payload_hash)
+                  origin=f"({cfg['chains'][source]['eid']},{b32(sender)},{int.from_bytes(pck[1:9],'big')})"
+                  sig="lzReceive((uint32,bytes32,uint64),address,bytes32,bytes,bytes)"
+                  delivered=tx(dest,owner,ep,sig,origin,receiver,guid,message,"0x")
+                  reject(dest,ep,sig,origin,receiver,guid,message,"0x")
+                  return delivered
+              def send_shares(n,app,to,amount,minimum):
+                  q=raw(call(n,app,"quoteShares(address,uint256,uint256,bytes)",to,amount,minimum,opts))
+                  return tx(n,owner,app,"sendShares(address,uint256,uint256,bytes,address)",to,amount,minimum,opts,owner,value=int.from_bytes(q[:32],"big"))
+              def send_cyd(n,app,dst,amount):
+                  param=f"({cfg['chains'][dst]['eid']},{b32(owner)},{amount},{amount},{opts},0x,0x)"
+                  q=raw(call(n,app,"quoteSend((uint32,bytes32,uint256,uint256,bytes,bytes,bytes),bool)",param,"false"))
+                  fee=int.from_bytes(q[:32],"big")
+                  return tx(n,owner,app,"send((uint32,bytes32,uint256,uint256,bytes,bytes,bytes),(uint256,uint256),address)",param,f"({fee},0)",owner,value=fee)
+              # Real native child vault and gateway. Only cross-chain transport is simulated.
+              assert address(cy,vault,"bridgeGateway()")==child
+              assert address(cy,vault,"l1Address()")==arbX
+              assert address(cy,router,"getGateway(address)",arbX)==child
+              assert address(ar,parent_router,"getGateway(address)",arbX)==parent
+              assert address(ar,arbX,"gateway()")==parent
+              assert address(ar,parent,"counterpartGateway()")==child
+              assert address(cy,child,"counterpartGateway()")==parent
+              asset=address(cy,vault,"asset()")
+              initial_escrow=balance(cy,vault,child); initial_arb_supply=supply(ar,arbX)
+              tx(cy,owner,asset,"deposit()",value=100*unit)
+              tx(cy,owner,asset,"approve(address,uint256)",vault,100*unit)
+              shares_before=balance(cy,vault,owner)
+              tx(cy,owner,vault,"deposit(uint256,address)",100*unit,owner)
+              seeded=balance(cy,vault,owner)-shares_before
+              assert seeded>=20*unit
+              # Stub the unavailable ArbSys return on local Anvil; router and gateway custody remain real.
+              rpc(cy,"anvil_setCode","0x"+"0"*38+"64","0x600160005260206000f3")
+              locked=20*unit
+              tx(cy,owner,vault,"approve(address,uint256)",child,locked)
+              tx(cy,owner,router,"outboundTransfer(address,address,uint256,bytes)",arbX,owner,locked,"0x")
+              assert balance(cy,vault,child)==initial_escrow+locked
+              impersonate(ar,parent)
+              tx(ar,parent,arbX,"bridgeMint(address,uint256)",owner,locked)
+              assert supply(ar,arbX)==initial_arb_supply+locked
+              print("Native seed: canonical deposit and real gateway custody, simulated authenticated issuance",flush=True)
+              safe=E["arbitrumOwner"]; ax=A["arbitrum_cydxApp"]; bx=A["fraxtal_cydxApp"]; token=A["fraxtal_cydx"]
+              ac=A["arbitrum_cydApp"]; fc=A["fraxtal_cydApp"]; fb=A["fraxtal_burner"]; freezer=A["fraxtal_freezer"]
+              tx(ar,safe,cyd,"transfer(address,uint256)",owner,10*unit)
+              tx(ar,owner,cyd,"approve(address,uint256)",ac,5*unit)
+              relay(send_cyd(ar,ac,fx,5*unit),ar,fx,ac,fc)
+              assert balance(fx,fc,owner)==5*unit
+              relay(send_cyd(fx,fc,ar,2*unit),fx,ar,fc,ac)
+              assert supply(fx,fc)==balance(ar,cyd,ac)==3*unit
+              amount=10*unit+123456789012
+              tx(ar,owner,arbX,"approve(address,uint256)",ax,amount)
+              relay(send_shares(ar,ax,owner,amount,amount),ar,fx,ax,bx)
+              assert balance(fx,token,owner)==balance(ar,arbX,ax)==amount
+              back=unit+98765
+              relay(send_shares(fx,bx,owner,back,back),fx,ar,bx,ax)
+              assert supply(fx,token)==balance(ar,arbX,ax)==amount-back
+              print("Script-deployed CYD and CYDx bidirectional pseudo bridging passed",flush=True)
+              # Turn on both taxes on the isolated Fraxtal fork and collect real burn tax plus donation.
+              tx(fx,owner,token,"setTransferTaxes(address,uint16,address,uint16)",freezer,100,fb,125)
+              transfer=4*unit+987654321
+              tx(fx,owner,token,"transfer(address,uint256)","0x0000000000000000000000000000000000001235",transfer)
+              expected_burn=transfer*125//100000
+              assert balance(fx,token,fb)==expected_burn
+              assert balance(fx,token,freezer)==transfer*100//100000
+              donation=unit+12345
+              tx(fx,owner,token,"transfer(address,uint256)",fb,donation)
+              burn_amount=balance(fx,token,fb)
+              assert burn_amount==expected_burn+donation-donation*100//100000
+              assert burn_amount%10**12!=0
+              frax_supply=supply(fx,token); arb_escrow=balance(ar,arbX,ax)
+              assert balance(ar,arbX,arbBurn)==0
+              # Actual paid timed exemption under nonzero Arbitrum taxes, only on local fork.
+              arb_freezer=address(ar,arbX,"taxRecipient1()")
+              tx(ar,safe,arbX,"setTransferTaxes(address,uint16,address,uint16)",arb_freezer,100,arbBurn,50)
+              req_fee=integer(ar,arbX,"requestFee()"); req_delay=integer(ar,arbX,"requestDelay()")
+              tx(ar,owner,ax,"prepareBurnExemption()",value=req_fee)
+              rpc(ar,"evm_increaseTime",str(req_delay));rpc(ar,"evm_mine")
+              assert integer(ar,arbX,"hasActiveExemption(address,address)",ax,arbBurn)==1
+              q=raw(call(fx,fb,"quoteBurn(bytes)",opts))
+              r=tx(fx,owner,fb,"bridgeBurn(bytes)",opts,value=int.from_bytes(q[:32],"big"))
+              assert balance(fx,token,fb)==0 and supply(fx,token)==frax_supply-burn_amount
+              relay(r,fx,ar,bx,ax)
+              assert balance(ar,arbX,arbBurn)==burn_amount
+              assert balance(ar,arbX,ax)==arb_escrow-burn_amount==supply(fx,token)
+              print("Fraxtal Burner returned exact shares to existing Arbitrum Burner:",burn_amount,flush=True)
+              # Actual native Burner/router/Inbox. Match the emitted retryable payload exactly.
+              gas=500000; price=3000000000000; fee=gas*price
+              tx(ar,owner,cyd,"approve(address,uint256)",arbBurn,fee)
+              payload=hx(dyn(raw(call(ar,parent,"getOutboundCalldata(address,address,address,uint256,bytes)",arbX,arbBurn,dead,burn_amount,"0x"))))
+              before={"fraxtalSupply":frax_supply,"arbitrumSupply":supply(ar,arbX),"canonicalSupply":supply(cy,vault),"canonicalAssets":integer(cy,vault,"totalAssets()"),"canonicalEscrow":balance(cy,vault,child),"deadBalance":balance(cy,vault,dead),"pps":integer(cy,vault,"convertToAssets(uint256)",unit),"underlying":balance(cy,asset,vault)}
+              r=tx(ar,owner,arbBurn,"bridgeBurn(uint256,uint256)",gas,price)
+              matches=[]
+              for l in r["logs"]:
+                  if l["address"].lower()!=inbox or l["topics"][0].lower()!=topic("InboxMessageDelivered(uint256,bytes)"): continue
+                  m=dyn(raw(l["data"]))
+                  if len(m)==288+len(raw(payload)) and int.from_bytes(m[:32],"big")==int(child,16) and m[288:]==raw(payload):
+                      matches.append(l["topics"][1])
+              assert len(matches)==1,"missing exact native retryable payload"
+              assert balance(ar,arbX,arbBurn)==0
+              assert supply(ar,arbX)==before["arbitrumSupply"]-burn_amount
+              assert supply(cy,vault)==before["canonicalSupply"],"canonical burn happened before delivery"
+              # Pseudo-redeem the observed native retryable as the authenticated aliased parent.
+              alias="0x"+format((int(parent,16)+int("1111000000000000000000000000000000001111",16))%(2**160),"040x")
+              impersonate(cy,alias)
+              try: command("cast","call",child,payload,"--from",owner,"--rpc-url",urls[cy])
+              except subprocess.CalledProcessError as e: assert "revert" in e.output.lower(),e.output
+              else: raise AssertionError("unauthorized native finalization accepted")
+              final=txdata(cy,alias,child,payload,label="pseudo-redeem exact native retryable")
+              after={"fraxtalSupply":supply(fx,token),"arbitrumSupply":supply(ar,arbX),"canonicalSupply":supply(cy,vault),"canonicalAssets":integer(cy,vault,"totalAssets()"),"canonicalEscrow":balance(cy,vault,child),"deadBalance":balance(cy,vault,dead),"pps":integer(cy,vault,"convertToAssets(uint256)",unit),"underlying":balance(cy,asset,vault)}
+              for k in ("fraxtalSupply","arbitrumSupply","canonicalSupply","canonicalEscrow"):
+                  assert before[k]-after[k]==burn_amount,k
+              for k in ("canonicalAssets","underlying","deadBalance"):
+                  assert before[k]==after[k],k
+              assert after["pps"]>before["pps"]
+              assert any(l["address"].lower()==vault and l["topics"][0].lower()==topic("Transfer(address,address,uint256)") and l["topics"][1].lower()==b32(child) and l["topics"][2].lower()==b32(zero) and int(l["data"],16)==burn_amount for l in final["logs"]),"missing actual burn event"
+              proof={"burnAmount":str(burn_amount),"before":{k:str(v) for k,v in before.items()},"after":{k:str(v) for k,v in after.items()},"nativeTicket":matches[0],"nativePayload":payload,"transactions":trace,"simulation":"actual LayerZero PacketSent, impersonated external DVNs and local verifier; ArbSys stub and backed native initial mint; native retryable aliased finalization"}
+              pathlib.Path("evidence/fraxtal-canonical-burn-v1.json").write_text(json.dumps(proof,indent=2))
+              print("TRUE CANONICAL BURN VERIFIED "+json.dumps({k:proof[k] for k in ("burnAmount","before","after","nativeTicket")}),flush=True)
+
           finally:
               for proc in p: proc.terminate()
               for proc in p: proc.wait(timeout=15)
