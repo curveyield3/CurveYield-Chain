@@ -1958,14 +1958,24 @@ jobs:
               python3 -m py_compile bridge/deploy-fraxtal-cydx-v1.py
               (
                 cd contracts
-                forge build src/CurveYieldCYDxFraxtalV1.sol src/CurveYieldLayerZeroV1.sol src/CurveYieldLayerZeroWorkersV1.sol --use 0.8.25 --evm-version cancun --via-ir --optimizer-runs 1 --out out-fraxtal --build-info --sizes
-                cp -r out-fraxtal out-modern
+                forge build src/CurveYieldCYDxFraxtalV1.sol src/CurveYieldLayerZeroV1.sol src/CurveYieldLayerZeroWorkersV1.sol --use 0.8.25 --evm-version cancun --via-ir --optimizer-runs 1 --out out-modern --build-info --sizes
                 export LZ_ARB_RPC=https://arb1.arbitrum.io/rpc
                 export LZ_FRAX_RPC=https://fraxtal-rpc.publicnode.com
                 export LZ_ARB_BLOCK=$(( $(cast block-number --rpc-url "$LZ_ARB_RPC") - 1000 ))
                 export LZ_FRAX_BLOCK=$(( $(cast block-number --rpc-url "$LZ_FRAX_RPC") - 100 ))
                 cast block "$LZ_ARB_BLOCK" --rpc-url "$LZ_ARB_RPC" --json > ../evidence/fraxtal-arbitrum-fork.json
                 cast block "$LZ_FRAX_BLOCK" --rpc-url "$LZ_FRAX_RPC" --json > ../evidence/fraxtal-fork.json
+                python3 - <<'PY'
+          import base64,gzip,hashlib,json,pathlib
+          p=pathlib.Path("deployment/freezer-artifacts-v7.b64")
+          raw=gzip.decompress(base64.b64decode(p.read_text()))
+          assert hashlib.sha256(raw).hexdigest()=="78cc3f3a9543ec96904706aeec61612af09412532d9cb9e8b4422bd5bc99ed0e"
+          bundle=json.loads(raw)
+          for n in ("CurveYieldXTokenExternal","SidechainFreezerV4"):
+              a=json.loads(pathlib.Path("out-modern",n+".sol",n+".json").read_text())
+              assert a["bytecode"]["object"].lower()==bundle[n]["creation"].lower(),n+" creation bytecode differs from v7"
+          print("Accepted v7 CYDx and Freezer creation bytecode reproduced exactly")
+          PY
                 forge test --use 0.8.25 --evm-version cancun --via-ir --optimizer-runs 1 --skip WETH9.sol --match-path test/FraxtalCYDxQualificationV1.t.sol -vvv
               ) 2>&1 | tee evidence/compile.log
               ;;

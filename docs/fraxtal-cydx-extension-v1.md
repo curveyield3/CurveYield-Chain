@@ -6,7 +6,7 @@ The existing CYD OFT pair is reused. CYDx has transfer taxes and an immutable mi
 
 ## Running the script
 
-Use the GitHub-built contracts/out-fraxtal artifacts for the new code and existing v7 freezer bundle. Set LZ_ARB_RPC and LZ_FRAX_RPC in the execution environment if required. The script emits one unsigned creation transaction at a time. Submit via the appropriate authorized signer, then add the successful transaction hash to the input's receipts map under its step name and rerun. It validates sender, full initcode and receipt before using each address. Existing transactions are never replayed by the script. Do not edit receipts or deployment inputs mid-sequence. Fee fields and signer selection are supplied by the external signer; no private keys are accepted.
+Use the GitHub-built contracts/out-modern artifacts for the new code and existing v7 freezer bundle. Set LZ_ARB_RPC and LZ_FRAX_RPC in the execution environment if required. The script emits one unsigned creation transaction at a time. Submit via the appropriate authorized signer, then add the successful transaction hash to the input's receipts map under its step name and rerun. It validates sender, full initcode and receipt before using each address. Existing transactions are never replayed by the script. Do not edit receipts or deployment inputs mid-sequence. Fee fields and signer selection are supplied by the external signer; no private keys are accepted.
 
 Input shape (values marked null must be selected before execution; fee quantities are integer native wei, not floating point):
 ```json

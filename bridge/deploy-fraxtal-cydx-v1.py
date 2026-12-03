@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Fraxtal CYD/CYDx expansion. Generates exact UNSIGNED creation/configuration calls.
-Run from a checkout containing GitHub-built contracts/out-fraxtal artifacts.
+Run from a checkout containing GitHub-built contracts/out-modern artifacts.
 Usage: python3 bridge/deploy-fraxtal-cydx-v1.py INPUT.json deploy|configure|activate|verify|report
 INPUT: arb/fraxtal deployer, verifier, confirmations, dvnFeeWei, executorFeeWei, maxMessageSize;
        fraxtal owner, requestFeeWei, optional requestDelay/requestDuration;
@@ -51,7 +51,7 @@ def readaddr(n,to,sig,*args): return addr("0x"+read(n,to,sig,*args)[-40:])
 def rpc(n,method,*params):
     return json.loads(subprocess.check_output(["cast","rpc",method,*[json.dumps(x) if not isinstance(x,str) else x for x in params],"--rpc-url",RPC[n]],text=True))
 def artifact(file,contract):
-    a=json.loads((ROOT/"contracts/out-fraxtal"/file/(contract+".json")).read_text())
+    a=json.loads((ROOT/"contracts/out-modern"/file/(contract+".json")).read_text())
     return a["bytecode"]["object"]
 def init(file,contract,sig,*args):
     return artifact(file,contract)+enc(sig,*args)[2:]

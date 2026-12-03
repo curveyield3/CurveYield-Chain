@@ -29,6 +29,7 @@ interface IFraxtalULN {
     function verify(bytes calldata,bytes32,uint64) external;
     function commitVerification(bytes calldata,bytes32) external;
     function getUlnConfig(address,uint32) external view returns(UlnFraxtalV1 memory);
+    function getAppUlnConfig(address,uint32) external view returns(UlnFraxtalV1 memory);
 }
 interface IFraxtalPeer {function setPeer(uint32,bytes32) external;}
 contract FraxtalCYDxQualificationV1 {
@@ -80,6 +81,8 @@ contract FraxtalCYDxQualificationV1 {
         UlnFraxtalV1 memory effective=IFraxtalULN(lib).getUlnConfig(app,s.remote);
         require(effective.requiredDVNCount==4&&effective.optionalDVNCount==0&&effective.optionalDVNThreshold==0&&effective.confirmations==CONF);
         require(keccak256(abi.encode(effective.requiredDVNs))==keccak256(abi.encode(s.dvns)));
+        UlnFraxtalV1 memory stored=IFraxtalULN(lib).getAppUlnConfig(app,s.remote);
+        require(keccak256(abi.encode(stored))==keccak256(abi.encode(UlnFraxtalV1(CONF,4,255,0,s.dvns,new address[](0)))));
     }
     function _deliver(Side memory s,address source,address target,MessagingReceipt memory receipt,bytes memory msg_) private {
         bytes memory header=abi.encodePacked(uint8(1),receipt.nonce,s.remote,b32(source),s.eid,b32(target));
@@ -113,7 +116,8 @@ contract FraxtalCYDxQualificationV1 {
         require(ax.escrow()&&address(ax.token())==address(arbX));
         // Only on the isolated fork: create a fixture share balance through the actual deployed gateway authority.
         vm.prank(arbX.gateway());arbX.bridgeMint(address(this),100 ether);
-        vm.prank(safe);arbX.setTransferTaxes(arbX.taxRecipient1(),100,arbX.taxRecipient2(),50);
+        address tax1=arbX.taxRecipient1();address tax2=arbX.taxRecipient2();
+        vm.prank(safe);arbX.setTransferTaxes(tax1,100,tax2,50);
         vm.prank(safe);arbX.setRequestTerms(0,120,180);
         vm.prank(safe);arbCYD.transfer(address(this),100 ether);
         uint256 fx=vm.createSelectFork(vm.envString("LZ_FRAX_RPC"),vm.envUint("LZ_FRAX_BLOCK"));
