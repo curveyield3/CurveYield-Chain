@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Independently compile Solidity on GitHub Actions and compare canonical CurveYield creation/runtime."""
-import hashlib,json,os,pathlib,re,subprocess,tempfile,urllib.request
+import hashlib,io,json,os,pathlib,re,subprocess,tempfile,urllib.request,zipfile
 ROOT=pathlib.Path(__file__).resolve().parent
 RPC="https://rpc.curveyield.org/"
 SCAN="https://scan.curveyield.org/api/index/"
@@ -77,6 +77,26 @@ def verify(request,cache):
         need(retained.get("schema")==1 and retained.get("chainId")==7333 and retained.get("address")==address and retained.get("status") in ("exact_creation_and_runtime","exact_creation_runtime_immutables_normalized"),"Invalid retained compiler record")
         request=dict(request,input=retained["input"],version=retained["version"],target=retained["target"],transactionHash=retained["transactionHash"])
         build=request
+    elif request.get("buildArtifact"):
+        # Retrieve the exact historical compiler input from the accepted Actions archive.
+        artifact=request["buildArtifact"]
+        artifact_id=artifact["id"];expected=artifact["sha256"];member=artifact["member"]
+        need(isinstance(artifact_id,int) and artifact_id>0 and re.fullmatch(r"[0-9a-f]{64}",expected),"Invalid artifact identity")
+        need(isinstance(member,str) and member.endswith(".json") and "/build-info/" in member,"Invalid build-info member")
+        archives=cache.setdefault("buildArchives",{})
+        if artifact_id not in archives:
+            raw=subprocess.check_output(["gh","api","repos/"+os.environ["GITHUB_REPOSITORY"]+"/actions/artifacts/"+str(artifact_id)+"/zip"],timeout=120)
+            need(hashlib.sha256(raw).hexdigest()==expected,"Original compiler artifact digest mismatch")
+            archives[artifact_id]=raw
+        raw=archives[artifact_id]
+        need(hashlib.sha256(raw).hexdigest()==expected,"Original compiler artifact digest mismatch")
+        with zipfile.ZipFile(io.BytesIO(raw)) as archive:
+            info=archive.getinfo(member)
+            need(info.file_size<=50000000,"Build-info too large")
+            original=json.loads(archive.read(info))
+        version=request["version"]
+        need(original["solcLongVersion"] in (version,version.split("+")[0]),"Original compiler version differs")
+        build={"input":original["input"],"version":version,"target":request["target"]}
     elif "input" not in request:
         known=read(SCAN+"contracts/"+address)["contract"]
         need(known["status"] in ("retained_compiler_artifact","verified_reference_creation"),"Canonical retained deployment evidence not established")
