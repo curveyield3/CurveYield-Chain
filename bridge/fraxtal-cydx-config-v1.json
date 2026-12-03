@@ -1,5 +1,5 @@
 {
-  "version": 1,
+  "version": 2,
   "existing": {
     "arbitrumCYD": "0xcd01ee483a91177dfd70e4feea4f9dfe150f3078",
     "arbitrumCYDx": "0xf8cc3a8dbc3d100a79d2eff4492c7b809837ec0b",
@@ -38,6 +38,7 @@
     }
   },
   "requiredDVNs": 4,
+  "reportRequiredDVNs": 1,
   "optionalDVNs": 0,
   "requestDelay": 120,
   "requestDuration": 180,

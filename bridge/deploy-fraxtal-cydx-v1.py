@@ -119,12 +119,13 @@ if mode=="deploy":
 configs=[];activations=[];state={}
 T="(uint64,uint8,uint8,uint8,address[],address[])"
 def uln(conf,dvns,opt):
-    return enc("f("+T+")",f"({conf},4,{opt},0,[{','.join(dvns)}],[])")
-def route(n,app,actor,otherapp,send,receive,peerSetter):
+    return enc("f("+T+")",f"({conf},{len(dvns)},{opt},0,[{','.join(dvns)}],[])")
+def route(n,app,actor,otherapp,send,receive,peerSetter,reportOnly=False):
     c=C[n]; s=S[n]; e=c["remoteEid"]; ep=c["endpoint"]
     other="fraxtal" if n=="arbitrum" else "arbitrum"
-    dvns=sorted([A[n+"_dvn"],*c["externalDVNs"]])
-    if len(set(dvns))!=4: raise RuntimeError("duplicate DVN")
+    dvns=sorted([A[n+"_dvn"]] if reportOnly else [A[n+"_dvn"],*c["externalDVNs"]])
+    expected=M["reportRequiredDVNs"] if reportOnly else M["requiredDVNs"]
+    if len(dvns)!=expected or len(set(dvns))!=expected: raise RuntimeError("incorrect required DVN set")
     equal(read(n,ep,"delegates(address)",app),peer(actor),"endpoint delegate")
     ex=enc("f((uint32,address))",f"({s['maxMessageSize']},{A[n+'_executor']})")
     checks=[]
@@ -153,7 +154,7 @@ def route(n,app,actor,otherapp,send,receive,peerSetter):
         if not pactive:
             if current!=word(0): raise RuntimeError("unexpected existing peer; preserve it")
             activations.append(tx(n,actor,app,data("setPeer(uint32,bytes32)",e,peer(otherapp))))
-    state[n+":"+app]={"librariesAnd4of4":all(checks),"peerActive":pactive,"requiredDVNs":dvns}
+    state[n+":"+app]={"librariesAnd1of1" if reportOnly else "librariesAnd4of4":all(checks),"peerActive":pactive,"requiredDVNs":dvns}
 
 for n,c in C.items():
     other="fraxtal" if n=="arbitrum" else "arbitrum";s=S[n]
@@ -169,8 +170,8 @@ for n,c in C.items():
         equal(read(n,w,"fee()"),word(s[key+"FeeWei"]),"worker fee")
     equal(read(n,A[n+"_dvn"],"receiveLibrary()"),peer(c["receive"]),"DVN receive library")
     equal(read(n,A[n+"_dvn"],"verifier()"),peer(s["verifier"]),"DVN verifier")
-route("fraxtal",A["fraxtal_reporter"],S["fraxtal"]["owner"],E["arbitrumReporter"],True,False,False)
-route("arbitrum",E["arbitrumReporter"],E["reporterAdmin"],A["fraxtal_reporter"],False,True,True)
+route("fraxtal",A["fraxtal_reporter"],S["fraxtal"]["owner"],E["arbitrumReporter"],True,False,False,reportOnly=True)
+route("arbitrum",E["arbitrumReporter"],E["reporterAdmin"],A["fraxtal_reporter"],False,True,True,reportOnly=True)
 n="fraxtal"; owner=S[n]["owner"]; token=A["fraxtal_cydx"]
 if (read(n,token,"taxRecipient1()")!=peer(A["fraxtal_freezer"]) or read(n,token,"taxRecipient2()")!=peer(A["fraxtal_burner"])):
     # For fresh deployment only: preserve any subsequently selected rates when setting recipients.
@@ -194,4 +195,4 @@ if mode=="report":
           "next":"Confirm LayerZero delivery and Arbitrum SnapshotAccepted; invoke existing Arbitrum reporter publish() with caller-funded CYD."})
 else:
     emit({"phase":"verify","verifiedConfigurationAndPeers":True,"addresses":A,"readback":state,
-          "operationalDeliveryVerified":False,"note":"Configuration only. Confirm first snapshot and actual 4-DVN delivery separately."})
+          "operationalDeliveryVerified":False,"note":"Configuration only. Confirm first snapshot with CurveYield-only DVN delivery and actual four-DVN token delivery separately."})

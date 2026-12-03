@@ -1,6 +1,6 @@
 
-// Fraxtal extension v1: port of the qualified unsigned deployment planner, using the existing Hub transaction coordinator.
-const FX_KEY='fraxtal-cydx-deployment-v1', FX_MANIFEST={"version":1,"existing":{"arbitrumCYD":"0xcd01ee483a91177dfd70e4feea4f9dfe150f3078","arbitrumCYDx":"0xf8cc3a8dbc3d100a79d2eff4492c7b809837ec0b","arbitrumBurner":"0x1deb3b12b8e6dd2180bacb843ac5e78cc8f16763","arbitrumReporter":"0x6375ac2fe22a5514d782c17008cbb72ee8b1e3a4","arbitrumOwner":"0x47623c62f281807d615eeb4a2ceee9d97f9d3c49","reporterAdmin":"0x9f2b20a772246960810045905b7daccf960ee288","canonicalVault":"0xb63c69d13f3a3eeb44ae1a2aa4e2e0cb37c32ac4"},"chains":{"arbitrum":{"chainId":42161,"eid":30110,"remoteEid":30255,"endpoint":"0x1a44076050125825900e736c501f859c50fe728c","send":"0x975bcd720be66659e3eb3c0e4f1866a3020e493a","receive":"0x7b9e184e07a6ee1ac23eae0fe8d6be2f663f05e6","externalDVNs":["0x2f55c492897526677c5b68fb199ea31e2c126416","0xeae839784e5f6c79bbaf34b6023a2f62e134ab39","0xa7b5189bca84cd304d8553977c7c614329750d99"]},"fraxtal":{"chainId":252,"eid":30255,"remoteEid":30110,"endpoint":"0x1a44076050125825900e736c501f859c50fe728c","send":"0x377530cda84dfb2673bf4d145dcf0c4d7fdcb5b6","receive":"0x8bc1e36f015b9902b54b1387a4d733cebc2f5a4e","externalDVNs":["0xcce466a522984415bc91338c232d98869193d46e","0xc8b7744afd77c3eecf310383837a07584766a51a","0xa7b5189bca84cd304d8553977c7c614329750d99"]}},"requiredDVNs":4,"optionalDVNs":0,"requestDelay":120,"requestDuration":180,"freezerBundleSha256":"78cc3f3a9543ec96904706aeec61612af09412532d9cb9e8b4422bd5bc99ed0e","dependency":"9c741e7f9790639537b1710a203bcdfd73b0b9ac"};
+// Fraxtal extension configuration revision 2: port of the qualified unsigned deployment planner, using the existing Hub transaction coordinator.
+const FX_KEY='fraxtal-cydx-deployment-v1', FX_MANIFEST={"version":2,"existing":{"arbitrumCYD":"0xcd01ee483a91177dfd70e4feea4f9dfe150f3078","arbitrumCYDx":"0xf8cc3a8dbc3d100a79d2eff4492c7b809837ec0b","arbitrumBurner":"0x1deb3b12b8e6dd2180bacb843ac5e78cc8f16763","arbitrumReporter":"0x6375ac2fe22a5514d782c17008cbb72ee8b1e3a4","arbitrumOwner":"0x47623c62f281807d615eeb4a2ceee9d97f9d3c49","reporterAdmin":"0x9f2b20a772246960810045905b7daccf960ee288","canonicalVault":"0xb63c69d13f3a3eeb44ae1a2aa4e2e0cb37c32ac4"},"chains":{"arbitrum":{"chainId":42161,"eid":30110,"remoteEid":30255,"endpoint":"0x1a44076050125825900e736c501f859c50fe728c","send":"0x975bcd720be66659e3eb3c0e4f1866a3020e493a","receive":"0x7b9e184e07a6ee1ac23eae0fe8d6be2f663f05e6","externalDVNs":["0x2f55c492897526677c5b68fb199ea31e2c126416","0xeae839784e5f6c79bbaf34b6023a2f62e134ab39","0xa7b5189bca84cd304d8553977c7c614329750d99"]},"fraxtal":{"chainId":252,"eid":30255,"remoteEid":30110,"endpoint":"0x1a44076050125825900e736c501f859c50fe728c","send":"0x377530cda84dfb2673bf4d145dcf0c4d7fdcb5b6","receive":"0x8bc1e36f015b9902b54b1387a4d733cebc2f5a4e","externalDVNs":["0xcce466a522984415bc91338c232d98869193d46e","0xc8b7744afd77c3eecf310383837a07584766a51a","0xa7b5189bca84cd304d8553977c7c614329750d99"]}},"requiredDVNs":4,"reportRequiredDVNs":1,"optionalDVNs":0,"requestDelay":120,"requestDuration":180,"freezerBundleSha256":"78cc3f3a9543ec96904706aeec61612af09412532d9cb9e8b4422bd5bc99ed0e","dependency":"9c741e7f9790639537b1710a203bcdfd73b0b9ac"};
 const FX_BUNDLE_URL='https://raw.githubusercontent.com/curveyield3/CurveYield-Chain/172662cccc996366195bee87de025cf781696026/contracts/deployment/fraxtal-hub-artifacts-v1.b64';
 const FX_BUNDLE_HASH='0x6c55105b1afeb9e954cea8bcdff42119efa1fe49a987ba73fe5bcfcf1c3c901d';
 const fxPeer=a=>'0x'+word(BigInt(a)),fxZero='0x'+word(0),fxHex=n=>'0x'+word(n);
@@ -31,9 +31,9 @@ function fxSettings(p){
  return cfg;
 }
 function fxView(j,more={}){
- if(!j)return {version:1,phase:'ready',cursor:0,status:'Ready to deploy the qualified Fraxtal CYD/CYDx extension.',...more};
+ if(!j)return {version:FX_MANIFEST.version,phase:'ready',cursor:0,status:'Ready to deploy the qualified Fraxtal CYD/CYDx extension.',...more};
  const {id,phase,cursor,status,config,addresses,receipts,report}=j;
- return {version:1,id,phase,cursor,status,config,addresses,receipts,report:report||null,pending:j.pending?{id:j.pending.id,chain:j.pending.chain,hash:j.pending.hash||null,nonce:j.pending.nonce||null}:null,...more};
+ return {version:FX_MANIFEST.version,id,phase,cursor,status,config,addresses,receipts,report:report||null,pending:j.pending?{id:j.pending.id,chain:j.pending.chain,hash:j.pending.hash||null,nonce:j.pending.nonce||null}:null,...more};
 }
 const fxRead=(env,n,a,s,args=[])=>fzRead(env,n,a,s,args);
 const fxAddrRead=async(env,n,a,s,args=[])=>abiDecode(['address'],await fxRead(env,n,a,s,args))[0];
@@ -75,7 +75,8 @@ function fxDeploymentSpecs(j){
 }
 // Identical Solidity ABI to abi.encode(UlnConfig) and EndpointV2.setConfig(..., SetConfigParam[]).
 function fxUln(conf,dvns,opt){
- return '0x'+[32,conf,4,opt,0,192,352,4,...dvns.map(BigInt),0].map(word).join('');
+ const count=dvns.length;
+ return '0x'+[32,conf,count,opt,0,192,192+32*(1+count),count,...dvns.map(BigInt),0].map(word).join('');
 }
 function fxSetConfig(app,lib,eid,entries){
  const tuples=entries.map(([type,bytes])=>word(eid)+word(type)+word(96)+word((bytes.length-2)/2)+bytes.slice(2).padEnd(Math.ceil((bytes.length-2)/64)*64,'0'));
@@ -85,10 +86,11 @@ function fxSetConfig(app,lib,eid,entries){
 function fxRouteSpecs(j){
  const a=j.addresses,s=j.config,config=[],activate=[],checks=[];
  function check(n,id,to,sig,args,expected){return {chain:n,id,to,sig,args,expected}}
- function route(n,app,actor,otherApp,send,receive,peer){
+ function route(n,app,actor,otherApp,send,receive,peer,reportOnly=false){
   const c=fxC[n],v=s.chains[n],other=n==='arbitrum'?'fraxtal':'arbitrum',e=c.remoteEid;
-  const dvns=[a[n+'_dvn'],...c.externalDVNs].map(lower).sort();
-  demand(new Set(dvns).size===4,'Expected four distinct required DVNs');
+  const dvns=(reportOnly?[a[n+'_dvn']]:[a[n+'_dvn'],...c.externalDVNs]).map(lower).sort();
+  const expected=reportOnly?FX_MANIFEST.reportRequiredDVNs:FX_MANIFEST.requiredDVNs;
+  demand(dvns.length===expected&&new Set(dvns).size===expected,'Incorrect required DVN set');
   checks.push(check(n,n+' '+app+' delegate',c.endpoint,'delegates(address)',[app],fxPeer(actor)));
   if(app!==fxE.arbitrumReporter&&app!==a.fraxtal_reporter)checks.push(check(n,n+' '+app+' owner',app,'owner()',[],fxPeer(actor)));
   const ex=abiEncode(['uint32','address'],[v.maxMessageSize,a[n+'_executor']]);
@@ -103,7 +105,7 @@ function fxRouteSpecs(j){
    const explicit=fxUln(conf,dvns,255),effective=fxUln(conf,dvns,0);
    const cfgChecks=[check(n,label+' stored ULN',lib,'getAppUlnConfig(address,uint32)',[app,e],explicit),check(n,label+' effective ULN',lib,'getUlnConfig(address,uint32)',[app,e],effective)];
    if(side==='send')cfgChecks.push(check(n,label+' executor',lib,'getExecutorConfig(address,uint32)',[app,e],ex));
-   config.push({id:label+' 4-of-4 ULN',chain:n,actor,to:c.endpoint,data:fxSetConfig(app,lib,e,side==='send'?[[2,explicit],[1,ex]]:[[2,explicit]]),checks:cfgChecks});
+   config.push({id:label+' '+(reportOnly?'1-of-1':'4-of-4')+' ULN',chain:n,actor,to:c.endpoint,data:fxSetConfig(app,lib,e,side==='send'?[[2,explicit],[1,ex]]:[[2,explicit]]),checks:cfgChecks});
   }
   if(peer)activate.push({id:n+' '+app+' peer',chain:n,actor,to:app,data:callData('setPeer(uint32,bytes32)',[e,fxPeer(otherApp)]),checks:[check(n,n+' '+app+' peer',app,'peers(uint32)',[e],fxPeer(otherApp))],protectPeer:true});
  }
@@ -116,8 +118,8 @@ function fxRouteSpecs(j){
   }
   checks.push(check(n,n+' DVN receive library',a[n+'_dvn'],'receiveLibrary()',[],fxPeer(c.receive)),check(n,n+' DVN verifier',a[n+'_dvn'],'verifier()',[],fxPeer(v.verifier)));
  }
- route('fraxtal',a.fraxtal_reporter,s.chains.fraxtal.owner,fxE.arbitrumReporter,true,false,false);
- route('arbitrum',fxE.arbitrumReporter,fxE.reporterAdmin,a.fraxtal_reporter,false,true,true);
+ route('fraxtal',a.fraxtal_reporter,s.chains.fraxtal.owner,fxE.arbitrumReporter,true,false,false,true);
+ route('arbitrum',fxE.arbitrumReporter,fxE.reporterAdmin,a.fraxtal_reporter,false,true,true,true);
  const n='fraxtal',t=a.fraxtal_cydx,actor=s.chains.fraxtal.owner;
  config.push({id:'Fraxtal CYDx tax recipients',chain:n,actor,to:t,tax:true,checks:[check(n,'Freezer recipient',t,'taxRecipient1()',[],fxPeer(a.fraxtal_freezer)),check(n,'Burner recipient',t,'taxRecipient2()',[],fxPeer(a.fraxtal_burner))]},
  {id:'Fraxtal CYDx exemption terms',chain:n,actor,to:t,data:callData('setRequestTerms(uint256,uint64,uint64)',[s.requestFeeWei,s.requestDelay,s.requestDuration]),checks:[check(n,'request fee',t,'requestFee()',[],fxHex(s.requestFeeWei)),check(n,'request delay',t,'requestDelay()',[],fxHex(s.requestDelay)),check(n,'request duration',t,'requestDuration()',[],fxHex(s.requestDuration))]});
@@ -170,7 +172,7 @@ async function fxHubStep(storage,p,env,job,safe,dex,market){
    if(event){r.acceptedHash=event.transactionHash;j.phase='complete';j.status='Fraxtal snapshot accepted on Arbitrum. Existing reporter publish() must deliver the aggregate to CurveYield.';return save();}
    r.nextBlock=(to+1n).toString();
   }
-  j.status='Initial Fraxtal report submitted; awaiting actual four-DVN LayerZero delivery.';return save();
+  j.status='Initial Fraxtal report submitted; awaiting CurveYield-only DVN LayerZero delivery.';return save();
  }
  if(j.phase==='complete')return json(fxView(j));
  let spec,artifact=null,plan=null;
