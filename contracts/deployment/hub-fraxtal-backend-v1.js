@@ -1,8 +1,8 @@
 
 // Fraxtal extension configuration revision 3: port of the qualified unsigned deployment planner, using the existing Hub transaction coordinator.
 const FX_KEY='fraxtal-cydx-deployment-v1', FX_MANIFEST={"version":3,"existing":{"arbitrumCYD":"0xcd01ee483a91177dfd70e4feea4f9dfe150f3078","arbitrumCYDx":"0xf8cc3a8dbc3d100a79d2eff4492c7b809837ec0b","arbitrumBurner":"0x1deb3b12b8e6dd2180bacb843ac5e78cc8f16763","arbitrumReporter":"0x6375ac2fe22a5514d782c17008cbb72ee8b1e3a4","arbitrumOwner":"0x47623c62f281807d615eeb4a2ceee9d97f9d3c49","reporterAdmin":"0x9f2b20a772246960810045905b7daccf960ee288","canonicalVault":"0xb63c69d13f3a3eeb44ae1a2aa4e2e0cb37c32ac4","arbitrumFreezer":"0x19ea806bd62cdb7d94fae372cc618381947e4c13"},"chains":{"arbitrum":{"chainId":42161,"eid":30110,"remoteEid":30255,"endpoint":"0x1a44076050125825900e736c501f859c50fe728c","send":"0x975bcd720be66659e3eb3c0e4f1866a3020e493a","receive":"0x7b9e184e07a6ee1ac23eae0fe8d6be2f663f05e6","externalDVNs":["0x2f55c492897526677c5b68fb199ea31e2c126416","0xeae839784e5f6c79bbaf34b6023a2f62e134ab39","0xa7b5189bca84cd304d8553977c7c614329750d99"]},"fraxtal":{"chainId":252,"eid":30255,"remoteEid":30110,"endpoint":"0x1a44076050125825900e736c501f859c50fe728c","send":"0x377530cda84dfb2673bf4d145dcf0c4d7fdcb5b6","receive":"0x8bc1e36f015b9902b54b1387a4d733cebc2f5a4e","externalDVNs":["0xcce466a522984415bc91338c232d98869193d46e","0xc8b7744afd77c3eecf310383837a07584766a51a","0xa7b5189bca84cd304d8553977c7c614329750d99"]}},"requiredDVNs":4,"reportRequiredDVNs":1,"optionalDVNs":0,"requestDelay":120,"requestDuration":180,"freezerBundleSha256":"78cc3f3a9543ec96904706aeec61612af09412532d9cb9e8b4422bd5bc99ed0e","dependency":"9c741e7f9790639537b1710a203bcdfd73b0b9ac","bridgeFees":{"ethWei":"100000000000000","cydWei":"3000000000000000000","cydxShares":"3000000000000000000","bps":10,"safe":"0x47623c62f281807d615eeb4a2ceee9d97f9d3c49","fraxtalWeth":"0xa8a59d73388d0c4344a7b0ba287ddb654227c38a"}};
-const FX_BUNDLE_URL='https://raw.githubusercontent.com/curveyield3/CurveYield-Chain/172662cccc996366195bee87de025cf781696026/contracts/deployment/fraxtal-hub-artifacts-v1.b64';
-const FX_BUNDLE_HASH='0x6c55105b1afeb9e954cea8bcdff42119efa1fe49a987ba73fe5bcfcf1c3c901d';
+const FX_BUNDLE_URL='https://raw.githubusercontent.com/curveyield3/CurveYield-Chain/1529b05d4121c8de550b0acf1db08a39fece8a24/contracts/deployment/fraxtal-hub-artifacts-v2.b64';
+const FX_BUNDLE_HASH='0xc1df339ba21134dbd2e9810fe88e54c131e8fb41e5925e719bf0f4191b91eeb4';
 const fxPeer=a=>'0x'+word(BigInt(a)),fxZero='0x'+word(0),fxHex=n=>'0x'+word(n);
 const fxE=FX_MANIFEST.existing,fxC=FX_MANIFEST.chains;
 let fxArtifactCache;
@@ -13,7 +13,7 @@ async function fxArtifacts(){
   const content=await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).text();
   demand(await sha256Text(content)===FX_BUNDLE_HASH,'Qualified Fraxtal artifact checksum mismatch');
   const artifacts=JSON.parse(content);
-  demand(artifacts.FraxtalCYDAdapterV1&&artifacts.FraxtalCYDOFTV1,'Fee-enabled Fraxtal artifact bundle not yet packaged');
+  demand(artifacts.FraxtalCYDAdapterV1&&artifacts.FraxtalCYDOFTV1,'Fee-enabled Fraxtal artifact bundle is missing expected contracts');
   return artifacts;
  })().catch(e=>{fxArtifactCache=null;throw e});
  return fxArtifactCache;
