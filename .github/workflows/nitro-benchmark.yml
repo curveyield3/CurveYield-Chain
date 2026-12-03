@@ -1100,7 +1100,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        component: ${{ startsWith(github.event.head_commit.message, 'Phase 1 contract build fraxtal-cydx-v1') && fromJSON('["fraxtal-cydx-v1"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build layerzero-bridge-v1') && fromJSON('["layerzero-bridge-v1"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build freezer-cydx-v8') && fromJSON('["freezer-cydx-v8"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build freezer-orbit-v7') && fromJSON('["freezer-orbit-v7"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build freezer-messaging-v1') && fromJSON('["freezer-messaging-v1"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build freezer-reporter-v6') && fromJSON('["freezer-reporter-v6"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build sidechain-freezer-v2') && fromJSON('["sidechain-freezer-v2"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build megafreezer-v7') && fromJSON('["megafreezer-v7"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build deployment-gas') && fromJSON('["deployment-gas"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build direct-ybb') && fromJSON('["direct-ybb"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build cyd-pricing') && fromJSON('["cyd-pricing"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build cyd-replay') && fromJSON('["cyd-replay"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build cyd-runtime') && fromJSON('["cyd-runtime"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build cyd-genesis') && fromJSON('["cyd-genesis"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build custom-gas-resources') && fromJSON('["custom-gas-resources"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build wrapped-runtime') && fromJSON('["wrapped-runtime"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build fee-payout') && fromJSON('["fee-payout"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build fees') && fromJSON('["fee-runtime"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build yield-precision') && fromJSON('["yield-precision"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build yield-bridge-runtime') && fromJSON('["yield-bridge-runtime"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build yield-surplus') && fromJSON('["yield-surplus"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build yield-bridge') && fromJSON('["yield-bridge"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build pricer') && fromJSON('["pricer"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build bold') && fromJSON('["bold"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build freezer') && fromJSON('["freezer"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build wCYDx') && fromJSON('["tokens"]') || fromJSON('["tokens","freezer","pricer","bold","yield-bridge"]') }}
+        component: ${{ startsWith(github.event.head_commit.message, 'Phase 1 contract build fraxtal-hub-artifacts-v1') && fromJSON('["fraxtal-hub-artifacts-v1"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build fraxtal-cydx-v1') && fromJSON('["fraxtal-cydx-v1"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build layerzero-bridge-v1') && fromJSON('["layerzero-bridge-v1"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build freezer-cydx-v8') && fromJSON('["freezer-cydx-v8"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build freezer-orbit-v7') && fromJSON('["freezer-orbit-v7"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build freezer-messaging-v1') && fromJSON('["freezer-messaging-v1"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build freezer-reporter-v6') && fromJSON('["freezer-reporter-v6"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build sidechain-freezer-v2') && fromJSON('["sidechain-freezer-v2"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build megafreezer-v7') && fromJSON('["megafreezer-v7"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build deployment-gas') && fromJSON('["deployment-gas"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build direct-ybb') && fromJSON('["direct-ybb"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build cyd-pricing') && fromJSON('["cyd-pricing"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build cyd-replay') && fromJSON('["cyd-replay"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build cyd-runtime') && fromJSON('["cyd-runtime"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build cyd-genesis') && fromJSON('["cyd-genesis"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build custom-gas-resources') && fromJSON('["custom-gas-resources"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build wrapped-runtime') && fromJSON('["wrapped-runtime"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build fee-payout') && fromJSON('["fee-payout"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build fees') && fromJSON('["fee-runtime"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build yield-precision') && fromJSON('["yield-precision"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build yield-bridge-runtime') && fromJSON('["yield-bridge-runtime"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build yield-surplus') && fromJSON('["yield-surplus"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build yield-bridge') && fromJSON('["yield-bridge"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build pricer') && fromJSON('["pricer"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build bold') && fromJSON('["bold"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build freezer') && fromJSON('["freezer"]') || startsWith(github.event.head_commit.message, 'Phase 1 contract build wCYDx') && fromJSON('["tokens"]') || fromJSON('["tokens","freezer","pricer","bold","yield-bridge"]') }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -1951,6 +1951,38 @@ jobs:
                 forge test --use 0.8.25 --evm-version cancun --skip WETH9.sol --match-path test/CurveYieldXTokenQualificationV1.t.sol --fork-url "$rpc" --fork-block-number "$block" -vv
               ) 2>&1 | tee evidence/compile.log
               fi
+              ;;
+            fraxtal-hub-artifacts-v1)
+              # Package the already accepted three-chain qualification artifact, without recompiling or testing.
+              gh api repos/curveyield3/CurveYield-Chain/actions/artifacts/15688038546/zip > "$RUNNER_TEMP/fraxtal-qualified.zip"
+              echo 'a27f7cf0dedb10001a13efb25c673916f0dd6fd52e59f9af769b18c4cf743a84  '"$RUNNER_TEMP/fraxtal-qualified.zip" | sha256sum -c -
+              python3 - "$RUNNER_TEMP/fraxtal-qualified.zip" <<'PY'
+          import base64,gzip,hashlib,json,sys,zipfile,pathlib
+          z=zipfile.ZipFile(sys.argv[1])
+          names=("CurveYieldDVNV1","CurveYieldExecutorV1","CurveYieldOFTAdapterV1","CurveYieldOFTV1","CurveYieldCYDxFraxtalGatewayV1","CurveYieldXTokenExternal","SidechainFreezerV4","FraxtalBurnerV1","FraxtalFreezerReportSenderV1")
+          out={}
+          for n in names:
+              matches=[p for p in z.namelist() if p.startswith("contracts/out-modern/") and p.endswith("/"+n+".json")]
+              assert len(matches)==1,(n,matches)
+              a=json.loads(z.read(matches[0]))
+              creation=a["bytecode"]["object"].lower()
+              deployed=a["deployedBytecode"]
+              runtime=deployed["object"].lower()
+              refs=deployed.get("immutableReferences",{})
+              h=runtime[2:]
+              for group in refs.values():
+                  for r in group:
+                      start=r["start"]*2; length=r["length"]*2
+                      h=h[:start]+"0"*length+h[start+length:]
+              assert creation.startswith("0x") and runtime.startswith("0x")
+              out[n]={"creation":creation,"runtimeBytes":(len(runtime)-2)//2,"refs":refs,"normalizedSha256":"0x"+hashlib.sha256(("0x"+h).encode()).hexdigest()}
+          content=json.dumps(out,separators=(",",":"),sort_keys=True)
+          b64=base64.b64encode(gzip.compress(content.encode(),mtime=0)).decode()
+          pathlib.Path("evidence/fraxtal-hub-artifacts-v1.b64").write_text(b64)
+          print("FRAxTAL_BUNDLE_SHA256 "+hashlib.sha256(content.encode()).hexdigest())
+          for i in range(0,len(b64),2400): print("FRAxTAL_BUNDLE_PART "+str(i//2400)+" "+b64[i:i+2400])
+          print("FRAxTAL_BUNDLE_END "+str(len(b64)))
+          PY
               ;;
             fraxtal-cydx-v1)
               git submodule update --init contracts/lib/openzeppelin-contracts contracts/lib/layerzero-v2
