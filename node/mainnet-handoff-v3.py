@@ -115,6 +115,10 @@ def diagnostic_state(label):
         if summaries:
             try: state["provider_usage"]=json.loads(summaries[-1])
             except ValueError: pass
+        optimizations=[line[len("RPC_OPTIMIZATION "):] for line in lines if line.startswith("RPC_OPTIMIZATION ")]
+        if optimizations:
+            try: state["rpc_optimization"]=json.loads(optimizations[-1])
+            except ValueError: pass
     # Nitro may log credentials or calldata. Keep known diagnostic categories
     # and conservatively redacted message text in the run artifact only.
     try:

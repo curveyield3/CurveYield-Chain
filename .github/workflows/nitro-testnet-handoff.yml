@@ -1,6 +1,6 @@
-# v41 — adaptive parent RPC rotation, bounded recovery, durable diagnostics; preserve v40 dispatch budget
+# v42 — parent RPC hard HTTP pacing, stacked rate reductions, safe read reuse
 # Controlled replacement target: run 46949922504.
-name: CurveYield node handoff v41
+name: CurveYield node handoff v42
 run-name: ${{ github.event_name == 'workflow_dispatch' && inputs.profile == 'mainnet-startup' && format('CurveYield mainnet successor {0}/{1}/{2}', inputs.campaign, inputs.predecessor, inputs.stage) || github.workflow }}
 on:
   workflow_dispatch:

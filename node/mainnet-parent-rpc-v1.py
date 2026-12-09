@@ -14,7 +14,7 @@ https://docs.blockpi.io/build/api-reference/arbitrum
 import concurrent.futures as cf
 import itertools, json, os, re, threading, time, urllib.request, urllib.error
 from email.utils import parsedate_to_datetime
-from collections import deque
+from collections import deque, OrderedDict
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 # Published BlockPI fixed-price methods; additional native methods verified through the Hub.
@@ -43,8 +43,14 @@ DRPC = set(BLOCKPI) | {
 }
 WRITE = "eth_sendRawTransaction"
 ROUTE = "/parent/evm/42161"
-# Two overlapping workflow slots share each endpoint's 75% budget.
-# BlockPI: 15 calls and 300 RU/s total; dRPC: 18 calls and 360 CU/s total.
+# At most two upstream HTTP requests per second per endpoint across the
+# two overlapping workflow slots: each slot owns one request per second.
+# Batches also obey the existing per-item call and compute-unit limits.
+# BlockPI: 15 items and 300 RU/s total; dRPC: 18 items and 360 CU/s total.
+HTTP_RATE_PER_SLOT=1.0
+BATCH_WINDOW=0.05
+CACHE_MAX_ENTRIES=256
+CACHE_MAX_RESULT_BYTES=65536
 SLOT = int(os.environ.get("STAGE","1"))
 SERIAL = itertools.count(1)
 
@@ -98,9 +104,11 @@ class Endpoint:
         self.busy=False
         self.unsupported=set()
         self.reported=set()
-        self.pressure=0
+        self.send_rate=HTTP_RATE_PER_SLOT
+        self.rate_limit_events=0
+        self.next_send=0.0
+        self.total_http=0
         self.failures=0
-        self.success_streak=0
         self.total_calls=0
         self.total_units=0
         self.total_errors=0
@@ -140,30 +148,36 @@ class Endpoint:
 
     def remaining(self,now):
         while self.used and now-self.used[0][0]>=1: self.used.popleft()
-        effective=max(1,self.calls//(2**self.pressure))
+        # A batch cannot evade either the item budget or learned throttling.
+        effective=max(1,int(self.calls*self.send_rate/HTTP_RATE_PER_SLOT))
         return effective-sum(x[1] for x in self.used),self.units-sum(x[2] for x in self.used)
+
+    def reserve_send(self,now):
+        # Called only under the scheduler lock, for every envelope (including
+        # chain identity probes and retries). One in-flight envelope per RPC.
+        self.next_send=now+1.0/self.send_rate
+        self.total_http+=1
 
     def limited(self,now,retry_after):
         while self.rate_events and now-self.rate_events[0]>=120: self.rate_events.popleft()
         self.rate_events.append(now)
-        self.pressure=min(3,self.pressure+1)
-        self.success_streak=0
-        self.cool=max(self.cool,now+max(10*2**min(self.pressure-1,3),retry_after))
+        # Stack every rate-limit response: 1.0, 0.9, 0.81, 0.729, ...
+        # One event per upstream envelope, not one per duplicate error item.
+        self.rate_limit_events+=1
+        self.send_rate*=0.9
+        self.next_send=max(self.next_send,now+1.0/self.send_rate)
+        self.cool=max(self.cool,now+max(10,retry_after))
         print(self.name,"rate-limited; cooling","seconds",round(self.cool-now),
-              "effective_calls_per_second",max(1,self.calls//(2**self.pressure)),flush=True)
+              "http_requests_per_second",round(self.send_rate,6),
+              "rate_limit_events",self.rate_limit_events,flush=True)
 
     def transient_failure(self,now):
         self.failures+=1
-        self.success_streak=0
         self.cool=max(self.cool,now+min(120,2**min(self.failures,7)))
 
     def healthy(self):
+        # Clear transient transport failures, but never erase learned throttling.
         self.failures=0
-        self.success_streak+=1
-        if self.pressure and self.success_streak>=20:
-            self.pressure-=1
-            self.success_streak=0
-            print(self.name,"restoring rate budget","effective_calls_per_second",max(1,self.calls//(2**self.pressure)),flush=True)
 
     def disable(self,reason):
         self.disabled=True
@@ -175,8 +189,12 @@ class Endpoint:
                 "calls":self.total_calls,"estimated_units":self.total_units,
                 "unit_scale":10 if self.kind=="blockpi" else 1,
                 "errors":self.total_errors,"cooldown_seconds":max(0,round(self.cool-now)),
+                "http_requests":self.total_http,
+                "rate_limit_events":self.rate_limit_events,
+                "configured_http_requests_per_second":HTTP_RATE_PER_SLOT,
+                "effective_http_requests_per_second":self.send_rate,
                 "configured_calls_per_second":self.calls,
-                "effective_calls_per_second":max(1,self.calls//(2**self.pressure)),
+                "effective_calls_per_second":max(1,int(self.calls*self.send_rate/HTTP_RATE_PER_SLOT)),
                 "configured_units_per_second":self.units,
                 "unsupported_methods":sorted(self.unsupported)}
 
@@ -232,6 +250,38 @@ class Endpoint:
         return result,any(rate_error(x) or (self.kind=="drpc" and
                           (x.get("error") or {}).get("code") in (15,31)) for x in result.values()),retry_after
 
+def read_cache_policy(request):
+    # Never reuse mutable nonce, balance, simulation, pending-state or write
+    # responses. Only verified chain identity, brief scalar reads and exact
+    # block-hash-addressed results qualify for reuse.
+    method=request["method"]
+    params=request.get("params") or []
+    if not isinstance(params,list): return None,0
+    ttl=0
+    if method=="eth_chainId" and not params: ttl=3600
+    elif method=="eth_blockNumber" and not params: ttl=0.25
+    elif method=="eth_gasPrice" and not params: ttl=1
+    elif method=="eth_getBlockByHash" and len(params)==2 and isinstance(params[0],str) and re.fullmatch(r"0x[0-9a-fA-F]{64}",params[0]): ttl=60
+    elif method=="eth_getBlockReceipts" and len(params)==1 and isinstance(params[0],str) and re.fullmatch(r"0x[0-9a-fA-F]{64}",params[0]): ttl=60
+    elif method=="eth_getLogs" and len(params)==1 and isinstance(params[0],dict) and isinstance(params[0].get("blockHash"),str) and re.fullmatch(r"0x[0-9a-fA-F]{64}",params[0]["blockHash"]): ttl=60
+    if not ttl: return None,0
+    return (method,json.dumps(params,sort_keys=True,separators=(",",":"))),ttl
+
+def cacheable_result(request,response):
+    value=response.get("result")
+    if value is None: return False
+    method=request["method"]
+    params=request.get("params") or []
+    if method=="eth_chainId": return value=="0xa4b1"
+    if method in ("eth_blockNumber","eth_gasPrice"):
+        return isinstance(value,str) and bool(re.fullmatch(r"0x[0-9a-fA-F]+",value))
+    if method=="eth_getBlockByHash":
+        return isinstance(value,dict) and str(value.get("hash","")).lower()==params[0].lower()
+    if method in ("eth_getBlockReceipts","eth_getLogs"):
+        expected=params[0] if method=="eth_getBlockReceipts" else params[0]["blockHash"]
+        return isinstance(value,list) and all(isinstance(x,dict) and str(x.get("blockHash","")).lower()==expected.lower() for x in value)
+    return False
+
 class Task:
     def __init__(self,request):
         self.original=request
@@ -267,24 +317,61 @@ class Router:
             elif "://" not in url and re.fullmatch(r"[A-Za-z0-9_-]+",url):
                 if kind=="blockpi": url="https://arbitrum.blockpi.network/v1/rpc/"+url
                 elif kind=="drpc": url="https://lb.drpc.live/arbitrum/"+url
-            if url in seen: continue
-            seen.add(url)
+            # Count equivalent trailing-slash URLs as one upstream, rather
+            # than assigning independent request budgets to duplicate aliases.
+            identity=url.rstrip("/")
+            if identity in seen: continue
+            seen.add(identity)
             self.endpoints.append(Endpoint(name,url,kind,primary))
         self.cursor=0
         self.last_summary=time.monotonic()
         self.pending=[]
+        self.cache=OrderedDict()
+        self.inflight_reads={}
+        self.cache_hits=0
+        self.coalesced_reads=0
         self.cv=threading.Condition()
         self.pool=cf.ThreadPoolExecutor(max_workers=len(self.endpoints))
         print("Parent RPC slot",SLOT,"endpoints",
-              ", ".join(f"{p.name}:{p.calls}/s,batch<={min(p.batch,p.calls)}" for p in self.endpoints),flush=True)
+              ", ".join(f"{p.name}:HTTP<={HTTP_RATE_PER_SLOT}/s,items<={p.calls}/s,batch<={min(p.batch,p.calls)}" for p in self.endpoints),flush=True)
         threading.Thread(target=self.schedule,daemon=True).start()
 
     def submit(self,requests):
         tasks=[Task(r) for r in requests]
         with self.cv:
-            self.pending.extend(tasks)
+            for t in tasks:
+                key,ttl=read_cache_policy(t.original)
+                if key is None:
+                    self.pending.append(t)
+                    continue
+                cached=self.cache.get(key)
+                if cached and cached[0]>time.monotonic():
+                    self.cache.move_to_end(key)
+                    self.cache_hits+=1
+                    t.finish({"jsonrpc":"2.0","result":cached[1]})
+                    continue
+                if cached: self.cache.pop(key,None)
+                prior=self.inflight_reads.get(key)
+                if prior is not None and not prior.future.done():
+                    self.coalesced_reads+=1
+                    prior.future.add_done_callback(lambda f,t=t:t.finish(f.result()))
+                    continue
+                self.inflight_reads[key]=t
+                t.future.add_done_callback(lambda f,t=t,key=key,ttl=ttl:self.remember_read(t,key,ttl,f))
+                self.pending.append(t)
             self.cv.notify()
         return tasks
+
+    def remember_read(self,t,key,ttl,future):
+        with self.cv:
+            if self.inflight_reads.get(key) is t: self.inflight_reads.pop(key,None)
+            response=future.result()
+            if cacheable_result(t.original,response):
+                value=response["result"]
+                if len(json.dumps(value,separators=(",",":")).encode())<=CACHE_MAX_RESULT_BYTES:
+                    self.cache[key]=(time.monotonic()+ttl,value)
+                    self.cache.move_to_end(key)
+                    while len(self.cache)>CACHE_MAX_ENTRIES: self.cache.popitem(last=False)
 
     def one(self,request,method=None,params=None):
         r={**request}
@@ -377,9 +464,10 @@ class Router:
                 now=time.monotonic()
                 if now-self.last_summary>=60:
                     print("RPC_USAGE "+json.dumps([p.summary(now) for p in self.endpoints],separators=(",",":")),flush=True)
+                    print("RPC_OPTIMIZATION "+json.dumps({"cache_hits":self.cache_hits,"coalesced_reads":self.coalesced_reads,"queue":len(self.pending)},separators=(",",":")),flush=True)
                     self.last_summary=now
                 if not self.pending: continue
-                self.cv.wait(.015) # coalesce concurrent Nitro requests
+                self.cv.wait(BATCH_WINDOW) # coalesce concurrent Nitro requests
                 now=time.monotonic()
                 groups={p:[] for p in self.endpoints}
                 keep=[]
@@ -387,6 +475,15 @@ class Router:
                     if now>=t.until:
                         t.finish(reply(t.original,-32002,"Parent RPC request deadline exceeded"))
                         continue
+                    # An identity request can be answered from any successful
+                    # provider probe; do not send it again to the upstream.
+                    if t.request["method"]=="eth_chainId" and not t.request.get("params"):
+                        if any(p.verified and not p.disabled for p in self.endpoints):
+                            t.finish({"jsonrpc":"2.0","result":"0xa4b1"})
+                            continue
+                        if any(p.busy and not p.verified for p in self.endpoints):
+                            keep.append(t)
+                            continue
                     ordered=self.endpoints[self.cursor:]+self.endpoints[:self.cursor]
                     eligible=[]
                     for p in ordered:
@@ -405,7 +502,7 @@ class Router:
                     # Keep existing write ordering and exact signed-byte handling.
                     candidates=sorted(eligible,key=lambda pair:not pair[0].primary) if t.request["method"]==WRITE else eligible
                     for p,cost in candidates:
-                        if p.busy or now<p.cool: continue
+                        if p.busy or now<max(p.cool,p.next_send): continue
                         calls,units=p.remaining(now)
                         g=groups[p]
                         if not p.verified:
@@ -416,7 +513,10 @@ class Router:
                                     p.busy=True
                                     use=[now,1,charge]
                                     p.used.append(use)
+                                    p.reserve_send(now)
                                     self.pool.submit(self.complete,p,[],use,probe)
+                                    if t.request["method"]=="eth_chainId" and not t.request.get("params"):
+                                        break
                             continue
                         if (len(g)>=min(p.batch,calls) or sum(c for _,c in g)+cost>units or
                             (g and (t.request["method"]==WRITE or g[0][0].request["method"]==WRITE))):
@@ -435,6 +535,7 @@ class Router:
                     p.busy=True
                     use=[now,len(g),sum(c for _,c in g)]
                     p.used.append(use)
+                    p.reserve_send(now)
                     self.pool.submit(self.complete,p,g,use,None)
                 if self.pending: self.cv.wait(.05)
 
@@ -449,6 +550,9 @@ class Router:
             # Count the whole in-flight batch against the rolling window until
             # completion; charge any additional observed BlockPI traffic.
             use[0]=now
+            # Use completion as the conservative pacing reference, so slow
+            # threads or responses cannot compress actual upstream send times.
+            p.next_send=max(p.next_send,now+1.0/p.send_rate)
             if p.kind=="blockpi" and not probe:
                 def billed(t,cost):
                     m=t.request["method"]
@@ -475,6 +579,8 @@ class Router:
                 value=results.get(probe["id"],{}).get("result")
                 if value=="0xa4b1":
                     p.verified=True
+                    key,ttl=read_cache_policy({"method":"eth_chainId","params":[]})
+                    self.cache[key]=(now+ttl,value)
                     print(p.name,"Arbitrum One ready",flush=True)
                 elif value is not None:
                     p.disable("wrong chain ID")
