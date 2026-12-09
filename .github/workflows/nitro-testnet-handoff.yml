@@ -1,6 +1,6 @@
-# v40 — durable automatic dispatch limit; manual upgrades exempt
+# v41 — adaptive parent RPC rotation, bounded recovery, durable diagnostics; preserve v40 dispatch budget
 # Controlled replacement target: run 46949922504.
-name: CurveYield node handoff v40
+name: CurveYield node handoff v41
 run-name: ${{ github.event_name == 'workflow_dispatch' && inputs.profile == 'mainnet-startup' && format('CurveYield mainnet successor {0}/{1}/{2}', inputs.campaign, inputs.predecessor, inputs.stage) || github.workflow }}
 on:
   workflow_dispatch:
@@ -277,6 +277,8 @@ jobs:
       - name: Stop runtime and remove private configuration
         if: always()
         run: |
+          # Capture only sanitized diagnostics before existing teardown.
+          python3 node/mainnet-handoff-v3.py cleanup || true
           docker rm -f cy-mainnet-handoff >/dev/null 2>&1 || true
           if [ -f "$RUNNER_TEMP/mainnet-runtime/parent-rpc.pid" ]; then
             kill "$(cat "$RUNNER_TEMP/mainnet-runtime/parent-rpc.pid")" 2>/dev/null || true
@@ -288,7 +290,7 @@ jobs:
           name: mainnet-startup-${{ env.CAMPAIGN }}-${{ github.run_id }}
           path: evidence/
           if-no-files-found: warn
-          retention-days: 14
+          retention-days: 30
   mainnet-signer-preflight:
     if: (github.event_name == 'workflow_dispatch' && inputs.profile == 'mainnet-signer-preflight') || (github.event_name == 'push' && github.event.head_commit.message == 'Verify designated production node signer for mainnet launch preparation' || github.event_name == 'push' && github.event.head_commit.message == 'Verify existing production and validator credentials') || (github.event_name == 'push' && github.event.head_commit.message == 'Qualify replacement validator credential and build genesis-fixed Nitro')
     runs-on: ubuntu-latest

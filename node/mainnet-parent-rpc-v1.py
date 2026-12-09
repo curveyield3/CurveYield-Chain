@@ -13,6 +13,7 @@ https://docs.blockpi.io/build/api-reference/arbitrum
 """
 import concurrent.futures as cf
 import itertools, json, os, re, threading, time, urllib.request, urllib.error
+from email.utils import parsedate_to_datetime
 from collections import deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -57,6 +58,11 @@ def rate_error(response):
         "rate limit","rate-limit","ratelimit","too many requests","requests per second",
         "request rate exceeded","ru per second","cu per second","rups limit","rps limit"))
 
+def quota_error(response):
+    err=response.get("error") or {}
+    msg=str(err.get("message","")).lower()
+    return any(x in msg for x in ("monthly free request limit","monthly request quota","monthly quota","monthly limit","quota exhausted","quota exceeded","credits exhausted","insufficient credits","request units exhausted"))
+
 def retryable(response):
     err=response.get("error") or {}
     msg=str(err.get("message","")).lower()
@@ -92,6 +98,13 @@ class Endpoint:
         self.busy=False
         self.unsupported=set()
         self.reported=set()
+        self.pressure=0
+        self.failures=0
+        self.success_streak=0
+        self.total_calls=0
+        self.total_units=0
+        self.total_errors=0
+        self.disabled_reason=None
 
     def report(self,method,detail):
         # Only provider aliases, RPC method names and sanitized status codes.
@@ -127,15 +140,45 @@ class Endpoint:
 
     def remaining(self,now):
         while self.used and now-self.used[0][0]>=1: self.used.popleft()
-        return self.calls-sum(x[1] for x in self.used),self.units-sum(x[2] for x in self.used)
+        effective=max(1,self.calls//(2**self.pressure))
+        return effective-sum(x[1] for x in self.used),self.units-sum(x[2] for x in self.used)
 
     def limited(self,now,retry_after):
         while self.rate_events and now-self.rate_events[0]>=120: self.rate_events.popleft()
         self.rate_events.append(now)
-        self.cool=now+max(10,retry_after)
-        if len(self.rate_events)>=5: self.disabled=True
-        print(self.name,"disabled for workflow" if self.disabled else "rate-limited; cooling",
-              "events/120s",len(self.rate_events),flush=True)
+        self.pressure=min(3,self.pressure+1)
+        self.success_streak=0
+        self.cool=max(self.cool,now+max(10*2**min(self.pressure-1,3),retry_after))
+        print(self.name,"rate-limited; cooling","seconds",round(self.cool-now),
+              "effective_calls_per_second",max(1,self.calls//(2**self.pressure)),flush=True)
+
+    def transient_failure(self,now):
+        self.failures+=1
+        self.success_streak=0
+        self.cool=max(self.cool,now+min(120,2**min(self.failures,7)))
+
+    def healthy(self):
+        self.failures=0
+        self.success_streak+=1
+        if self.pressure and self.success_streak>=20:
+            self.pressure-=1
+            self.success_streak=0
+            print(self.name,"restoring rate budget","effective_calls_per_second",max(1,self.calls//(2**self.pressure)),flush=True)
+
+    def disable(self,reason):
+        self.disabled=True
+        self.disabled_reason=reason
+        print(self.name,"disabled for workflow:",reason,flush=True)
+
+    def summary(self,now):
+        return {"provider":self.name,"verified":self.verified,"disabled":self.disabled_reason,
+                "calls":self.total_calls,"estimated_units":self.total_units,
+                "unit_scale":10 if self.kind=="blockpi" else 1,
+                "errors":self.total_errors,"cooldown_seconds":max(0,round(self.cool-now)),
+                "configured_calls_per_second":self.calls,
+                "effective_calls_per_second":max(1,self.calls//(2**self.pressure)),
+                "configured_units_per_second":self.units,
+                "unsupported_methods":sorted(self.unsupported)}
 
     def exchange(self,requests):
         body=json.dumps(requests if len(requests)>1 else requests[0],separators=(",",":")).encode()
@@ -149,10 +192,20 @@ class Endpoint:
                 raw=res.read()
         except urllib.error.HTTPError as e:
             self.report(method,"HTTP "+str(e.code))
-            try: retry_after=max(0,float(e.headers.get("Retry-After","0")))
-            except (TypeError,ValueError): pass
+            header=e.headers.get("Retry-After","0")
+            try: retry_after=max(0,float(header))
+            except (TypeError,ValueError):
+                try: retry_after=max(0,parsedate_to_datetime(header).timestamp()-time.time())
+                except (TypeError,ValueError,OverflowError): pass
             if e.code==429:
                 return {},True,retry_after
+            if e.code in (401,402,403):
+                # Credentials or exhausted billing entitlement cannot be repaired by polling.
+                code=-32002
+                reason="HTTP "+str(e.code)+" provider access unavailable"
+                return {r["id"]:reply(r,code,reason) for r in requests},False,0
+            if e.code>=500:
+                return {},False,retry_after
             try: raw=e.read()
             except OSError: return {},False,0
         except (OSError,ValueError) as e:
@@ -187,6 +240,7 @@ class Task:
         self.until=time.monotonic()+22
         self.tried=set()
         self.last=None
+        self.transient_seen=False
     def finish(self,response):
         if not self.future.done(): self.future.set_result({**response,"id":self.original.get("id")})
 
@@ -217,6 +271,7 @@ class Router:
             seen.add(url)
             self.endpoints.append(Endpoint(name,url,kind,primary))
         self.cursor=0
+        self.last_summary=time.monotonic()
         self.pending=[]
         self.cv=threading.Condition()
         self.pool=cf.ThreadPoolExecutor(max_workers=len(self.endpoints))
@@ -251,7 +306,11 @@ class Router:
             return reply(r,-32602,"Invalid block identifier")
         direct=self.one(r,"eth_getBlockReceipts",[ident])
         if "result" in direct: return direct
-        # Only fall back to exact primitive reads after native providers fail.
+        # A transport, quota or rate-limit failure is not a reason to fan out
+        # into potentially hundreds of paid receipt requests.
+        if (direct.get("error") or {}).get("code") not in (-32601,-32602):
+            return direct
+        # Preserve the exact primitive fallback for unsupported native methods.
         block=self.one(r,"eth_getBlockByHash" if by_hash else "eth_getBlockByNumber",[ident,False])
         if "error" in block or block.get("result") is None: return block
         b=block["result"]
@@ -289,6 +348,8 @@ class Router:
         if isinstance(direct.get("result"),list) and all(
             x.get("blockHash")==f["blockHash"] for x in direct["result"]):
             return direct
+        if "error" in direct and (direct.get("error") or {}).get("code") not in (-32601,-32602):
+            return direct
         receipts=self.block_receipts({**r,"method":"eth_getBlockReceipts","params":[f["blockHash"]]})
         if "error" in receipts: return receipts
         if receipts.get("result") is None:
@@ -312,14 +373,19 @@ class Router:
     def schedule(self):
         with self.cv:
             while True:
-                self.cv.wait_for(lambda:bool(self.pending))
+                self.cv.wait_for(lambda:bool(self.pending),timeout=60)
+                now=time.monotonic()
+                if now-self.last_summary>=60:
+                    print("RPC_USAGE "+json.dumps([p.summary(now) for p in self.endpoints],separators=(",",":")),flush=True)
+                    self.last_summary=now
+                if not self.pending: continue
                 self.cv.wait(.015) # coalesce concurrent Nitro requests
                 now=time.monotonic()
                 groups={p:[] for p in self.endpoints}
                 keep=[]
                 for t in self.pending:
                     if now>=t.until:
-                        t.finish(t.last or reply(t.original,-32002,"Parent RPC request deadline exceeded"))
+                        t.finish(reply(t.original,-32002,"Parent RPC request deadline exceeded"))
                         continue
                     ordered=self.endpoints[self.cursor:]+self.endpoints[:self.cursor]
                     eligible=[]
@@ -329,10 +395,16 @@ class Router:
                         if cost is None or cost>p.units: continue
                         eligible.append((p,cost))
                     if not eligible:
-                        t.finish(t.last or reply(t.original,-32601,"No available provider for parent RPC method"))
+                        if t.transient_seen or not any(not p.disabled for p in self.endpoints):
+                            t.finish(reply(t.original,-32002,"Parent providers temporarily unavailable or quota exhausted"))
+                        else:
+                            t.finish(t.last or reply(t.original,-32601,"No available provider for parent RPC method"))
                         continue
                     chosen=None
-                    for p,cost in sorted(eligible,key=lambda pair:not pair[0].primary):
+                    # Alternate reads across all eligible providers, including publicnode.
+                    # Keep existing write ordering and exact signed-byte handling.
+                    candidates=sorted(eligible,key=lambda pair:not pair[0].primary) if t.request["method"]==WRITE else eligible
+                    for p,cost in candidates:
                         if p.busy or now<p.cool: continue
                         calls,units=p.remaining(now)
                         g=groups[p]
@@ -386,20 +458,27 @@ class Router:
                         return max(cost,65*((request_size+response_size+249)//250))
                     return max(cost,13*BLOCKPI[m]*size_multiplier(m,response_size))
                 use[2]=sum(billed(t,cost) for t,cost in group)
-            quota_exhausted=p.kind=="drpc" and any((r.get("error") or {}).get("code") in (37,"37") for r in results.values())
-            if quota_exhausted:
-                p.disabled=True
-                print(p.name,"disabled for workflow: monthly request quota exhausted",flush=True)
+            p.total_calls+=use[1]
+            p.total_units+=use[2]
+            p.total_errors+=sum(1 for req in requests if "result" not in results.get(req["id"],{}))
+            quota_exhausted=any(quota_error(r) or (p.kind=="drpc" and (r.get("error") or {}).get("code") in (37,"37")) for r in results.values())
+            access_unavailable=any((r.get("error") or {}).get("message") in ("HTTP 401 provider access unavailable","HTTP 402 provider access unavailable","HTTP 403 provider access unavailable") for r in results.values())
+            if quota_exhausted: p.disable("monthly request quota exhausted")
+            elif access_unavailable: p.disable("provider access unavailable")
             elif limited: p.limited(now,retry_after)
+            elif not results:
+                p.transient_failure(now)
+                p.cool=max(p.cool,now+retry_after)
+            elif any("result" in r for r in results.values()): p.healthy()
+            elif all(retryable(r) for r in results.values()): p.transient_failure(now)
             if probe:
                 value=results.get(probe["id"],{}).get("result")
                 if value=="0xa4b1":
                     p.verified=True
                     print(p.name,"Arbitrum One ready",flush=True)
                 elif value is not None:
-                    p.disabled=True
-                    print(p.name,"disabled: wrong chain ID",flush=True)
-                elif not limited: p.cool=now+2
+                    p.disable("wrong chain ID")
+                elif not limited and not p.disabled: p.cool=max(p.cool,now+2)
             for t,_ in group:
                 r=results.get(t.request["id"])
                 limited_item=r is not None and (rate_error(r) or (p.kind=="drpc" and
@@ -407,13 +486,17 @@ class Router:
                 # dRPC range/result caps and free-tier timeouts are
                 # provider-specific, not terminal errors for the caller.
                 provider_rejected=p.kind=="drpc" and r is not None and (r.get("error") or {}).get("code") in (35,37,"37",38,40,46,48,51,29,13,1,2)
-                if r is not None and not limited_item and not provider_rejected and not retryable(r):
+                if r is not None and not quota_error(r) and not access_unavailable and not limited_item and not provider_rejected and not retryable(r):
                     t.finish(r)
                     continue
                 t.last=r or reply(t.original,-32002,"Parent upstream unavailable")
+                if r is None or (r.get("error") or {}).get("code") not in (-32601,-32602):
+                    t.transient_seen=True
                 if r is not None and (r.get("error") or {}).get("code")==-32601:
                     p.unsupported.add(t.request["method"])
-                if not limited or (r is not None and not limited_item):
+                # A read gets at most one attempt at each provider per request.
+                # Preserve the existing same-bytes write retry policy.
+                if t.request["method"]!=WRITE or not limited or (r is not None and not limited_item):
                     t.tried.add(p.name)
                 self.pending.append(t)
             p.busy=False

@@ -5,7 +5,7 @@ Uses the existing testnet handoff transport/checkpoint/receipt helpers.
 No testnet credentials, test transaction driver, or disposable parent.
 Actual execution is explicitly dispatched after deployment; never on push.
 """
-import atexit, base64, copy, datetime, hashlib, importlib.util, json, os, pathlib, re, shutil, subprocess, sys, time
+import atexit, base64, copy, datetime, hashlib, importlib.util, json, os, pathlib, re, shutil, socket, subprocess, sys, time
 from eth_account import Account
 from eth_abi import decode, encode
 from eth_utils import keccak, to_checksum_address
@@ -87,6 +87,126 @@ DISPATCH_MINUTE=315
 HANDOFF_MINUTE=325
 SNAPSHOT_MINUTE=330
 
+# Mainnet waits are bounded independently of the shared testnet helpers.
+# Never poll an unavailable local RPC at five-second intervals for six hours.
+def port_ready(port):
+    try:
+        with socket.create_connection(("127.0.0.1",port),timeout=1): return True
+    except OSError: return False
+
+def diagnostic_state(label):
+    state={"label":label,"epoch":time.time(),"parent_listener":port_ready(4000),
+           "child_listener":port_ready(8450),"container":None}
+    try:
+        result=subprocess.run(["docker","inspect","--format","{{json .State}}",h.NODE],
+                              capture_output=True,text=True,timeout=5)
+        if result.returncode==0:
+            info=json.loads(result.stdout)
+            state["container"]={k:info.get(k) for k in ("Status","Running","OOMKilled","ExitCode","StartedAt","FinishedAt")}
+    except (OSError,ValueError,subprocess.SubprocessError): pass
+    # The parent router logs only provider aliases, method names and sanitized codes.
+    # Retain the latest structured usage totals, without URLs, keys or request payloads.
+    path=E/"parent-rpc.log"
+    if path.exists():
+        with path.open("rb") as f:
+            f.seek(max(0,path.stat().st_size-65536))
+            lines=f.read().decode("utf-8",errors="replace").splitlines()
+        summaries=[line[10:] for line in lines if line.startswith("RPC_USAGE ")]
+        if summaries:
+            try: state["provider_usage"]=json.loads(summaries[-1])
+            except ValueError: pass
+    # Nitro may log credentials or calldata. Keep known diagnostic categories
+    # and conservatively redacted message text in the run artifact only.
+    try:
+        p=subprocess.run(["docker","logs","--tail","200",h.NODE],capture_output=True,text=True,timeout=8)
+        categories=("fatal","panic","error","crit","oom","out of memory","disk","no space","permission denied","connection refused","timeout","rate limit","sync","database","parent chain","parent-chain","rpc")
+        events=[]
+        for line in (p.stdout+"\n"+p.stderr).splitlines():
+            line=re.sub(r"\x1b\[[0-9;]*m","",line)
+            low=line.lower()
+            found=[x for x in categories if x in low]
+            if not found: continue
+            # Do not store raw structured fields or lines containing sensitive markers.
+            if re.search(r"secret|private.?key|token|password|authorization|credential|https?://|wss?://|calldata|raw.?transaction",line,re.I):
+                events.append({"categories":found,"message":"Sensitive details omitted"})
+                continue
+            msg=re.split(r"\s+[A-Za-z_][A-Za-z0-9_.-]*=",line,maxsplit=1)[0]
+            msg=re.sub(r"(?:0x)?[A-Fa-f0-9]{32,}|[A-Za-z0-9_+/=-]{32,}","[redacted]",msg)
+            events.append({"categories":found,"message":msg[:240]})
+        state["nitro_events"]=events[-40:]
+    except (OSError,subprocess.SubprocessError): pass
+    E.mkdir(parents=True,exist_ok=True)
+    (E/"mainnet-rpc-diagnostics.json").write_text(json.dumps(state,indent=2)+"\n")
+    return state
+
+def fail_wait(label,reason):
+    state=diagnostic_state(label)
+    state["reason"]=reason
+    (E/"mainnet-rpc-diagnostics.json").write_text(json.dumps(state,indent=2)+"\n")
+    print("Mainnet RPC recovery stopped:",label,reason,"listeners",state["parent_listener"],state["child_listener"],flush=True)
+    persist_diagnostics(state)
+    raise SystemExit(label+": "+reason)
+
+def persist_diagnostics(state):
+    # Never publish raw or redacted free-form Nitro messages to the public repo.
+    # Only machine-derived categories, state fields and provider usage survive
+    # the artifact retention period on the existing immutable evidence branch.
+    marker=STATE/"rpc-diagnostics-published"
+    if marker.exists(): return
+    summary={**state,"nitro_events":[{"categories":x["categories"]} for x in state.get("nitro_events",[])]}
+    try:
+        record("mainnet-rpc-diagnostics",summary)
+        marker.write_text("1\n")
+    except (OSError,RuntimeError,ValueError,subprocess.SubprocessError,SystemExit):
+        print("Durable diagnostic record unavailable; retaining workflow artifact",flush=True)
+
+def mainnet_wait(label,check,tick=lambda:None,pause=5):
+    start=time.monotonic()
+    deadline=start+min(20*60,max(1,350*60-elapsed()))
+    failed_since=None
+    failures=0
+    last_report=0
+    parent_only=label in ("Arbitrum One parent routing","Actual historical factory receipt")
+    local_failure=False
+    while time.monotonic()<deadline:
+        tick()
+        try:
+            # Once a local transport failure is observed, use socket checks
+            # rather than repeatedly issuing RPC requests until it returns.
+            if local_failure and (not port_ready(4000) or (not parent_only and not port_ready(8450))):
+                raise ConnectionRefusedError("Local RPC listener unavailable")
+            local_failure=False
+            value=check()
+            if value is not None: return value
+            failed_since=None
+            failures=0
+        except SystemExit:
+            state=diagnostic_state(label)
+            state["reason"]="Process or chain identity check failed"
+            (E/"mainnet-rpc-diagnostics.json").write_text(json.dumps(state,indent=2)+"\n")
+            persist_diagnostics(state)
+            raise
+        except (OSError,KeyError,ValueError,RuntimeError,subprocess.CalledProcessError) as e:
+            now=time.monotonic()
+            if failed_since is None: failed_since=now
+            failures+=1
+            # Do not repeat billable RPC probes while the local listener is missing.
+            if isinstance(e,OSError) and (not port_ready(4000) or (not parent_only and not port_ready(8450))):
+                local_failure=True
+                if now-failed_since>=90: fail_wait(label,"local RPC listener unavailable for 90 seconds")
+            if now-failed_since>=180: fail_wait(label,"continuous RPC or recovery errors for 180 seconds")
+            if now-last_report>=30:
+                print(label+": retry",type(e).__name__,"attempt",failures,
+                      "rpc_code",getattr(e,"code",None),flush=True)
+                last_report=now
+        now=time.monotonic()
+        if now-last_report>=60:
+            print(label+": pending",flush=True)
+            last_report=now
+        delay=min(60,max(10,pause)*2**min(failures,3)) if failures else max(10,pause)
+        time.sleep(min(delay,max(0,deadline-time.monotonic())))
+    fail_wait(label,"bounded recovery deadline reached")
+
 def pull_image(image):
     # Pull separately so a transient registry failure cannot leave a partially
     # created container. Keep the exact approved image digest.
@@ -108,11 +228,11 @@ def start_parent():
     def ready():
         if proc.poll() is not None: raise SystemExit("Mainnet parent router exited")
         return True if h.num(RPC,"eth_chainId")==42161 else None
-    h.wait("Arbitrum One parent routing",ready,pause=5)
+    mainnet_wait("Arbitrum One parent routing",ready,pause=5)
 
 def verify_parent():
     h.chaincheck(RPC,42161)
-    receipt=h.wait("Actual historical factory receipt",
+    receipt=mainnet_wait("Actual historical factory receipt",
                    lambda:rpc(RPC,"eth_getTransactionReceipt",[dep["transactionHash"]]),pause=5)
     tmp=STATE/"receipt.json"; tmp.write_text(json.dumps(receipt))
     actual=prepare.read_receipt(tmp,addr(p["factory"]),addr(dep["nativeToken"]),addr(roles["deploymentSender"]))
@@ -498,7 +618,7 @@ def init():
     start_parent()
     verify_parent()
     runtime(False)
-    g=h.wait("Receipt-derived mainnet observer readiness",identity)
+    g=mainnet_wait("Receipt-derived mainnet observer readiness",identity)
     ref={"hash":g["hash"],"stateRoot":g["stateRoot"]}
     if PREDECESSOR=="0":
         transition=d.get("rpcOrigin",{}).get("earlyTransition")
@@ -519,10 +639,10 @@ def init():
                 if not pending_clear(): return None
                 if transition.get("checkpoint") and not match(transition["checkpoint"]): return None
                 return x
-            recovered_head=h.wait("Early transition published state and drained operational nonces",recovered)
+            recovered_head=mainnet_wait("Early transition published state and drained operational nonces",recovered)
             record("mainnet-recovery",{"incumbent":transition["incumbentRunId"],"checkpoint":recovered_head})
     else:
-        rid,first=h.wait("Incumbent genesis evidence",lambda:evidence("mainnet-genesis",PREDECESSOR))
+        rid,first=mainnet_wait("Incumbent genesis evidence",lambda:evidence("mainnet-genesis",PREDECESSOR))
         if rid!=PREDECESSOR or first["slot"]!=3-STAGE or any(first[k]!=v for k,v in ref.items()): raise SystemExit("Independent genesis or predecessor slot mismatch")
     record("mainnet-genesis",{**ref,"slot":STAGE,"predecessor":PREDECESSOR})
     (STATE/"genesis.json").write_text(json.dumps(ref))
@@ -541,20 +661,20 @@ def init():
             or rel["chainId"]!=7333 or rel["configSha"]!=old["head_sha"] or not rel.get("snapshot")
             or rel["snapshot"]["genesis"]!=ref):
             raise SystemExit("Explicit publication recovery evidence differs")
-        h.wait("Original canonical release and operational nonce drain",lambda:match(rel) if pending_clear() else None)
+        mainnet_wait("Original canonical release and operational nonce drain",lambda:match(rel) if pending_clear() else None)
         restore_cycle_snapshot(rel["snapshot"],source_run,str(envelope["campaign"]),old["head_sha"])
         if not (STATE/"restored-snapshot.json").is_file():
             raise SystemExit("Explicit publication requires the exact preserved snapshot")
         (STATE/"publish-recovered-snapshot.json").write_text(json.dumps({"source":source_run,"snapshot":rel["snapshot"],"parentBatchCount":h.batch_count()}))
         record("mainnet-publication-recovery",{"source":source_run,"snapshot":rel["snapshot"]})
     if PREDECESSOR!="0":
-        rid,check=h.wait("Incumbent published checkpoint",lambda:evidence("mainnet-checkpoint",PREDECESSOR))
+        rid,check=mainnet_wait("Incumbent published checkpoint",lambda:evidence("mainnet-checkpoint",PREDECESSOR))
         if rid!=PREDECESSOR: raise SystemExit("Unexpected checkpoint producer")
-        h.wait("Independent canonical checkpoint recovery",lambda:match(check))
+        mainnet_wait("Independent canonical checkpoint recovery",lambda:match(check))
         # Each attempt owns an immutable record; a failed attempt cannot
         # prevent a replacement from recording its own synchronization.
         record("mainnet-synced",{"predecessor":PREDECESSOR,"block":check["block"],"batch":check["batch"]})
-        done=h.wait("Incumbent job terminated",predecessor_complete)
+        done=mainnet_wait("Incumbent job terminated",predecessor_complete)
         release=evidence("mainnet-release",PREDECESSOR)
         # Journal-backed runs can recover from the parent plus signed intents
         # even when an unexpected timeout prevented snapshot/release publication.
@@ -570,8 +690,8 @@ def init():
                 raise SystemExit("Assigned successor has not failed")
         if prior_activation(PREDECESSOR,STAGE):
             raise SystemExit("Another successor already acquired active authority")
-        if rel: h.wait("Final incumbent canonical head",lambda:match(rel))
-        h.wait("Successor canonical state and no pending operational nonces",lambda:canonical() if pending_clear() else None)
+        if rel: mainnet_wait("Final incumbent canonical head",lambda:match(rel))
+        mainnet_wait("Successor canonical state and no pending operational nonces",lambda:canonical() if pending_clear() else None)
         if STAGE==2 and rel and rel.get("snapshot"):
             restore_cycle_snapshot(rel["snapshot"])
         elif STAGE==1 and rel and rel.get("snapshot"):
@@ -604,9 +724,9 @@ def activate():
     verify_parent()
     record("mainnet-activation-started",{"slot":STAGE,"predecessor":PREDECESSOR})
     runtime(True)
-    h.wait("Active authorized Nitro and BoLD readiness",identity)
+    mainnet_wait("Active authorized Nitro and BoLD readiness",identity)
     if restored.exists():
-        h.wait("Restored unpublished child checkpoint",lambda:snapshot_matches(json.loads(restored.read_text())))
+        mainnet_wait("Restored unpublished child checkpoint",lambda:snapshot_matches(json.loads(restored.read_text())))
     journal=journal_module.Journal(CHILD,T)
     journal.recover()
     publish=STATE/"publish-recovered-snapshot.json"
@@ -620,7 +740,7 @@ def activate():
             raise SystemExit("Publication target is behind the recovered snapshot")
         h.clean_stop()
         runtime(True,flush=True)
-        h.wait("Explicit publication restored target",lambda:snapshot_matches({"block":target}))
+        mainnet_wait("Explicit publication restored target",lambda:snapshot_matches({"block":target}))
         def published():
             x=canonical()
             if not x or x["block"]["number"]!=x["observedLatest"] or x["block"]["number"]<target["number"]:
@@ -628,13 +748,13 @@ def activate():
             if h.block_ref(target["number"])!=target:
                 raise SystemExit("Published target differs from recovered snapshot")
             return x
-        final=h.wait("Explicit native batch publication",published)
-        h.wait("Publication operational pending nonce drain",pending_clear)
+        final=mainnet_wait("Explicit native batch publication",published)
+        mainnet_wait("Publication operational pending nonce drain",pending_clear)
         record("mainnet-forced-publication",{"source":request["source"],"target":target,"published":final,"previousParentBatchCount":request["parentBatchCount"]})
         print("Explicit publication complete:",json.dumps(final),flush=True)
         h.clean_stop()
         runtime(True,reuse_signers=True)
-        h.wait("Resume serving exact published recovery",lambda:snapshot_matches({"block":target}))
+        mainnet_wait("Resume serving exact published recovery",lambda:snapshot_matches({"block":target}))
     stop_journal=journal.start()
     atexit.register(stop_journal)
     record("mainnet-active-"+str(STAGE),{"batchPoster":poster,"validator":validator,"elapsedSeconds":elapsed(),"journalBranch":journal_module.BRANCH,"journalEntries":len(journal.entries)})
@@ -682,13 +802,13 @@ def finish():
         # Shut the delayed sequencer off during this window and leave RPC closed
         # so incoming activity cannot move the target while publication drains.
         runtime(True,flush=True)
-        h.wait("Slot B restored publication target",lambda:snapshot_matches(snapshot))
+        mainnet_wait("Slot B restored publication target",lambda:snapshot_matches(snapshot))
         def final():
             x=canonical()
             return x if x and x["block"]["number"]==x["observedLatest"] else None
-        f=h.wait("Slot B published final head",final)
+        f=mainnet_wait("Slot B published final head",final)
         h.clean_stop()
-    h.wait("Incumbent operational pending nonce drain",pending_clear)
+    mainnet_wait("Incumbent operational pending nonce drain",pending_clear)
     # Resolve an actual terminal failure during snapshot/publication before
     # releasing authority. After release only the failing successor retries.
     assigned=state["successor"]
@@ -705,7 +825,11 @@ def finish():
               "elapsedSeconds":elapsed(),"dispatchToReleaseSeconds":time.time()-state["dispatchEpoch"]})
 
 def cleanup():
-    # Do not print private configuration, environment, or full docker inspect.
+    # Preserve the failure record if one already exists; capture final state
+    # before deleting the container. Never dump private config or full inspect.
+    path=E/"mainnet-rpc-diagnostics.json"
+    state=json.loads(path.read_text()) if path.exists() else diagnostic_state("runner cleanup")
+    persist_diagnostics(state)
     subprocess.run(["docker","rm","-f",h.NODE],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
     pid=STATE/"parent-rpc.pid"
     if pid.exists():
