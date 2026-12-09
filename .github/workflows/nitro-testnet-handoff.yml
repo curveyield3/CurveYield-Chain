@@ -38,6 +38,7 @@ on:
     paths:
       - '.github/workflows/nitro-testnet-handoff.yml'
       - 'node/testnet-handoff-v11.py'
+      - 'node/mainnet-parent-rpc-v1.py'
 permissions:
   contents: read
 jobs:
