@@ -386,7 +386,11 @@ class Router:
                         return max(cost,65*((request_size+response_size+249)//250))
                     return max(cost,13*BLOCKPI[m]*size_multiplier(m,response_size))
                 use[2]=sum(billed(t,cost) for t,cost in group)
-            if limited: p.limited(now,retry_after)
+            quota_exhausted=p.kind=="drpc" and any((r.get("error") or {}).get("code") in (37,"37") for r in results.values())
+            if quota_exhausted:
+                p.disabled=True
+                print(p.name,"disabled for workflow: monthly request quota exhausted",flush=True)
+            elif limited: p.limited(now,retry_after)
             if probe:
                 value=results.get(probe["id"],{}).get("result")
                 if value=="0xa4b1":
@@ -402,7 +406,7 @@ class Router:
                              (r.get("error") or {}).get("code") in (15,31)))
                 # dRPC range/result caps and free-tier timeouts are
                 # provider-specific, not terminal errors for the caller.
-                provider_rejected=p.kind=="drpc" and r is not None and (r.get("error") or {}).get("code") in (35,38,40,46,48,51,29,13,1,2)
+                provider_rejected=p.kind=="drpc" and r is not None and (r.get("error") or {}).get("code") in (35,37,"37",38,40,46,48,51,29,13,1,2)
                 if r is not None and not limited_item and not provider_rejected and not retryable(r):
                     t.finish(r)
                     continue
