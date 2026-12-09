@@ -85,8 +85,13 @@ def observed_rpc(url,method,params=()):
             heartbeat_update(child_height=int(result,16),child_height_epoch=time.time())
         elif method=="eth_syncing":
             status=result if isinstance(result,bool) else {
-                k:int(result[k],16) for k in ("startingBlock","currentBlock","highestBlock")
-                if isinstance(result,dict) and isinstance(result.get(k),str) and re.fullmatch(r"0x[0-9a-fA-F]+",result[k])}
+                k:(int(result[k],16) if isinstance(result[k],str) else result[k])
+                for k in ("startingBlock","currentBlock","highestBlock","batchProcessed","batchSeen","blockNum",
+                          "consensusMaxMessageCount","consensusSyncTargetMsgCount","executionSyncTarget",
+                          "feedPendingMessageCount","lastL1BlockNum","maxMessageCount","messageOfLastBlock",
+                          "messageOfProcessedBatch","msgCount")
+                if isinstance(result,dict) and (type(result.get(k)) is int or
+                   isinstance(result.get(k),str) and re.fullmatch(r"0x[0-9a-fA-F]+",result[k]))}
             heartbeat_update(child_syncing=status,child_syncing_epoch=time.time())
     return result
 
@@ -687,8 +692,16 @@ def restore_cycle_snapshot(manifest, source_run=PREDECESSOR, source_campaign=CAM
         return
     # The observer was needed only to prove the published checkpoint.
     # Replace that disposable local database with the verified stopped snapshot.
-    h.clean_stop()
-    h.shell("sudo","rm","-rf","--",str(h.DB))
+    install_cycle_snapshot(manifest,stop_observer=True)
+
+def install_cycle_snapshot(manifest,stop_observer):
+    archive=h.SNAP/"snapshot.tar.gz"
+    layout=manifest["layout"]
+    if stop_observer:
+        h.clean_stop()
+        h.shell("sudo","rm","-rf","--",str(h.DB))
+    elif h.DB.exists():
+        raise SystemExit("Bootstrap requires a fresh node database")
     h.DB.mkdir(); h.DB.chmod(0o777)
     root=h.DB/"chain"; root.mkdir(); root.chmod(0o777)
     dest=root/pathlib.PurePosixPath(layout["instance"])
@@ -696,11 +709,101 @@ def restore_cycle_snapshot(manifest, source_run=PREDECESSOR, source_campaign=CAM
     h.shell("sudo","chown",f'{layout["uid"]}:{layout["gid"]}',str(dest))
     h.shell("sudo","chmod",layout["mode"],str(dest))
     h.shell("sudo","tar","--numeric-owner","--same-owner","-xzf",str(archive),"-C",str(root))
-    (STATE/"restored-snapshot.json").write_text(json.dumps(manifest))
+    marker="restored-snapshot.json" if stop_observer else "bootstrap-snapshot.json"
+    (STATE/marker).write_text(json.dumps(manifest))
     # This copy is no longer needed locally; the immutable predecessor artifact remains.
     archive.unlink()
     (h.SNAP/"manifest.json").unlink()
     h.SNAP.rmdir()
+
+def bootstrap_api(*args):
+    return json.loads(subprocess.check_output(["gh","api",*args],text=True,
+                                               stderr=subprocess.PIPE,timeout=30))
+
+def compatible_snapshot_source(source_sha):
+    # Exact chain configuration and binary provenance, not identical
+    # orchestration source: RPC/diagnostic edits do not change the database.
+    for path in (CONFIG,DEPLOYMENT,"node/mainnet-private-v2.json"):
+        item=bootstrap_api("-X","GET",f"repos/{REPO}/contents/{path}","-f","ref="+source_sha)
+        if base64.b64decode(item["content"])!=pathlib.Path(path).read_bytes():
+            return False
+    item=bootstrap_api("-X","GET",f"repos/{REPO}/contents/node/mainnet-handoff-v3.py","-f","ref="+source_sha)
+    source=base64.b64decode(item["content"]).decode()
+    image=re.search(r'^NITRO_IMAGE="([^"]+)"$',source,re.M)
+    return bool(image and image.group(1)==NITRO_IMAGE)
+
+def bootstrap_latest_snapshot():
+    # Preserve explicit publication recovery and the existing slot-A
+    # unpublished snapshot transfer. Bootstrap only published state.
+    if os.environ.get("MAINNET_PUBLISH_SNAPSHOT_RUN"): return None
+    genesis=(d.get("rpcOrigin",{}).get("earlyTransition") or {}).get("incumbentGenesis")
+    if not genesis: return None
+    heartbeat_stage("Discover latest compatible published snapshot")
+    compatibility={}
+    for page in range(1,11):
+        try:
+            listing=bootstrap_api("-X","GET",f"repos/{REPO}/actions/artifacts","-f","per_page=100","-f","page="+str(page))
+            artifacts=listing["artifacts"]
+        except (OSError,ValueError,KeyError,subprocess.SubprocessError):
+            print("Snapshot discovery unavailable; use parent and durable journal",flush=True)
+            return None
+        candidates=sorted((a for a in artifacts if not a["expired"] and
+            re.fullmatch(r"mainnet-cycle-snapshot-[0-9]+",a["name"]) and
+            (a.get("workflow_run") or {}).get("head_branch")==os.environ["GITHUB_REF_NAME"]),
+            key=lambda a:a["created_at"],reverse=True)
+        for artifact in candidates:
+            source=artifact["workflow_run"]
+            source_run=str(source["id"])
+            source_sha=source["head_sha"]
+            if source_run==RUN or artifact["name"]!="mainnet-cycle-snapshot-"+source_run: continue
+            try:
+                run=bootstrap_api(f"repos/{REPO}/actions/runs/{source_run}")
+                if (run["status"]!="completed" or run["conclusion"]!="success"
+                    or run["head_sha"]!=source_sha or run["head_branch"]!=os.environ["GITHUB_REF_NAME"]):
+                    continue
+                if source_sha not in compatibility:
+                    compatibility[source_sha]=compatible_snapshot_source(source_sha)
+                if not compatibility[source_sha]: continue
+                heartbeat_stage("Download compatible published snapshot")
+                h.SNAP.mkdir(exist_ok=False)
+                subprocess.run(["gh","run","download",source_run,"--name",artifact["name"],
+                                "--dir",str(h.SNAP),"--repo",REPO],check=True,timeout=120,
+                                stdout=subprocess.DEVNULL,stderr=subprocess.PIPE)
+                manifest=json.loads((h.SNAP/"manifest.json").read_text())
+                archive=h.SNAP/"snapshot.tar.gz"
+                campaign=str(manifest["campaign"])
+                if (manifest["version"]!=1 or manifest["run"]!=source_run
+                    or not campaign.isdecimal() or manifest["chainId"]!=7333 or manifest["parentChainId"]!=42161
+                    or manifest["configSha"]!=source_sha or manifest["genesis"]!=genesis
+                    or archive.stat().st_size!=manifest["bytes"] or h.file_digest(archive)!=manifest["sha256"]):
+                    raise ValueError("Snapshot manifest or archive differs")
+                item=bootstrap_api("-X","GET",f"repos/{REPO}/contents/handoff-evidence/mainnet-release-{source_run}.json",
+                                   "-f","ref=handoff-evidence-"+campaign)
+                envelope=json.loads(base64.b64decode(item["content"]))
+                release=envelope["data"]
+                if (envelope["repository"]!=REPO or str(envelope["campaign"])!=campaign
+                    or str(envelope["run"])!=source_run or release["run"]!=source_run
+                    or release["configSha"]!=source_sha or release["chainId"]!=7333
+                    or release["block"]!=manifest["block"]):
+                    raise ValueError("Snapshot does not equal durable published release")
+                h.inspect_archive(archive,manifest["layout"])
+            except (OSError,ValueError,KeyError,TypeError,RuntimeError,subprocess.SubprocessError,SystemExit) as exc:
+                if h.SNAP.exists(): shutil.rmtree(h.SNAP)
+                print("Snapshot candidate rejected",source_run,type(exc).__name__,flush=True)
+                continue
+            # Installation is deliberately outside the candidate fallback.
+            # Never start Nitro on a partially extracted database.
+            (STATE/"genesis.json").write_text(json.dumps(genesis))
+            heartbeat_stage("Restore latest compatible published snapshot")
+            install_cycle_snapshot(manifest,stop_observer=False)
+            record("mainnet-bootstrap-snapshot",{"sourceRun":source_run,"sourceCampaign":campaign,
+                    "sourceConfigSha":source_sha,"artifactId":artifact["id"],
+                    "block":manifest["block"],"batch":release["batch"],"snapshotSha256":manifest["sha256"]})
+            print("Restored compatible published snapshot",source_run,"block",manifest["block"]["number"],flush=True)
+            return {"manifest":manifest,"release":release}
+        if len(artifacts)<100: break
+    print("No compatible published snapshot; use parent and durable journal",flush=True)
+    return None
 
 def snapshot_matches(manifest):
     if not identity(): return None
@@ -723,9 +826,13 @@ def init():
                 raise SystemExit("Another mainnet startup job is already active or queued")
     start_parent()
     verify_parent()
+    bootstrap=bootstrap_latest_snapshot()
     runtime(False)
     g=mainnet_wait("Receipt-derived mainnet observer readiness",identity)
     ref={"hash":g["hash"],"stateRoot":g["stateRoot"]}
+    if bootstrap:
+        mainnet_wait("Verify restored snapshot block and roots",lambda:snapshot_matches(bootstrap["manifest"]))
+        mainnet_wait("Verify restored published checkpoint against parent",lambda:match(bootstrap["release"]),progress=True)
     if PREDECESSOR=="0":
         transition=d.get("rpcOrigin",{}).get("earlyTransition")
         if transition:
