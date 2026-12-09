@@ -1,6 +1,6 @@
-# v43 — preserve live node continuity under RPC throttling and rolling handoff
+# v44 — durable live node diagnostic heartbeat
 # Controlled replacement target: run 46949922504.
-name: CurveYield node handoff v43
+name: CurveYield node handoff v44
 run-name: ${{ github.event_name == 'workflow_dispatch' && inputs.profile == 'mainnet-startup' && format('CurveYield mainnet successor {0}/{1}/{2}', inputs.campaign, inputs.predecessor, inputs.stage) || github.workflow }}
 on:
   workflow_dispatch:

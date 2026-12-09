@@ -5,7 +5,7 @@ Uses the existing testnet handoff transport/checkpoint/receipt helpers.
 No testnet credentials, test transaction driver, or disposable parent.
 Actual execution is explicitly dispatched after deployment; never on push.
 """
-import atexit, base64, copy, datetime, hashlib, importlib.util, json, os, pathlib, re, shutil, socket, subprocess, sys, time
+import atexit, base64, copy, datetime, hashlib, importlib.util, json, os, pathlib, re, shutil, socket, subprocess, sys, threading, time
 from eth_account import Account
 from eth_abi import decode, encode
 from eth_utils import keccak, to_checksum_address
@@ -58,6 +58,40 @@ BASE=json.loads((HERE/"mainnet-private-v2.json").read_text())
 NITRO_IMAGE="offchainlabs/nitro-node:v3.12.4-960ca0a@sha256:bb490fc886460c57f8d10f0cd8df9fc2180ba790583f0c35d89302d954218017"
 
 def addr(x): return prepare.address(x)
+# Observe existing calls only. No additional blockchain RPC requests.
+HEARTBEAT={"stage":"startup","stage_since":time.time()}
+HEARTBEAT_LOCK=threading.Lock()
+original_rpc=h.rpc
+
+def heartbeat_update(**values):
+    with HEARTBEAT_LOCK: HEARTBEAT.update(values)
+
+def heartbeat_stage(label):
+    with HEARTBEAT_LOCK:
+        if HEARTBEAT["stage"]!=label:
+            HEARTBEAT.update(stage=label,stage_since=time.time())
+
+def observed_rpc(url,method,params=()):
+    try:
+        result=original_rpc(url,method,params)
+    except (OSError,RuntimeError,ValueError) as exc:
+        if url in (CHILD,RPC):
+            heartbeat_update(last_rpc_error={"side":"child" if url==CHILD else "parent",
+                "method":method,"type":type(exc).__name__,
+                "code":getattr(exc,"code",None),"epoch":time.time()})
+        raise
+    if url==CHILD:
+        if method=="eth_blockNumber" and isinstance(result,str) and re.fullmatch(r"0x[0-9a-fA-F]+",result):
+            heartbeat_update(child_height=int(result,16),child_height_epoch=time.time())
+        elif method=="eth_syncing":
+            status=result if isinstance(result,bool) else {
+                k:int(result[k],16) for k in ("startingBlock","currentBlock","highestBlock")
+                if isinstance(result,dict) and isinstance(result.get(k),str) and re.fullmatch(r"0x[0-9a-fA-F]+",result[k])}
+            heartbeat_update(child_syncing=status,child_syncing_epoch=time.time())
+    return result
+
+h.rpc=observed_rpc
+
 def rpc(url,method,params=()): return h.rpc(url,method,params)
 def call(to,sig,types=(),args=(),out="uint256"):
     data=prepare.data(sig,list(types),list(args))
@@ -94,7 +128,7 @@ def port_ready(port):
         with socket.create_connection(("127.0.0.1",port),timeout=1): return True
     except OSError: return False
 
-def diagnostic_state(label):
+def diagnostic_state(label,save=True):
     state={"label":label,"epoch":time.time(),"parent_listener":port_ready(4000),
            "child_listener":port_ready(8450),"container":None}
     try:
@@ -140,7 +174,8 @@ def diagnostic_state(label):
         state["nitro_events"]=events[-40:]
     except (OSError,subprocess.SubprocessError): pass
     E.mkdir(parents=True,exist_ok=True)
-    (E/"mainnet-rpc-diagnostics.json").write_text(json.dumps(state,indent=2)+"\n")
+    if save:
+        (E/"mainnet-rpc-diagnostics.json").write_text(json.dumps(state,indent=2)+"\n")
     return state
 
 def fail_wait(label,reason):
@@ -164,7 +199,54 @@ def persist_diagnostics(state):
     except (OSError,RuntimeError,ValueError,subprocess.SubprocessError,SystemExit):
         print("Durable diagnostic record unavailable; retaining workflow artifact",flush=True)
 
+def publish_heartbeat():
+    # Reuse the existing immutable evidence transport in an isolated process.
+    # A slow GitHub API cannot block node startup, journal or handoff operations.
+    item=json.load(sys.stdin)
+    h.publish(item["name"],item["data"])
+
+def heartbeat_loop(phase,stop):
+    while not stop.is_set():
+        started=time.monotonic()
+        try:
+            with HEARTBEAT_LOCK: observed=dict(HEARTBEAT)
+            data=diagnostic_state(observed["stage"],save=False)
+            # Only sanitized structured state is published. No raw log text,
+            # config, provider URL, request parameters, or signer credentials.
+            data["nitro_events"]=[{"categories":x["categories"]} for x in data.get("nitro_events",[])]
+            data.update(observed,phase=phase,run=RUN,chainId=7333,
+                        configSha=os.environ["GITHUB_SHA"])
+            data["elapsed_seconds"]=elapsed() if (STATE/"job-start").exists() else None
+            # Immutable per-run records do not replace canonical evidence.
+            name=f"mainnet-heartbeat-{RUN}-{phase}-{time.time_ns()}"
+            path=E/"mainnet-heartbeat-latest.json"
+            tmp=path.with_suffix(".tmp")
+            tmp.write_text(json.dumps(data,indent=2)+"\n")
+            tmp.replace(path)
+            env={k:v for k,v in os.environ.items() if k not in (
+                "NODE_PRODUCTION_SIGNER","MAINNET_VALIDATOR_KEY","MAINNET_TUNNEL_TOKEN",
+                "BLOCKPI_ARBITRUM_ONE_RPC","DRPC_ARBITRUM","BLOCKPI_RPC_ARBITRUM","BLOCKPI_RPC_ARBITRUM2")}
+            result=subprocess.run([sys.executable,str(__file__),"heartbeat-publish"],
+                input=json.dumps({"name":name,"data":data}),text=True,
+                stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,env=env,timeout=30)
+            print("Durable heartbeat",phase,observed["stage"],
+                  "child_height",observed.get("child_height"),"published",result.returncode==0,flush=True)
+        except Exception as exc:
+            print("Heartbeat unavailable:",type(exc).__name__,flush=True)
+        stop.wait(max(0,60-(time.monotonic()-started)))
+
+def run_with_heartbeat(phase,action):
+    heartbeat_stage(phase)
+    stop=threading.Event()
+    thread=threading.Thread(target=heartbeat_loop,args=(phase,stop),daemon=True)
+    thread.start()
+    try: return action()
+    finally:
+        stop.set()
+        # Never delay the production lifecycle waiting for diagnostics.
+
 def mainnet_wait(label,check,tick=lambda:None,pause=5,ports=(4000,8450),progress=False,timeout=20*60):
+    heartbeat_stage(label)
     start=time.monotonic()
     job_deadline=start+max(1,350*60-elapsed())
     deadline=min(job_deadline,start+timeout)
@@ -250,9 +332,11 @@ def start_parent():
     mainnet_wait("Arbitrum One parent routing",ready,pause=5,ports=(4000,))
 
 def verify_parent():
+    heartbeat_stage("Verify parent chain and deployment")
     h.chaincheck(RPC,42161)
     receipt=mainnet_wait("Actual historical factory receipt",
                    lambda:rpc(RPC,"eth_getTransactionReceipt",[dep["transactionHash"]]),pause=5,ports=(4000,))
+    heartbeat_stage("Verify receipt-derived deployment and operational roles")
     tmp=STATE/"receipt.json"; tmp.write_text(json.dumps(receipt))
     actual=prepare.read_receipt(tmp,addr(p["factory"]),addr(dep["nativeToken"]),addr(roles["deploymentSender"]))
     if actual!=dep: raise SystemExit("Live factory receipt does not match deployment manifest")
@@ -277,6 +361,7 @@ def verify_parent():
     # Native BoLD handles stake creation and existing on-chain stake recovery.
 
 def runtime(active=False, flush=False, reuse_signers=False):
+    heartbeat_stage("Start publication runtime" if flush else "Start active Nitro" if active else "Start observer Nitro")
     cfg=copy.deepcopy(BASE)
     # Nitro is local-only behind the journal; tunnel continues to use 8449.
     cfg["http"]["port"]=8450
@@ -556,6 +641,7 @@ def retry_successor():
     print("Replacement dispatched for failed pre-activation successor",flush=True)
 
 def capture_cycle_snapshot():
+    heartbeat_stage("Capture canonical cycle snapshot")
     # Copy only the existing approved Nitro database roots, never signer
     # configuration, private keys or runner environment. A clean stop is required.
     head=h.block_ref(h.num(CHILD,"eth_blockNumber"))
@@ -576,6 +662,7 @@ def capture_cycle_snapshot():
     return manifest
 
 def restore_cycle_snapshot(manifest, source_run=PREDECESSOR, source_campaign=CAMPAIGN, source_sha=None):
+    heartbeat_stage("Restore verified cycle snapshot")
     if (manifest["version"]!=1 or manifest["run"]!=source_run or manifest["campaign"]!=source_campaign
         or manifest["chainId"]!=7333 or manifest["parentChainId"]!=42161
         or manifest["configSha"]!=(source_sha or os.environ["GITHUB_SHA"])
@@ -747,6 +834,7 @@ def activate():
     if restored.exists():
         mainnet_wait("Restored unpublished child checkpoint",lambda:snapshot_matches(json.loads(restored.read_text())))
     journal=journal_module.Journal(CHILD,T)
+    heartbeat_stage("Recover durable journal")
     journal.recover()
     publish=STATE/"publish-recovered-snapshot.json"
     if publish.exists():
@@ -777,11 +865,13 @@ def activate():
     stop_journal=journal.start()
     atexit.register(stop_journal)
     record("mainnet-active-"+str(STAGE),{"batchPoster":poster,"validator":validator,"elapsedSeconds":elapsed(),"journalBranch":journal_module.BRANCH,"journalEntries":len(journal.entries)})
+    heartbeat_stage("Start public RPC origin")
     stop_origin=start_origin(tunnel_token)
     del tunnel_token
     while elapsed()<DISPATCH_MINUTE*60:
         mainnet_wait("Active local node health",identity,ports=(8450,))
         time.sleep(10)
+    heartbeat_stage("Recover canonical checkpoint before handoff")
     dispatch_at=time.time()
     cp=None
     while elapsed()<SNAPSHOT_MINUTE*60:
@@ -858,4 +948,10 @@ def cleanup():
         pid.unlink()
     (STATE/"active.json").unlink(missing_ok=True)
 
-if __name__=="__main__": {"init":init,"activate":activate,"finish":finish,"cleanup":cleanup,"retry-successor":retry_successor}[sys.argv[1]]()
+if __name__=="__main__":
+    phase=sys.argv[1]
+    if phase=="heartbeat-publish": publish_heartbeat()
+    else:
+        action={"init":init,"activate":activate,"finish":finish,"cleanup":cleanup,"retry-successor":retry_successor}[phase]
+        if phase in ("init","activate","finish"): run_with_heartbeat(phase,action)
+        else: action()
