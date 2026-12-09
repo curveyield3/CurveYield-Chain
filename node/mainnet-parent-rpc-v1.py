@@ -234,6 +234,10 @@ class Endpoint:
             self.report(method,"Non-JSON response")
             return {},False,0
         if isinstance(out,dict) and "error" in out and out.get("id") is None:
+            err=out.get("error") or {}
+            # Do not confuse rejected batch envelopes with unsupported methods.
+            if len(requests)>1 and (err.get("code") in (-32600,-32601,-32602) or "batch" in str(err.get("message","")).lower() and not rate_error(out) and not quota_error(out)):
+                return {q["id"]:reply(q,-32002,"Provider batch envelope rejected") for q in requests},False,0
             out=[{**out,"id":r["id"]} for r in requests]
         elif isinstance(out,dict): out=[out]
         if not isinstance(out,list): return {},False,0
@@ -291,6 +295,7 @@ class Task:
         self.tried=set()
         self.last=None
         self.transient_seen=False
+        self.retried_after_cooldown=False
     def finish(self,response):
         if not self.future.done(): self.future.set_result({**response,"id":self.original.get("id")})
 
@@ -411,6 +416,8 @@ class Router:
                 isinstance(x,dict) and x.get("blockHash")==b["hash"] and x.get("transactionHash")==h
                 for x,h in zip(result,hashes)):
                 return direct
+            if "error" in direct and (direct.get("error") or {}).get("code") not in (-32601,-32602):
+                return direct
         # Feed the primitive receipt calls through the same scheduler, so
         # BlockPI and dRPC can serve them simultaneously within their budgets.
         tasks=self.submit([{**r,"method":"eth_getTransactionReceipt","params":[h]} for h in hashes])
@@ -471,7 +478,8 @@ class Router:
                 now=time.monotonic()
                 groups={p:[] for p in self.endpoints}
                 keep=[]
-                for t in self.pending:
+                # Archive read backlog must not starve signed transaction publication.
+                for t in sorted(self.pending,key=lambda t:t.request["method"]!=WRITE):
                     if now>=t.until:
                         t.finish(reply(t.original,-32002,"Parent RPC request deadline exceeded"))
                         continue
@@ -492,6 +500,15 @@ class Router:
                         if cost is None or cost>p.units: continue
                         eligible.append((p,cost))
                     if not eligible:
+                        # Permit one delayed read retry only after alternatives
+                        # have failed, without extending the request deadline.
+                        if t.request["method"]!=WRITE and t.transient_seen and not t.retried_after_cooldown:
+                            recoverable=[p for p in ordered if not p.disabled and p.name in t.tried and p.price(t.request) is not None and p.price(t.request)<=p.units and max(p.cool,p.next_send)<t.until-1]
+                            if recoverable:
+                                t.retried_after_cooldown=True
+                                t.tried.difference_update(p.name for p in recoverable)
+                                keep.append(t)
+                                continue
                         if t.transient_seen or not any(not p.disabled for p in self.endpoints):
                             t.finish(reply(t.original,-32002,"Parent providers temporarily unavailable or quota exhausted"))
                         else:
@@ -567,6 +584,14 @@ class Router:
             p.total_errors+=sum(1 for req in requests if "result" not in results.get(req["id"],{}))
             quota_exhausted=any(quota_error(r) or (p.kind=="drpc" and (r.get("error") or {}).get("code") in (37,"37")) for r in results.values())
             access_unavailable=any((r.get("error") or {}).get("message") in ("HTTP 401 provider access unavailable","HTTP 402 provider access unavailable","HTTP 403 provider access unavailable") for r in results.values())
+            batch_rejected=len(group)>1 and bool(results) and all((q.get("error") or {}).get("message")=="Provider batch envelope rejected" for q in results.values())
+            if batch_rejected:
+                p.batch=1
+                print(p.name,"batch unsupported; using throttled single requests",flush=True)
+                self.pending.extend(t for t,_ in group)
+                p.busy=False
+                self.cv.notify_all()
+                return
             if quota_exhausted: p.disable("monthly request quota exhausted")
             elif access_unavailable: p.disable("provider access unavailable")
             elif limited: p.limited(now,retry_after)

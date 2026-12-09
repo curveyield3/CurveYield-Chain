@@ -1,6 +1,6 @@
-# v42 — parent RPC hard HTTP pacing, stacked rate reductions, safe read reuse
+# v43 — preserve live node continuity under RPC throttling and rolling handoff
 # Controlled replacement target: run 46949922504.
-name: CurveYield node handoff v42
+name: CurveYield node handoff v43
 run-name: ${{ github.event_name == 'workflow_dispatch' && inputs.profile == 'mainnet-startup' && format('CurveYield mainnet successor {0}/{1}/{2}', inputs.campaign, inputs.predecessor, inputs.stage) || github.workflow }}
 on:
   workflow_dispatch:
@@ -278,7 +278,7 @@ jobs:
         if: always()
         run: |
           # Capture only sanitized diagnostics before existing teardown.
-          python3 node/mainnet-handoff-v3.py cleanup || true
+          timeout 60s python3 node/mainnet-handoff-v3.py cleanup || true
           docker rm -f cy-mainnet-handoff >/dev/null 2>&1 || true
           if [ -f "$RUNNER_TEMP/mainnet-runtime/parent-rpc.pid" ]; then
             kill "$(cat "$RUNNER_TEMP/mainnet-runtime/parent-rpc.pid")" 2>/dev/null || true

@@ -159,30 +159,43 @@ def persist_diagnostics(state):
     if marker.exists(): return
     summary={**state,"nitro_events":[{"categories":x["categories"]} for x in state.get("nitro_events",[])]}
     try:
-        record("mainnet-rpc-diagnostics",summary)
+        record("mainnet-rpc-diagnostics-summary",summary)
         marker.write_text("1\n")
     except (OSError,RuntimeError,ValueError,subprocess.SubprocessError,SystemExit):
         print("Durable diagnostic record unavailable; retaining workflow artifact",flush=True)
 
-def mainnet_wait(label,check,tick=lambda:None,pause=5):
+def mainnet_wait(label,check,tick=lambda:None,pause=5,ports=(4000,8450),progress=False,timeout=20*60):
     start=time.monotonic()
-    deadline=start+min(20*60,max(1,350*60-elapsed()))
-    failed_since=None
+    job_deadline=start+max(1,350*60-elapsed())
+    deadline=min(job_deadline,start+timeout)
+    local_failed_since=None
     failures=0
     last_report=0
-    parent_only=label in ("Arbitrum One parent routing","Actual historical factory receipt")
-    local_failure=False
+    last_progress_check=0
+    last_head=None
+    def observe_progress(now):
+        nonlocal last_progress_check,last_head,deadline
+        if not progress or now-last_progress_check<60 or not port_ready(8450):
+            return
+        last_progress_check=now
+        try:
+            head=h.num(CHILD,"eth_blockNumber")
+        except (OSError,ValueError,RuntimeError):
+            return
+        if last_head is None or head>last_head:
+            last_head=head
+            deadline=min(job_deadline,now+timeout)
+            print(label+": local child progress",head,flush=True)
     while time.monotonic()<deadline:
         tick()
         try:
-            # Once a local transport failure is observed, use socket checks
-            # rather than repeatedly issuing RPC requests until it returns.
-            if local_failure and (not port_ready(4000) or (not parent_only and not port_ready(8450))):
+            # Probe sockets instead of making repeated upstream calls while
+            # a local listener is unavailable.
+            if local_failed_since is not None and any(not port_ready(p) for p in ports):
                 raise ConnectionRefusedError("Local RPC listener unavailable")
-            local_failure=False
+            local_failed_since=None
             value=check()
             if value is not None: return value
-            failed_since=None
             failures=0
         except SystemExit:
             state=diagnostic_state(label)
@@ -192,18 +205,20 @@ def mainnet_wait(label,check,tick=lambda:None,pause=5):
             raise
         except (OSError,KeyError,ValueError,RuntimeError,subprocess.CalledProcessError) as e:
             now=time.monotonic()
-            if failed_since is None: failed_since=now
             failures+=1
-            # Do not repeat billable RPC probes while the local listener is missing.
-            if isinstance(e,OSError) and (not port_ready(4000) or (not parent_only and not port_ready(8450))):
-                local_failure=True
-                if now-failed_since>=90: fail_wait(label,"local RPC listener unavailable for 90 seconds")
-            if now-failed_since>=180: fail_wait(label,"continuous RPC or recovery errors for 180 seconds")
+            missing=any(not port_ready(p) for p in ports)
+            if missing:
+                if local_failed_since is None: local_failed_since=now
+                if now-local_failed_since>=90: fail_wait(label,"local RPC listener unavailable for 90 seconds")
+            else:
+                local_failed_since=None
+            # A reachable but throttled upstream is not a dead local process.
             if now-last_report>=30:
                 print(label+": retry",type(e).__name__,"attempt",failures,
                       "rpc_code",getattr(e,"code",None),flush=True)
                 last_report=now
         now=time.monotonic()
+        observe_progress(now)
         if now-last_report>=60:
             print(label+": pending",flush=True)
             last_report=now
@@ -232,12 +247,12 @@ def start_parent():
     def ready():
         if proc.poll() is not None: raise SystemExit("Mainnet parent router exited")
         return True if h.num(RPC,"eth_chainId")==42161 else None
-    mainnet_wait("Arbitrum One parent routing",ready,pause=5)
+    mainnet_wait("Arbitrum One parent routing",ready,pause=5,ports=(4000,))
 
 def verify_parent():
     h.chaincheck(RPC,42161)
     receipt=mainnet_wait("Actual historical factory receipt",
-                   lambda:rpc(RPC,"eth_getTransactionReceipt",[dep["transactionHash"]]),pause=5)
+                   lambda:rpc(RPC,"eth_getTransactionReceipt",[dep["transactionHash"]]),pause=5,ports=(4000,))
     tmp=STATE/"receipt.json"; tmp.write_text(json.dumps(receipt))
     actual=prepare.read_receipt(tmp,addr(p["factory"]),addr(dep["nativeToken"]),addr(roles["deploymentSender"]))
     if actual!=dep: raise SystemExit("Live factory receipt does not match deployment manifest")
@@ -470,7 +485,7 @@ def dispatch(predecessor=RUN,stage=3-STAGE):
 def await_successor(cp):
     reported=set()
     while elapsed()<SNAPSHOT_MINUTE*60:
-        identity()
+        mainnet_wait("Incumbent local node health",identity,ports=(8450,),timeout=max(1,min(90,SNAPSHOT_MINUTE*60-elapsed())))
         try:
             run=tracked_successor()
             if run:
@@ -643,10 +658,10 @@ def init():
                 if not pending_clear(): return None
                 if transition.get("checkpoint") and not match(transition["checkpoint"]): return None
                 return x
-            recovered_head=mainnet_wait("Early transition published state and drained operational nonces",recovered)
+            recovered_head=mainnet_wait("Early transition published state and drained operational nonces",recovered,progress=True)
             record("mainnet-recovery",{"incumbent":transition["incumbentRunId"],"checkpoint":recovered_head})
     else:
-        rid,first=mainnet_wait("Incumbent genesis evidence",lambda:evidence("mainnet-genesis",PREDECESSOR))
+        rid,first=mainnet_wait("Incumbent genesis evidence",lambda:evidence("mainnet-genesis",PREDECESSOR),ports=(),timeout=45*60)
         if rid!=PREDECESSOR or first["slot"]!=3-STAGE or any(first[k]!=v for k,v in ref.items()): raise SystemExit("Independent genesis or predecessor slot mismatch")
     record("mainnet-genesis",{**ref,"slot":STAGE,"predecessor":PREDECESSOR})
     (STATE/"genesis.json").write_text(json.dumps(ref))
@@ -665,20 +680,20 @@ def init():
             or rel["chainId"]!=7333 or rel["configSha"]!=old["head_sha"] or not rel.get("snapshot")
             or rel["snapshot"]["genesis"]!=ref):
             raise SystemExit("Explicit publication recovery evidence differs")
-        mainnet_wait("Original canonical release and operational nonce drain",lambda:match(rel) if pending_clear() else None)
+        mainnet_wait("Original canonical release and operational nonce drain",lambda:match(rel) if pending_clear() else None,progress=True)
         restore_cycle_snapshot(rel["snapshot"],source_run,str(envelope["campaign"]),old["head_sha"])
         if not (STATE/"restored-snapshot.json").is_file():
             raise SystemExit("Explicit publication requires the exact preserved snapshot")
         (STATE/"publish-recovered-snapshot.json").write_text(json.dumps({"source":source_run,"snapshot":rel["snapshot"],"parentBatchCount":h.batch_count()}))
         record("mainnet-publication-recovery",{"source":source_run,"snapshot":rel["snapshot"]})
     if PREDECESSOR!="0":
-        rid,check=mainnet_wait("Incumbent published checkpoint",lambda:evidence("mainnet-checkpoint",PREDECESSOR))
+        rid,check=mainnet_wait("Incumbent published checkpoint",lambda:evidence("mainnet-checkpoint",PREDECESSOR),ports=(),timeout=45*60)
         if rid!=PREDECESSOR: raise SystemExit("Unexpected checkpoint producer")
-        mainnet_wait("Independent canonical checkpoint recovery",lambda:match(check))
+        mainnet_wait("Independent canonical checkpoint recovery",lambda:match(check),progress=True)
         # Each attempt owns an immutable record; a failed attempt cannot
         # prevent a replacement from recording its own synchronization.
         record("mainnet-synced",{"predecessor":PREDECESSOR,"block":check["block"],"batch":check["batch"]})
-        done=mainnet_wait("Incumbent job terminated",predecessor_complete)
+        done=mainnet_wait("Incumbent job terminated",predecessor_complete,ports=(),timeout=45*60)
         release=evidence("mainnet-release",PREDECESSOR)
         # Journal-backed runs can recover from the parent plus signed intents
         # even when an unexpected timeout prevented snapshot/release publication.
@@ -694,8 +709,8 @@ def init():
                 raise SystemExit("Assigned successor has not failed")
         if prior_activation(PREDECESSOR,STAGE):
             raise SystemExit("Another successor already acquired active authority")
-        if rel: mainnet_wait("Final incumbent canonical head",lambda:match(rel))
-        mainnet_wait("Successor canonical state and no pending operational nonces",lambda:canonical() if pending_clear() else None)
+        if rel: mainnet_wait("Final incumbent canonical head",lambda:match(rel),progress=True)
+        mainnet_wait("Successor canonical state and no pending operational nonces",lambda:canonical() if pending_clear() else None,progress=True)
         if STAGE==2 and rel and rel.get("snapshot"):
             restore_cycle_snapshot(rel["snapshot"])
         elif STAGE==1 and rel and rel.get("snapshot"):
@@ -753,7 +768,7 @@ def activate():
                 raise SystemExit("Published target differs from recovered snapshot")
             return x
         final=mainnet_wait("Explicit native batch publication",published)
-        mainnet_wait("Publication operational pending nonce drain",pending_clear)
+        mainnet_wait("Publication operational pending nonce drain",pending_clear,ports=(4000,))
         record("mainnet-forced-publication",{"source":request["source"],"target":target,"published":final,"previousParentBatchCount":request["parentBatchCount"]})
         print("Explicit publication complete:",json.dumps(final),flush=True)
         h.clean_stop()
@@ -765,7 +780,8 @@ def activate():
     stop_origin=start_origin(tunnel_token)
     del tunnel_token
     while elapsed()<DISPATCH_MINUTE*60:
-        identity(); time.sleep(10)
+        mainnet_wait("Active local node health",identity,ports=(8450,))
+        time.sleep(10)
     dispatch_at=time.time()
     cp=None
     while elapsed()<SNAPSHOT_MINUTE*60:
@@ -812,7 +828,7 @@ def finish():
             return x if x and x["block"]["number"]==x["observedLatest"] else None
         f=mainnet_wait("Slot B published final head",final)
         h.clean_stop()
-    mainnet_wait("Incumbent operational pending nonce drain",pending_clear)
+    mainnet_wait("Incumbent operational pending nonce drain",pending_clear,ports=(4000,))
     # Resolve an actual terminal failure during snapshot/publication before
     # releasing authority. After release only the failing successor retries.
     assigned=state["successor"]
