@@ -419,4 +419,12 @@ contract RealizedPpsForkTest {
         (bool ok,bytes memory reason)=address(irm).call(abi.encodeCall(irm.borrowRate,(p,M.market(id))));
         assert(!ok && bytes4(reason)==CurveYieldRealizedPpsIRM.NotMorpho.selector && irm.highWaterPps(initial)==1e18);
     }
+    function testPpsSourceConfigurationIsExposed() external view {
+        (bool ok,bytes memory out)=address(irm).staticcall(abi.encodeWithSignature("ppsSource()"));
+        require(ok && out.length==32, "Missing configurable PPS source");
+        assert(abi.decode(out,(address))==address(coll));
+        (ok,out)=address(irm).staticcall(abi.encodeWithSignature("ppsSelector()"));
+        require(ok && out.length==32, "Missing configurable PPS selector");
+        assert(abi.decode(out,(bytes4))==PpsTestToken.convertToAssets.selector);
+    }
 }
