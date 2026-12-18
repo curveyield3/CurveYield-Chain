@@ -331,16 +331,16 @@ contract RealizedPpsForkTest {
     }
     function testRejectMissingMorphoCode() external { _denyConstructor(NEW,address(coll),1e18,[uint256(0),0.5e18,1e18,0.5e18,0,3.65e18]); }
     function testRejectMissingCollateralCode() external { _denyConstructor(address(M),NEW,1e18,[uint256(0),0.5e18,1e18,0.5e18,0,3.65e18]); }
-    function testRejectKinkBelowMin() external { _denyConstructor(address(M),address(coll),address(coll),PpsTestToken.convertToAssets.selector,1e18,[uint256(0.6e18),0.5e18,1e18,0.5e18,0,3.65e18]); }
-    function testRejectKinkAboveMax() external { _denyConstructor(address(M),address(coll),address(coll),PpsTestToken.convertToAssets.selector,1e18,[uint256(0),1.1e18,1e18,0.5e18,0,3.65e18]); }
-    function testRejectZeroKinkUtilization() external { _denyConstructor(address(M),address(coll),address(coll),PpsTestToken.convertToAssets.selector,1e18,[uint256(0),0.5e18,1e18,0,0,3.65e18]); }
-    function testRejectFullKinkUtilization() external { _denyConstructor(address(M),address(coll),address(coll),PpsTestToken.convertToAssets.selector,1e18,[uint256(0),0.5e18,1e18,1e18,0,3.65e18]); }
-    function testRejectAprAbove1000() external { _denyConstructor(address(M),address(coll),address(coll),PpsTestToken.convertToAssets.selector,1e18,[uint256(0),0.5e18,1e18,0.5e18,0,10e18+1]); }
-    function testRejectFloorAboveCeiling() external { _denyConstructor(address(M),address(coll),address(coll),PpsTestToken.convertToAssets.selector,1e18,[uint256(0),0.5e18,1e18,0.5e18,0.08e18,0.07e18]); }
-    function testRejectZeroAprCeiling() external { _denyConstructor(address(M),address(coll),address(coll),PpsTestToken.convertToAssets.selector,1e18,[uint256(0),0.5e18,1e18,0.5e18,0,0]); }
+    function testRejectKinkBelowMin() external { _denyConstructor(address(M),address(coll),1e18,[uint256(0.6e18),0.5e18,1e18,0.5e18,0,3.65e18]); }
+    function testRejectKinkAboveMax() external { _denyConstructor(address(M),address(coll),1e18,[uint256(0),1.1e18,1e18,0.5e18,0,3.65e18]); }
+    function testRejectZeroKinkUtilization() external { _denyConstructor(address(M),address(coll),1e18,[uint256(0),0.5e18,1e18,0,0,3.65e18]); }
+    function testRejectFullKinkUtilization() external { _denyConstructor(address(M),address(coll),1e18,[uint256(0),0.5e18,1e18,1e18,0,3.65e18]); }
+    function testRejectAprAbove1000() external { _denyConstructor(address(M),address(coll),1e18,[uint256(0),0.5e18,1e18,0.5e18,0,10e18+1]); }
+    function testRejectFloorAboveCeiling() external { _denyConstructor(address(M),address(coll),1e18,[uint256(0),0.5e18,1e18,0.5e18,0.08e18,0.07e18]); }
+    function testRejectZeroAprCeiling() external { _denyConstructor(address(M),address(coll),1e18,[uint256(0),0.5e18,1e18,0.5e18,0,0]); }
     function testRejectUnreadableInitialPps() external {
         coll.setUnavailable(true);
-        _denyConstructor(address(M),address(coll),address(coll),PpsTestToken.convertToAssets.selector,1e18,[uint256(0),0.5e18,1e18,0.5e18,0,3.65e18]);
+        _denyConstructor(address(M),address(coll),1e18,[uint256(0),0.5e18,1e18,0.5e18,0,3.65e18]);
     }
     function testRejectWrongCollateralMarket() external {
         PpsMarketParams memory wrong=p;
