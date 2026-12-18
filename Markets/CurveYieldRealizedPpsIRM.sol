@@ -114,7 +114,8 @@ contract CurveYieldRealizedPpsIRM {
         // Bounded read: preserve repay/withdraw liveness if the vault's quote fails.
         assembly ("memory-safe") {
             let ptr := mload(0x40)
-            if and(staticcall(150000, target, add(data, 32), mload(data), ptr, 32), eq(returndatasize(), 32)) {
+            let ok := staticcall(150000, target, add(data, 32), mload(data), ptr, 32)
+            if and(ok, eq(returndatasize(), 32)) {
                 pps := mload(ptr)
             }
         }
