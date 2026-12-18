@@ -37,6 +37,12 @@ contract PpsTestToken {
     }
 }
 contract PpsTestOracle { function price() external pure returns(uint256){ return 1e36; } }
+contract SeparatePpsFeed {
+    uint256 public currentSharePrice;
+    constructor(uint256 quote) { currentSharePrice=quote; }
+    function setQuote(uint256 quote) external { currentSharePrice=quote; }
+    function sampleShares(uint256 shares) external view returns(uint256) { return currentSharePrice*shares; }
+}
 contract RealizedPpsForkTest {
     VmPps constant vm=VmPps(address(uint160(uint256(keccak256("hevm cheat code")))));
     MorphoPps constant M=MorphoPps(address(bytes20(hex"cce2862aed7f2248063c3dcf6906582166c2b6ca")));
@@ -54,7 +60,11 @@ contract RealizedPpsForkTest {
         emit Snapshot(stage,m.totalBorrowAssets,m.totalSupplyAssets,irm.highWaterPps(id),loan.balanceOf(address(this)),coll.balanceOf(address(this)),loan.balanceOf(address(M)),coll.balanceOf(address(M)),a,b,c);
     }
     function _init(address token,uint256 size,uint256 low,uint256 mid,uint256 high) internal {
-        irm=new CurveYieldRealizedPpsIRM(address(M),token,size,low,mid,high,0.5e18,0,3.65e18);
+        bytes4 selector = size == 0 ? bytes4(keccak256("getPricePerFullShare()")) : PpsTestToken.convertToAssets.selector;
+        _initFeed(token,token,selector,size,low,mid,high,3.65e18);
+    }
+    function _initFeed(address token,address source,bytes4 selector,uint256 size,uint256 low,uint256 mid,uint256 high,uint256 cap) internal {
+        irm=new CurveYieldRealizedPpsIRM(address(M),token,source,selector,size,low,mid,high,0.5e18,0,cap);
         vm.prank(M.owner()); M.enableIrm(address(irm));
         p=PpsMarketParams(address(loan),token,address(new PpsTestOracle()),address(irm),0.81e18);
         id=keccak256(abi.encode(p)); M.createMarket(p);
@@ -138,7 +148,7 @@ contract RealizedPpsForkTest {
         assert(_debt()>1223.998e18 && _debt()<=1224e18);
     }
     function testTwentyToFiftyPercentNonDefaultKink() external {
-        irm=new CurveYieldRealizedPpsIRM(address(M),address(coll),1e18,0.2e18,0.35e18,0.5e18,0.6e18,0,3.65e18);
+        irm=new CurveYieldRealizedPpsIRM(address(M),address(coll),address(coll),PpsTestToken.convertToAssets.selector,1e18,0.2e18,0.35e18,0.5e18,0.6e18,0,3.65e18);
         vm.prank(M.owner()); M.enableIrm(address(irm));
         p=PpsMarketParams(address(loan),address(coll),address(new PpsTestOracle()),address(irm),0.81e18);
         id=keccak256(abi.encode(p)); M.createMarket(p);
@@ -153,7 +163,7 @@ contract RealizedPpsForkTest {
     function testThreeHundredPercentIsHardConfigurationLimit() external {
         _init(address(coll),1e18,0.1e18,0.7e18,3e18);
         assert(irm.maxYieldShare()==3e18);
-        try new CurveYieldRealizedPpsIRM(address(M),address(coll),1e18,0.1e18,0.7e18,3e18+1,0.5e18,0,3.65e18)
+        try new CurveYieldRealizedPpsIRM(address(M),address(coll),address(coll),PpsTestToken.convertToAssets.selector,1e18,0.1e18,0.7e18,3e18+1,0.5e18,0,3.65e18)
             returns (CurveYieldRealizedPpsIRM) { revert("accepted above 300%"); }
         catch (bytes memory reason) { assert(bytes4(reason)==CurveYieldRealizedPpsIRM.InvalidParameter.selector); }
     }
@@ -164,7 +174,7 @@ contract RealizedPpsForkTest {
         M.accrueInterest(p); assert(_debt()==0);
     }
     function testAprFloorAndCeiling() external {
-        irm=new CurveYieldRealizedPpsIRM(address(M),address(coll),1e18,0,0.5e18,1e18,0.5e18,0.05e18,0.08e18);
+        irm=new CurveYieldRealizedPpsIRM(address(M),address(coll),address(coll),PpsTestToken.convertToAssets.selector,1e18,0,0.5e18,1e18,0.5e18,0.05e18,0.08e18);
         vm.prank(M.owner()); M.enableIrm(address(irm));
         p=PpsMarketParams(address(loan),address(coll),address(new PpsTestOracle()),address(irm),0.81e18);
         id=keccak256(abi.encode(p)); M.createMarket(p);
@@ -232,7 +242,7 @@ contract RealizedPpsForkTest {
         _snap("pre free base collateral");
         M.withdrawCollateral(p,1000e18,address(this),address(this));
         _snap("post free base collateral");
-        irm=new CurveYieldRealizedPpsIRM(address(M),address(coll),1e18,cfg[0],cfg[1],cfg[2],cfg[3],cfg[4],cfg[5]);
+        irm=new CurveYieldRealizedPpsIRM(address(M),address(coll),address(coll),PpsTestToken.convertToAssets.selector,1e18,cfg[0],cfg[1],cfg[2],cfg[3],cfg[4],cfg[5]);
         vm.prank(M.owner()); M.enableIrm(address(irm));
         p=PpsMarketParams(address(loan),address(coll),address(new PpsTestOracle()),address(irm),0.81e18);
         id=keccak256(abi.encode(p)); M.createMarket(p);
@@ -315,22 +325,22 @@ contract RealizedPpsForkTest {
     function testMatrixP2U100Pps110() external { _matrix(2,100,110,115740740740,87008599999423450800); }
 
     function _denyConstructor(address caller,address asset,uint256 sample,uint256[6] memory c) internal {
-        try new CurveYieldRealizedPpsIRM(caller,asset,sample,c[0],c[1],c[2],c[3],c[4],c[5])
+        try new CurveYieldRealizedPpsIRM(caller,asset,address(coll),PpsTestToken.convertToAssets.selector,sample,c[0],c[1],c[2],c[3],c[4],c[5])
             returns(CurveYieldRealizedPpsIRM) { revert("bad constructor accepted"); }
         catch(bytes memory reason) { assert(bytes4(reason)==CurveYieldRealizedPpsIRM.InvalidParameter.selector); }
     }
     function testRejectMissingMorphoCode() external { _denyConstructor(NEW,address(coll),1e18,[uint256(0),0.5e18,1e18,0.5e18,0,3.65e18]); }
     function testRejectMissingCollateralCode() external { _denyConstructor(address(M),NEW,1e18,[uint256(0),0.5e18,1e18,0.5e18,0,3.65e18]); }
-    function testRejectKinkBelowMin() external { _denyConstructor(address(M),address(coll),1e18,[uint256(0.6e18),0.5e18,1e18,0.5e18,0,3.65e18]); }
-    function testRejectKinkAboveMax() external { _denyConstructor(address(M),address(coll),1e18,[uint256(0),1.1e18,1e18,0.5e18,0,3.65e18]); }
-    function testRejectZeroKinkUtilization() external { _denyConstructor(address(M),address(coll),1e18,[uint256(0),0.5e18,1e18,0,0,3.65e18]); }
-    function testRejectFullKinkUtilization() external { _denyConstructor(address(M),address(coll),1e18,[uint256(0),0.5e18,1e18,1e18,0,3.65e18]); }
-    function testRejectAprAbove365() external { _denyConstructor(address(M),address(coll),1e18,[uint256(0),0.5e18,1e18,0.5e18,0,3.65e18+1]); }
-    function testRejectFloorAboveCeiling() external { _denyConstructor(address(M),address(coll),1e18,[uint256(0),0.5e18,1e18,0.5e18,0.08e18,0.07e18]); }
-    function testRejectZeroAprCeiling() external { _denyConstructor(address(M),address(coll),1e18,[uint256(0),0.5e18,1e18,0.5e18,0,0]); }
+    function testRejectKinkBelowMin() external { _denyConstructor(address(M),address(coll),address(coll),PpsTestToken.convertToAssets.selector,1e18,[uint256(0.6e18),0.5e18,1e18,0.5e18,0,3.65e18]); }
+    function testRejectKinkAboveMax() external { _denyConstructor(address(M),address(coll),address(coll),PpsTestToken.convertToAssets.selector,1e18,[uint256(0),1.1e18,1e18,0.5e18,0,3.65e18]); }
+    function testRejectZeroKinkUtilization() external { _denyConstructor(address(M),address(coll),address(coll),PpsTestToken.convertToAssets.selector,1e18,[uint256(0),0.5e18,1e18,0,0,3.65e18]); }
+    function testRejectFullKinkUtilization() external { _denyConstructor(address(M),address(coll),address(coll),PpsTestToken.convertToAssets.selector,1e18,[uint256(0),0.5e18,1e18,1e18,0,3.65e18]); }
+    function testRejectAprAbove1000() external { _denyConstructor(address(M),address(coll),address(coll),PpsTestToken.convertToAssets.selector,1e18,[uint256(0),0.5e18,1e18,0.5e18,0,10e18+1]); }
+    function testRejectFloorAboveCeiling() external { _denyConstructor(address(M),address(coll),address(coll),PpsTestToken.convertToAssets.selector,1e18,[uint256(0),0.5e18,1e18,0.5e18,0.08e18,0.07e18]); }
+    function testRejectZeroAprCeiling() external { _denyConstructor(address(M),address(coll),address(coll),PpsTestToken.convertToAssets.selector,1e18,[uint256(0),0.5e18,1e18,0.5e18,0,0]); }
     function testRejectUnreadableInitialPps() external {
         coll.setUnavailable(true);
-        _denyConstructor(address(M),address(coll),1e18,[uint256(0),0.5e18,1e18,0.5e18,0,3.65e18]);
+        _denyConstructor(address(M),address(coll),address(coll),PpsTestToken.convertToAssets.selector,1e18,[uint256(0),0.5e18,1e18,0.5e18,0,3.65e18]);
     }
     function testRejectWrongCollateralMarket() external {
         PpsMarketParams memory wrong=p;
@@ -426,5 +436,62 @@ contract RealizedPpsForkTest {
         (ok,out)=address(irm).staticcall(abi.encodeWithSignature("ppsSelector()"));
         require(ok && out.length==32, "Missing configurable PPS selector");
         assert(abi.decode(out,(bytes4))==PpsTestToken.convertToAssets.selector);
+    }
+
+    function _openSeparate(address source,bytes4 selector,uint256 sample,uint256 cap) internal {
+        _snap("pre base collateral release");
+        M.withdrawCollateral(p,1000e18,address(this),address(this));
+        _snap("post base collateral release");
+        _initFeed(address(coll),source,selector,sample,0,0.5e18,1e18,cap);
+        _snap("pre funding"); M.supply(p,1200e18,0,address(this),""); _snap("post funding");
+        _snap("pre collateral"); M.supplyCollateral(p,1600e18,address(this),""); _snap("post collateral");
+    }
+    function _scale(uint256 start,uint256 end,uint256 sample) internal {
+        SeparatePpsFeed source=new SeparatePpsFeed(start);
+        bytes4 selector=sample==0 ? bytes4(keccak256("currentSharePrice()")) : SeparatePpsFeed.sampleShares.selector;
+        _openSeparate(address(source),selector,sample,3.65e18);
+        assert(irm.ppsSource()==address(source) && irm.ppsSelector()==selector && irm.shareSample()==sample);
+        _borrow(600e18);
+        assert(irm.highWaterPps(id)==start*(sample==0 ? 1 : sample));
+        _advance(1.2e18); // The collateral's own PPS must not control the new market.
+        _accrue("unchanged external PPS");
+        assert(_debt()==600e18);
+        vm.warp(vm.getBlockTimestamp()+7 days); source.setQuote(end);
+        _accrue("1 pct external PPS");
+        assert(_debt()==602999993749788723600 && irm.highWaterPps(id)==end*(sample==0 ? 1 : sample));
+        _exitNew();
+    }
+    function testIndependentSourceZeroDecimals() external { _scale(100,101,0); }
+    function testIndependentSourceSixDecimals() external { _scale(1e6,101e4,0); }
+    function testIndependentSourceEightDecimals() external { _scale(1e8,101e6,0); }
+    function testIndependentSourceEighteenDecimals() external { _scale(1e18,101e16,0); }
+    function testIndependentSourceThirtySixDecimals() external { _scale(1e36,101e34,0); }
+    function testIndependentSourceCustomFixedArg() external { _scale(100,101,91); }
+    function testRejectInvalidPpsSource() external {
+        try new CurveYieldRealizedPpsIRM(address(M),address(coll),NEW,bytes4(keccak256("currentSharePrice()")),
+            0,0,0.5e18,1e18,0.5e18,0,10e18)
+            returns(CurveYieldRealizedPpsIRM) { revert("accepted missing source"); }
+        catch(bytes memory reason) { assert(bytes4(reason)==CurveYieldRealizedPpsIRM.InvalidParameter.selector); }
+    }
+    function testRejectInvalidPpsSelector() external {
+        SeparatePpsFeed source=new SeparatePpsFeed(1e6);
+        try new CurveYieldRealizedPpsIRM(address(M),address(coll),address(source),bytes4(keccak256("notPresent()")),
+            0,0,0.5e18,1e18,0.5e18,0,10e18)
+            returns(CurveYieldRealizedPpsIRM) { revert("accepted unsupported selector"); }
+        catch(bytes memory reason) { assert(bytes4(reason)==CurveYieldRealizedPpsIRM.InvalidParameter.selector); }
+    }
+    function testOneThousandPercentAprCapAndNoCarry() external {
+        SeparatePpsFeed source=new SeparatePpsFeed(1e6);
+        _openSeparate(address(source),bytes4(keccak256("currentSharePrice()")),0,10e18);
+        (,uint256 maximum)=irm.aprBounds();
+        assert(maximum<=10e18 && 10e18-maximum<365 days);
+        _borrow(600e18);
+        vm.warp(vm.getBlockTimestamp()+1 days); source.setQuote(2e6);
+        assert(irm.borrowRateView(p,M.market(id))==317097919837);
+        _accrue("1000 pct APR ceiling");
+        assert(_debt()==616665595590903772800 && irm.highWaterPps(id)==2e6);
+        vm.warp(vm.getBlockTimestamp()+7 days); _accrue("no carry from ceiling");
+        assert(_debt()==616665595590903772800);
+        _exitNew();
     }
 }

@@ -23,11 +23,13 @@ struct PpsMarket {
 /// @dev No vault APR feed. Above-ceiling gains are discarded, not charged later.
 contract CurveYieldRealizedPpsIRM {
     uint256 private constant WAD = 1e18;
-    uint256 private constant HARD_CEILING_APR = 3.65e18;
+    uint256 private constant HARD_CEILING_APR = 10e18;
     // Yield share and annualized APR are separate bounds.
     uint256 private constant MAX_YIELD_SHARE = 3e18;
     address public immutable MORPHO;
     address public immutable collateral;
+    address public immutable ppsSource;
+    bytes4 public immutable ppsSelector;
     uint256 public immutable shareSample;
     uint256 public immutable minYieldShare;
     uint256 public immutable kinkYieldShare;
@@ -41,11 +43,11 @@ contract CurveYieldRealizedPpsIRM {
     error InvalidMarket();
     error NotMorpho();
 
-    /// @param shareSample_ 0 for getPricePerFullShare(), otherwise share units for convertToAssets(uint256).
+    /// @param shareSample_ Zero for a no-arg PPS read, otherwise the fixed ABI word passed to the selector.
     /// @param minApr_ Simple annual APR floor, WAD-scaled, including during flat or missing PPS reads.
-    /// @param maxApr_ Simple annual APR ceiling, WAD-scaled, maximum 365%.
+    /// @param maxApr_ Simple annual APR ceiling, WAD-scaled, maximum 1,000%.
     constructor(
-        address morpho_, address collateral_, uint256 shareSample_,
+        address morpho_, address collateral_, address ppsSource_, bytes4 ppsSelector_, uint256 shareSample_,
         uint256 minShare_, uint256 kinkShare_, uint256 maxShare_, uint256 kinkUtilization_,
         uint256 minApr_, uint256 maxApr_
     ) {
@@ -55,6 +57,8 @@ contract CurveYieldRealizedPpsIRM {
             minApr_ > maxApr_ || maxApr_ == 0 || maxApr_ > HARD_CEILING_APR) revert InvalidParameter();
         MORPHO = morpho_;
         collateral = collateral_;
+        ppsSource = ppsSource_;
+        ppsSelector = ppsSelector_;
         shareSample = shareSample_;
         minYieldShare = minShare_;
         kinkYieldShare = kinkShare_;
@@ -109,9 +113,9 @@ contract CurveYieldRealizedPpsIRM {
 
     function _readPps() private view returns (uint256 pps) {
         uint256 sample = shareSample;
-        bytes memory data = sample == 0 ? abi.encodeWithSignature("getPricePerFullShare()")
-            : abi.encodeWithSignature("convertToAssets(uint256)", sample);
-        address target = collateral;
+        bytes4 selector = ppsSelector;
+        bytes memory data = sample == 0 ? abi.encodeWithSelector(selector) : abi.encodeWithSelector(selector, sample);
+        address target = ppsSource;
         // Bounded read: preserve repay/withdraw liveness if the vault's quote fails.
         assembly ("memory-safe") {
             let ptr := mload(0x40)
