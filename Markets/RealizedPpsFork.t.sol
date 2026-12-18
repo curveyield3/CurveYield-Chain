@@ -124,6 +124,29 @@ contract RealizedPpsForkTest {
         assert(_debt()>601.799e18 && _debt()<=601.8e18);
         assert(M.market(initial).totalBorrowAssets==0);
     }
+    function testTenToTwoHundredPercentAtFullUtilization() external {
+        _init(address(coll),1e18,0.1e18,0.7e18,2e18);
+        assert(irm.minYieldShare()==0.1e18 && irm.kinkYieldShare()==0.7e18 &&
+            irm.kinkUtilization()==0.5e18 && irm.maxYieldShare()==2e18);
+        _snap("pre 200 pct supply"); M.supply(p,1200e18,0,address(this),""); _snap("post 200 pct supply");
+        _snap("pre 200 pct coll"); M.supplyCollateral(p,1600e18,address(this),""); _snap("post 200 pct coll");
+        _borrow(1200e18);
+        _advance(1.01e18); _accrue("200 pct at full utilization");
+        assert(_debt()>1223.998e18 && _debt()<=1224e18);
+    }
+    function testTwentyToFiftyPercentNonDefaultKink() external {
+        irm=new CurveYieldRealizedPpsIRM(address(M),address(coll),1e18,0.2e18,0.35e18,0.5e18,0.6e18,0,3.65e18);
+        vm.prank(M.owner()); M.enableIrm(address(irm));
+        p=PpsMarketParams(address(loan),address(coll),address(new PpsTestOracle()),address(irm),0.81e18);
+        id=keccak256(abi.encode(p)); M.createMarket(p);
+        assert(irm.minYieldShare()==0.2e18 && irm.kinkYieldShare()==0.35e18 &&
+            irm.kinkUtilization()==0.6e18 && irm.maxYieldShare()==0.5e18);
+        _snap("pre 60 pct supply"); M.supply(p,1200e18,0,address(this),""); _snap("post 60 pct supply");
+        _snap("pre 60 pct coll"); M.supplyCollateral(p,1000e18,address(this),""); _snap("post 60 pct coll");
+        _borrow(720e18);
+        _advance(1.01e18); _accrue("35 pct share at 60 pct kink");
+        assert(_debt()>722.519e18 && _debt()<=722.52e18);
+    }
     function testLiveCollateralNativeSelector() external {
         _init(LIVE,0,0,0.5e18,1e18);
         assert(irm.highWaterPps(id)>0 && irm.MORPHO()==address(M) && irm.collateral()==LIVE);

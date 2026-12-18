@@ -24,6 +24,8 @@ struct PpsMarket {
 contract CurveYieldRealizedPpsIRM {
     uint256 private constant WAD = 1e18;
     uint256 private constant HARD_CEILING_APR = 3.65e18;
+    // Arithmetic bound only: guarantees the PPS and yield-share products fit uint256.
+    uint256 private constant MAX_YIELD_SHARE = uint256(type(uint128).max) / WAD;
     address public immutable MORPHO;
     address public immutable collateral;
     uint256 public immutable shareSample;
@@ -48,7 +50,7 @@ contract CurveYieldRealizedPpsIRM {
         uint256 minApr_, uint256 maxApr_
     ) {
         if (morpho_.code.length == 0 || collateral_.code.length == 0 ||
-            minShare_ > kinkShare_ || kinkShare_ > maxShare_ || maxShare_ > WAD ||
+            minShare_ > kinkShare_ || kinkShare_ > maxShare_ || maxShare_ > MAX_YIELD_SHARE ||
             kinkUtilization_ == 0 || kinkUtilization_ >= WAD ||
             minApr_ > maxApr_ || maxApr_ == 0 || maxApr_ > HARD_CEILING_APR) revert InvalidParameter();
         MORPHO = morpho_;
@@ -100,7 +102,6 @@ contract CurveYieldRealizedPpsIRM {
         uint256 charge = growth * share / WAD;
         // A conservative inverse of Morpho's cubic compounding polynomial.
         // The cap on the resulting per-second rate is independent of realized growth.
-        if (charge > WAD) charge = WAD;
         rate = charge * WAD / (WAD + charge / 2) / elapsed;
         if (rate < floorRate) rate = floorRate;
         if (rate > ceilingRate) rate = ceilingRate;
