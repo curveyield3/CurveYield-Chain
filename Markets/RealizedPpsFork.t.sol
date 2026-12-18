@@ -125,6 +125,7 @@ contract RealizedPpsForkTest {
         assert(M.market(initial).totalBorrowAssets==0);
     }
     function testTenToTwoHundredPercentAtFullUtilization() external {
+        _snap("pre free collateral"); M.withdrawCollateral(p,1000e18,address(this),address(this)); _snap("post free collateral");
         _init(address(coll),1e18,0.1e18,0.7e18,2e18);
         assert(irm.minYieldShare()==0.1e18 && irm.kinkYieldShare()==0.7e18 &&
             irm.kinkUtilization()==0.5e18 && irm.maxYieldShare()==2e18);
