@@ -147,6 +147,13 @@ contract RealizedPpsForkTest {
         _advance(1.01e18); _accrue("35 pct share at 60 pct kink");
         assert(_debt()>722.519e18 && _debt()<=722.52e18);
     }
+    function testThreeHundredPercentIsHardConfigurationLimit() external {
+        _init(address(coll),1e18,0.1e18,0.7e18,3e18);
+        assert(irm.maxYieldShare()==3e18);
+        try new CurveYieldRealizedPpsIRM(address(M),address(coll),1e18,0.1e18,0.7e18,3e18+1,0.5e18,0,3.65e18)
+            returns (CurveYieldRealizedPpsIRM) { revert("accepted above 300%"); }
+        catch (bytes memory reason) { assert(bytes4(reason)==CurveYieldRealizedPpsIRM.InvalidParameter.selector); }
+    }
     function testLiveCollateralNativeSelector() external {
         _init(LIVE,0,0,0.5e18,1e18);
         assert(irm.highWaterPps(id)>0 && irm.MORPHO()==address(M) && irm.collateral()==LIVE);

@@ -24,8 +24,8 @@ struct PpsMarket {
 contract CurveYieldRealizedPpsIRM {
     uint256 private constant WAD = 1e18;
     uint256 private constant HARD_CEILING_APR = 3.65e18;
-    // Arithmetic bound only: guarantees the PPS and yield-share products fit uint256.
-    uint256 private constant MAX_YIELD_SHARE = uint256(type(uint128).max) / WAD;
+    // Yield share and annualized APR are separate bounds.
+    uint256 private constant MAX_YIELD_SHARE = 3e18;
     address public immutable MORPHO;
     address public immutable collateral;
     uint256 public immutable shareSample;
