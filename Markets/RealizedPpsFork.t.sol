@@ -1,0 +1,138 @@
+// SPDX-License-Identifier: MIT
+pragma solidity 0.8.30;
+import {CurveYieldRealizedPpsIRM, PpsMarketParams, PpsMarket} from "./CurveYieldRealizedPpsIRM.sol";
+
+interface VmPps { function warp(uint256) external; function prank(address) external; }
+interface MorphoPps {
+    function owner() external view returns(address);
+    function enableIrm(address) external;
+    function createMarket(PpsMarketParams calldata) external;
+    function market(bytes32) external view returns(PpsMarket memory);
+    function supply(PpsMarketParams calldata,uint256,uint256,address,bytes calldata) external returns(uint256,uint256);
+    function borrow(PpsMarketParams calldata,uint256,uint256,address,address) external returns(uint256,uint256);
+    function repay(PpsMarketParams calldata,uint256,uint256,address,bytes calldata) external returns(uint256,uint256);
+    function supplyCollateral(PpsMarketParams calldata,uint256,address,bytes calldata) external;
+    function withdrawCollateral(PpsMarketParams calldata,uint256,address,address) external;
+    function accrueInterest(PpsMarketParams calldata) external;
+    function position(bytes32,address) external view returns(uint256,uint128,uint128);
+    function withdraw(PpsMarketParams calldata,uint256,uint256,address,address) external returns(uint256,uint256);
+}
+contract PpsTestToken {
+    mapping(address=>uint256) public balanceOf;
+    mapping(address=>mapping(address=>uint256)) public allowance;
+    uint256 public pps = 1e18;
+    bool public unavailable;
+    function setPps(uint256 p) external { pps=p; }
+    function setUnavailable(bool p) external { unavailable=p; }
+    function getPricePerFullShare() external view returns(uint256){ require(!unavailable); return pps; }
+    function convertToAssets(uint256 s) external view returns(uint256){ require(!unavailable); return s*pps/1e18; }
+    function mint(address a,uint256 v) external { balanceOf[a]+=v; }
+    function approve(address r,uint256 v) external returns(bool){ allowance[msg.sender][r]=v; return true; }
+    function transfer(address r,uint256 v) external returns(bool){ balanceOf[msg.sender]-=v; balanceOf[r]+=v; return true; }
+    function transferFrom(address a,address r,uint256 v) external returns(bool){
+        if(allowance[a][msg.sender]!=type(uint256).max) allowance[a][msg.sender]-=v;
+        balanceOf[a]-=v; balanceOf[r]+=v; return true;
+    }
+}
+contract PpsTestOracle { function price() external pure returns(uint256){ return 1e36; } }
+contract RealizedPpsForkTest {
+    VmPps constant vm=VmPps(address(uint160(uint256(keccak256("hevm cheat code")))));
+    MorphoPps constant M=MorphoPps(address(bytes20(hex"cce2862aed7f2248063c3dcf6906582166c2b6ca")));
+    address constant LIVE=address(bytes20(hex"876a56e39e51b4b9734d9798c33bfb186d15d766"));
+    address constant NEW=address(0x1234);
+    PpsTestToken loan;
+    PpsTestToken coll;
+    CurveYieldRealizedPpsIRM irm;
+    PpsMarketParams p;
+    bytes32 id;
+    event Snapshot(bytes32 stage,uint256 debt,uint256 supply,uint256 pps,uint256 loanWallet,uint256 collateralWallet,uint256 loanMorpho,uint256 collMorpho,uint256 supplyShares,uint256 debtShares,uint256 collateralShares);
+    function _snap(bytes32 stage) internal {
+        PpsMarket memory m=M.market(id);
+        (uint256 a,uint128 b,uint128 c)=M.position(id,address(this));
+        emit Snapshot(stage,m.totalBorrowAssets,m.totalSupplyAssets,irm.highWaterPps(id),loan.balanceOf(address(this)),coll.balanceOf(address(this)),loan.balanceOf(address(M)),coll.balanceOf(address(M)),a,b,c);
+    }
+    function _init(address token,uint256 size,uint256 low,uint256 mid,uint256 high) internal {
+        irm=new CurveYieldRealizedPpsIRM(address(M),token,size,low,mid,high,0.5e18);
+        vm.prank(M.owner()); M.enableIrm(address(irm));
+        p=PpsMarketParams(address(loan),token,address(new PpsTestOracle()),address(irm),0.81e18);
+        id=keccak256(abi.encode(p)); M.createMarket(p);
+    }
+    function setUp() external {
+        assert(block.chainid==252 && address(M).code.length>0);
+        loan=new PpsTestToken(); coll=new PpsTestToken();
+        _init(address(coll),1e18,0,0.5e18,1e18);
+        loan.mint(address(this),3000e18);
+        coll.mint(address(this),2000e18);
+        loan.approve(address(M),type(uint256).max);
+        coll.approve(address(M),type(uint256).max);
+        _snap("pre supply"); M.supply(p,1200e18,0,address(this),""); _snap("post supply");
+        _snap("pre collateral"); M.supplyCollateral(p,1000e18,address(this),""); _snap("post collateral");
+    }
+    function _advance(uint256 next) internal { vm.warp(block.timestamp+1 hours); coll.setPps(next); }
+    function _debt() internal view returns(uint256){ return M.market(id).totalBorrowAssets; }
+    function _borrow(uint256 a) internal { _snap("pre borrow"); M.borrow(p,a,0,address(this),address(this)); _snap("post borrow"); }
+    function _accrue(bytes32 label) internal {
+        _snap("pre accrue");
+        PpsMarket memory m=M.market(id);
+        uint256 rate=irm.borrowRateView(p,m);
+        uint256 x=rate*(block.timestamp-m.lastUpdate);
+        uint256 y=x*x/2e18;
+        uint256 expected=uint256(m.totalBorrowAssets)+(uint256(m.totalBorrowAssets)*(x+y+y*x/3e18))/1e18;
+        M.accrueInterest(p);
+        _snap(label);
+        assert(_debt()==expected);
+    }
+    function testOnePercentAtHalfUtilizationAndFullExit() external {
+        _borrow(600e18);
+        _advance(1.01e18); _accrue("after 1 pct at half");
+        assert(_debt()>602.999e18 && _debt()<=603e18);
+        _advance(1.01e18); uint256 debt=_debt(); _accrue("flat"); assert(_debt()==debt);
+        (,uint128 shares,)=M.position(id,address(this));
+        _snap("pre repay all"); M.repay(p,0,shares,address(this),""); _snap("post repay all");
+        _snap("pre reverse coll"); M.withdrawCollateral(p,1000e18,address(this),address(this)); _snap("post reverse coll");
+        (uint256 supply,,)=M.position(id,address(this));
+        _snap("pre redeem"); M.withdraw(p,0,supply,address(this),address(this)); _snap("post redeem");
+        (uint256 sr,uint128 br,uint128 cr)=M.position(id,address(this));
+        assert(sr==0 && br==0 && cr==0 && _debt()==0 && coll.balanceOf(address(this))==2000e18);
+    }
+    function testLossRecoveryAndUnavailableQuote() external {
+        _borrow(600e18);
+        _advance(0.99e18); _accrue("loss"); assert(_debt()==600e18);
+        _advance(1e18); _accrue("recovery"); assert(_debt()==600e18);
+        _advance(1.01e18); coll.setUnavailable(true);
+        _accrue("reader offline"); assert(_debt()==600e18 && irm.highWaterPps(id)==1e18);
+        vm.warp(block.timestamp+1 hours); coll.setUnavailable(false);
+        _accrue("reader restored"); assert(_debt()>602.999e18 && _debt()<=603e18);
+    }
+    function testBorrowBeginsAfterVisibleGrowth() external {
+        _advance(1.05e18);
+        _borrow(600e18); assert(_debt()==600e18 && irm.highWaterPps(id)==1.05e18);
+        _advance(1.06e18); _accrue("new loan delta");
+        assert(_debt()>602.85e18 && _debt()<602.86e18);
+    }
+    function testSameTimestampDoesNotReaccrue() external {
+        _borrow(600e18); coll.setPps(1.01e18);
+        _accrue("same time"); assert(_debt()==600e18 && irm.highWaterPps(id)==1e18);
+        vm.warp(block.timestamp+1); _accrue("next timestamp");
+        assert(_debt()>602.999e18 && _debt()<=603e18);
+    }
+    function testNonlinearKinkAtHalfAndMarketIsolation() external {
+        bytes32 initial=id;
+        _init(address(coll),1e18,0.1e18,0.3e18,0.8e18);
+        M.supply(p,1200e18,0,address(this),""); M.supplyCollateral(p,1000e18,address(this),"");
+        _borrow(600e18); _advance(1.01e18); _accrue("at configured kink");
+        assert(_debt()>601.799e18 && _debt()<=601.8e18);
+        assert(M.market(initial).totalBorrowAssets==0);
+    }
+    function testLiveCollateralNativeSelector() external {
+        _init(LIVE,0,0,0.5e18,1e18);
+        assert(irm.highWaterPps(id)>0 && irm.MORPHO()==address(M) && irm.collateral()==LIVE);
+        vm.warp(block.timestamp+30);
+        M.accrueInterest(p); assert(_debt()==0);
+    }
+    function testWrongCallerLeavesStateUnchanged() external {
+        bytes32 initial=id;
+        (bool ok,bytes memory reason)=address(irm).call(abi.encodeCall(irm.borrowRate,(p,M.market(id))));
+        assert(!ok && bytes4(reason)==CurveYieldRealizedPpsIRM.NotMorpho.selector && irm.highWaterPps(initial)==1e18);
+    }
+}
