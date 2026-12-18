@@ -224,6 +224,161 @@ contract RealizedPpsForkTest {
         (uint256 a,uint128 b,uint128 c)=M.position(id,address(this));
         assert(a==0 && b==0 && c==0 && _debt()==0);
     }
+
+    event ExpectedMatrix(uint256 profile,uint256 utilization,uint256 pps,uint256 expectedRate,uint256 expectedInterest);
+    function _openNew(uint256[6] memory cfg) internal {
+        _snap("pre free base collateral");
+        M.withdrawCollateral(p,1000e18,address(this),address(this));
+        _snap("post free base collateral");
+        irm=new CurveYieldRealizedPpsIRM(address(M),address(coll),1e18,cfg[0],cfg[1],cfg[2],cfg[3],cfg[4],cfg[5]);
+        vm.prank(M.owner()); M.enableIrm(address(irm));
+        p=PpsMarketParams(address(loan),address(coll),address(new PpsTestOracle()),address(irm),0.81e18);
+        id=keccak256(abi.encode(p)); M.createMarket(p);
+        _snap("pre funding"); M.supply(p,1200e18,0,address(this),""); _snap("post funding");
+        _snap("pre collateral"); M.supplyCollateral(p,1600e18,address(this),""); _snap("post collateral");
+    }
+    function _exitNew() internal {
+        (,uint128 b,)=M.position(id,address(this));
+        _snap("before repay all"); M.repay(p,0,b,address(this),""); _snap("after repay all");
+        _snap("before withdraw collateral");
+        M.withdrawCollateral(p,1600e18,address(this),address(this));
+        _snap("after withdraw collateral");
+        (uint256 l,,)=M.position(id,address(this));
+        _snap("before lender exit"); M.withdraw(p,0,l,address(this),address(this)); _snap("after lender exit");
+        (uint256 a,uint128 x,uint128 y)=M.position(id,address(this));
+        assert(a==0 && x==0 && y==0 && _debt()==0 && coll.balanceOf(address(this))==2000e18);
+    }
+    // Expected constants are derived off-chain from the configured piecewise curve,
+    // integer rounding, and Morpho's interest formula, not the IRM's own preview.
+    function _matrix(uint256 profile,uint256 utilization,uint256 ppsPct,uint256 wantedRate,uint256 wantedInterest) internal {
+        if (profile==0) _openNew([uint256(0),0.5e18,1e18,0.5e18,0,3.65e18]);
+        else if (profile==1) _openNew([uint256(0.2e18),0.35e18,0.5e18,0.6e18,0,3.65e18]);
+        else _openNew([uint256(0.1e18),0.7e18,3e18,0.5e18,0,3.65e18]);
+        uint256 principal=12e18*utilization;
+        _borrow(principal);
+        _advance(ppsPct*1e16);
+        emit ExpectedMatrix(profile,utilization,ppsPct,wantedRate,wantedInterest);
+        assert(irm.borrowRateView(p,M.market(id))==wantedRate);
+        _accrue("matrix accrued");
+        assert(_debt()==principal+wantedInterest);
+        _exitNew();
+    }
+    function testMatrixP0U10Pps98() external { _matrix(0,10,98,0,0); }
+    function testMatrixP0U10Pps100() external { _matrix(0,10,100,0,0); }
+    function testMatrixP0U10Pps101() external { _matrix(0,10,101,1652612847,119999989998870720); }
+    function testMatrixP0U10Pps110() external { _matrix(0,10,110,16452130879,1199990000667408600); }
+    function testMatrixP0U44Pps98() external { _matrix(0,44,98,0,0); }
+    function testMatrixP0U44Pps100() external { _matrix(0,44,100,0,0); }
+    function testMatrixP0U44Pps101() external { _matrix(0,44,101,7259162118,2323196251806830928); }
+    function testMatrixP0U44Pps110() external { _matrix(0,44,110,71185247310,23228257039514638848); }
+    function testMatrixP0U68Pps98() external { _matrix(0,68,98,0,0); }
+    function testMatrixP0U68Pps100() external { _matrix(0,68,100,0,0); }
+    function testMatrixP0U68Pps101() external { _matrix(0,68,101,11205288263,5548778619214208448); }
+    function testMatrixP0U68Pps110() external { _matrix(0,68,110,108736810864,55466686457754873504); }
+    function testMatrixP0U100Pps98() external { _matrix(0,100,98,0,0); }
+    function testMatrixP0U100Pps100() external { _matrix(0,100,100,0,0); }
+    function testMatrixP0U100Pps101() external { _matrix(0,100,101,16452130879,11999900006674086000); }
+    function testMatrixP0U100Pps110() external { _matrix(0,100,110,115740740740,87008599999423450800); }
+    function testMatrixP1U10Pps98() external { _matrix(1,10,98,0,0); }
+    function testMatrixP1U10Pps100() external { _matrix(1,10,100,0,0); }
+    function testMatrixP1U10Pps101() external { _matrix(1,10,101,3716057530,269999886056628360); }
+    function testMatrixP1U10Pps110() external { _matrix(1,10,110,36788510212,2699886135691804920); }
+    function testMatrixP1U44Pps98() external { _matrix(1,44,98,0,0); }
+    function testMatrixP1U44Pps100() external { _matrix(1,44,100,0,0); }
+    function testMatrixP1U44Pps101() external { _matrix(1,44,101,5117728895,1636798688925837888); }
+    function testMatrixP1U44Pps110() external { _matrix(1,44,110,50474262684,16366690102491175392); }
+    function testMatrixP1U68Pps98() external { _matrix(1,68,98,0,0); }
+    function testMatrixP1U68Pps100() external { _matrix(1,68,100,0,0); }
+    function testMatrixP1U68Pps101() external { _matrix(1,68,101,6271153591,3100796268622627392); }
+    function testMatrixP1U68Pps110() external { _matrix(1,68,110,61659163720,31004272547324200176); }
+    function testMatrixP1U100Pps98() external { _matrix(1,100,98,0,0); }
+    function testMatrixP1U100Pps100() external { _matrix(1,100,100,0,0); }
+    function testMatrixP1U100Pps101() external { _matrix(1,100,101,8246579318,5999987499577447200); }
+    function testMatrixP1U100Pps110() external { _matrix(1,100,110,80655568460,59987521945075512000); }
+    function testMatrixP2U10Pps98() external { _matrix(2,10,98,0,0); }
+    function testMatrixP2U10Pps100() external { _matrix(2,10,100,0,0); }
+    function testMatrixP2U10Pps101() external { _matrix(2,10,101,3633569211,263999893488849960); }
+    function testMatrixP2U10Pps110() external { _matrix(2,10,110,35979882666,2639893557516815280); }
+    function testMatrixP2U44Pps98() external { _matrix(2,44,98,0,0); }
+    function testMatrixP2U44Pps100() external { _matrix(2,44,100,0,0); }
+    function testMatrixP2U44Pps101() external { _matrix(2,44,101,10351095443,3315829102410467280); }
+    function testMatrixP2U44Pps110() external { _matrix(2,44,110,100674790416,33147532067084676384); }
+    function testMatrixP2U68Pps98() external { _matrix(2,68,98,0,0); }
+    function testMatrixP2U68Pps100() external { _matrix(2,68,100,0,0); }
+    function testMatrixP2U68Pps101() external { _matrix(2,68,101,25072992601,12468237448191188160); }
+    function testMatrixP2U68Pps110() external { _matrix(2,68,110,115740740740,59165847999607946544); }
+    function testMatrixP2U100Pps98() external { _matrix(2,100,98,0,0); }
+    function testMatrixP2U100Pps100() external { _matrix(2,100,100,0,0); }
+    function testMatrixP2U100Pps101() external { _matrix(2,100,101,48870122761,35997301751042725200); }
+    function testMatrixP2U100Pps110() external { _matrix(2,100,110,115740740740,87008599999423450800); }
+
+    function _denyConstructor(address caller,address asset,uint256 sample,uint256[6] memory c) internal {
+        try new CurveYieldRealizedPpsIRM(caller,asset,sample,c[0],c[1],c[2],c[3],c[4],c[5])
+            returns(CurveYieldRealizedPpsIRM) { revert("bad constructor accepted"); }
+        catch(bytes memory reason) { assert(bytes4(reason)==CurveYieldRealizedPpsIRM.InvalidParameter.selector); }
+    }
+    function testRejectMissingMorphoCode() external { _denyConstructor(NEW,address(coll),1e18,[uint256(0),0.5e18,1e18,0.5e18,0,3.65e18]); }
+    function testRejectMissingCollateralCode() external { _denyConstructor(address(M),NEW,1e18,[uint256(0),0.5e18,1e18,0.5e18,0,3.65e18]); }
+    function testRejectKinkBelowMin() external { _denyConstructor(address(M),address(coll),1e18,[uint256(0.6e18),0.5e18,1e18,0.5e18,0,3.65e18]); }
+    function testRejectKinkAboveMax() external { _denyConstructor(address(M),address(coll),1e18,[uint256(0),1.1e18,1e18,0.5e18,0,3.65e18]); }
+    function testRejectZeroKinkUtilization() external { _denyConstructor(address(M),address(coll),1e18,[uint256(0),0.5e18,1e18,0,0,3.65e18]); }
+    function testRejectFullKinkUtilization() external { _denyConstructor(address(M),address(coll),1e18,[uint256(0),0.5e18,1e18,1e18,0,3.65e18]); }
+    function testRejectAprAbove365() external { _denyConstructor(address(M),address(coll),1e18,[uint256(0),0.5e18,1e18,0.5e18,0,3.65e18+1]); }
+    function testRejectFloorAboveCeiling() external { _denyConstructor(address(M),address(coll),1e18,[uint256(0),0.5e18,1e18,0.5e18,0.08e18,0.07e18]); }
+    function testRejectZeroAprCeiling() external { _denyConstructor(address(M),address(coll),1e18,[uint256(0),0.5e18,1e18,0.5e18,0,0]); }
+    function testRejectUnreadableInitialPps() external {
+        coll.setUnavailable(true);
+        _denyConstructor(address(M),address(coll),1e18,[uint256(0),0.5e18,1e18,0.5e18,0,3.65e18]);
+    }
+    function testRejectWrongCollateralMarket() external {
+        PpsMarketParams memory wrong=p;
+        wrong.collateralToken=address(loan);
+        bytes32 key=keccak256(abi.encode(wrong));
+        (bool ok,bytes memory reason)=address(M).call(abi.encodeCall(M.createMarket,(wrong)));
+        assert(!ok && bytes4(reason)==CurveYieldRealizedPpsIRM.InvalidMarket.selector);
+        assert(M.market(key).lastUpdate==0 && irm.highWaterPps(key)==0 && _debt()==0);
+    }
+    function testZeroAndOversizedLivePpsLeaveDebtAndWatermarkUnchanged() external {
+        _borrow(600e18);
+        _advance(0); _accrue("invalid zero");
+        _advance(uint256(type(uint128).max)+1); _accrue("invalid oversized");
+        assert(_debt()==600e18 && irm.highWaterPps(id)==1e18);
+        _advance(1.01e18); _accrue("restored positive PPS");
+        assert(_debt()==602999993749788723600);
+    }
+    function testExtremePpsJumpClipsAndCannotCarryIntoFlatTime() external {
+        _borrow(600e18);
+        vm.warp(vm.getBlockTimestamp()+1 days); coll.setPps(type(uint128).max);
+        assert(irm.borrowRateView(p,M.market(id))==uint256(3.65e18)/365 days);
+        _accrue("extreme PPS ceiling");
+        uint256 accrued=_debt();
+        assert(accrued>606e18 && accrued<607e18);
+        vm.warp(vm.getBlockTimestamp()+730 days);
+        _accrue("long flat after spike"); assert(_debt()==accrued);
+    }
+    function testConfiguredFloorAppliesWhenQuoteUnavailable() external {
+        _openNew([uint256(0),0.5e18,1e18,0.5e18,0.05e18,0.08e18]);
+        _borrow(600e18);
+        _advance(1.01e18); coll.setUnavailable(true);
+        assert(irm.borrowRateView(p,M.market(id))==uint256(0.05e18)/365 days);
+        _accrue("floor with missing PPS");
+        assert(_debt()>600.57e18 && _debt()<600.58e18 && irm.highWaterPps(id)==1e18);
+        _exitNew();
+    }
+    function testSingleIrmKeepsIndependentMarketCheckpoints() external {
+        _borrow(600e18);
+        PpsMarketParams memory earlier=p;
+        bytes32 earlyId=id;
+        _advance(1.01e18);
+        p.oracle=address(new PpsTestOracle());
+        id=keccak256(abi.encode(p));
+        M.createMarket(p);
+        assert(irm.highWaterPps(id)==1.01e18 && irm.highWaterPps(earlyId)==1e18);
+        _accrue("empty second market");
+        p=earlier; id=earlyId;
+        _accrue("earned first market");
+        assert(_debt()==602999993749788723600);
+    }
     function testWrongCallerLeavesStateUnchanged() external {
         bytes32 initial=id;
         (bool ok,bytes memory reason)=address(irm).call(abi.encodeCall(irm.borrowRate,(p,M.market(id))));
