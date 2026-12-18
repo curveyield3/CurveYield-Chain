@@ -180,6 +180,50 @@ contract RealizedPpsForkTest {
         assert(irm.borrowRateView(p,M.market(id))==uint256(0.05e18)/365 days);
         _accrue("no cap carryover");
     }
+    event LateBorrowerState(bytes32 stage,uint256 quote,uint256 walletLoan,uint256 walletCollateral,uint128 debtShares,uint128 collateralShares,uint256 marketDebt);
+    function _late(bytes32 stage) internal {
+        (,uint128 b,uint128 c)=M.position(id,NEW);
+        PpsMarket memory market=M.market(id);
+        emit LateBorrowerState(stage,irm.borrowRateView(p,market),loan.balanceOf(NEW),coll.balanceOf(NEW),b,c,market.totalBorrowAssets);
+    }
+    function testOnlyPastGrowthAndLateBorrowerPaysNoOldYield() external {
+        _borrow(600e18);
+        _advance(1e18);
+        _accrue("no growth before harvest");
+        assert(_debt()==600e18);
+        _advance(1.01e18);
+        coll.mint(NEW,500e18);
+        vm.prank(NEW); coll.approve(address(M),type(uint256).max);
+        _late("pre late collateral");
+        vm.prank(NEW); M.supplyCollateral(p,500e18,NEW,"");
+        _late("post late collateral");
+        _snap("before late borrower"); _late("before late borrower");
+        vm.prank(NEW); M.borrow(p,300e18,0,NEW,NEW);
+        _snap("after late borrower"); _late("after late borrower");
+        assert(_debt()==902999993749788723600);
+        assert(loan.balanceOf(NEW)==300e18);
+        uint256 total=_debt();
+        _advance(1.01e18); _accrue("one flat week");
+        _advance(1.01e18); _accrue("two flat weeks");
+        assert(_debt()==total);
+        (,uint128 newShares,)=M.position(id,NEW);
+        loan.mint(NEW,2);
+        vm.prank(NEW); loan.approve(address(M),type(uint256).max);
+        _snap("pre late repayment"); _late("pre late repayment");
+        vm.prank(NEW); (uint256 paid,)=M.repay(p,0,newShares,NEW,"");
+        _snap("post late repayment"); _late("post late repayment");
+        assert(paid>=300e18 && paid<=300e18+2 && _debt()==total-paid);
+        _late("pre late withdrawal");
+        vm.prank(NEW); M.withdrawCollateral(p,500e18,NEW,NEW);
+        _late("post late withdrawal"); assert(coll.balanceOf(NEW)==500e18);
+        (,uint128 oldShares,)=M.position(id,address(this));
+        _snap("pre old repayment"); M.repay(p,0,oldShares,address(this),""); _snap("post old repayment");
+        _snap("pre collateral exit"); M.withdrawCollateral(p,1000e18,address(this),address(this)); _snap("post collateral exit");
+        (uint256 lenderShares,,)=M.position(id,address(this));
+        _snap("pre lender exit"); M.withdraw(p,0,lenderShares,address(this),address(this)); _snap("post lender exit");
+        (uint256 a,uint128 b,uint128 c)=M.position(id,address(this));
+        assert(a==0 && b==0 && c==0 && _debt()==0);
+    }
     function testWrongCallerLeavesStateUnchanged() external {
         bytes32 initial=id;
         (bool ok,bytes memory reason)=address(irm).call(abi.encodeCall(irm.borrowRate,(p,M.market(id))));
