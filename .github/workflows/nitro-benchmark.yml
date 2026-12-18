@@ -12,6 +12,8 @@ on:
     paths:
       - '.github/workflows/nitro-benchmark.yml'
       - 'Markets/deploy-markets-v1.mjs'
+      - 'Markets/CurveYieldRealizedPpsIRM.sol'
+      - 'Markets/RealizedPpsFork.t.sol'
       - 'contracts/src/FraxtalBridgeFeesV1.sol'
       - 'contracts/src/CurveYieldCYDxFraxtalV1.sol'
       - 'contracts/test/FraxtalCYDxQualificationV1.t.sol'
@@ -3061,4 +3063,54 @@ jobs:
           name: live-fork-deployment-${{ github.run_id }}
           path: evidence/
           if-no-files-found: error
+          retention-days: 30
+
+  markets-realized-pps:
+    if: github.event_name == 'push' && github.ref_name == 'fraxtal-realized-pps-irm'
+    runs-on: ubuntu-latest
+    timeout-minutes: 11
+    concurrency:
+      group: fraxtal-realized-pps-irm
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: foundry-rs/foundry-toolchain@v1
+        with:
+          version: v1.10.1
+      - name: Compile isolated IRM and test against Fraxtal Morpho
+        timeout-minutes: 7
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          mkdir -p evidence "$RUNNER_TEMP/pps/test"
+          trap 'rc=$?; printf "exit=%s line=%s elapsed=%s\n" "$rc" "$LINENO" "$SECONDS" | tee -a evidence/result.log; exit "$rc"' EXIT
+          printf '%s\n' "$GITHUB_SHA" > evidence/commit.txt
+          cp Markets/CurveYieldRealizedPpsIRM.sol Markets/RealizedPpsFork.t.sol "$RUNNER_TEMP/pps/test/"
+          printf '[profile.default]\nsrc="src"\ntest="test"\nsolc="0.8.30"\noptimizer=true\noptimizer_runs=200\nvia_ir=true\nevm_version="cancun"\n' > "$RUNNER_TEMP/pps/foundry.toml"
+          cp "$RUNNER_TEMP/pps/foundry.toml" evidence/
+          sha256sum Markets/CurveYieldRealizedPpsIRM.sol Markets/RealizedPpsFork.t.sol | tee evidence/sources.sha256
+          timeout 125s forge build --root "$RUNNER_TEMP/pps" --sizes 2>&1 | tee evidence/build.log
+          rpc=""
+          morpho="0xcce2862aed7f2248063c3dcf6906582166c2b6ca"
+          for candidate in https://rpc.frax.com https://fraxtal.drpc.org https://fraxtal-rpc.publicnode.com; do
+            if test "$(timeout 9s cast chain-id --rpc-url "$candidate" 2>>evidence/rpc-errors.log)" = 252; then
+              head=$(timeout 9s cast block-number --rpc-url "$candidate" 2>>evidence/rpc-errors.log) || continue
+              block=$((head - 20))
+              code=$(timeout 9s cast code "$morpho" --block "$block" --rpc-url "$candidate" 2>>evidence/rpc-errors.log) || continue
+              test "${#code}" -gt 2 || continue
+              timeout 9s cast block "$block" --json --rpc-url "$candidate" > evidence/block.json 2>>evidence/rpc-errors.log || continue
+              rpc="$candidate"
+              printf 'chain=252 block=%s provider=%s\n' "$block" "$candidate" > evidence/fork.txt
+              break
+            fi
+          done
+          test -n "$rpc"
+          timeout 230s forge test --root "$RUNNER_TEMP/pps" --fork-url "$rpc" --fork-block-number "$block" --match-contract RealizedPpsForkTest -vvvv 2>&1 | tee evidence/fork-tests.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: fraxtal-realized-pps-irm
+          path: evidence/
           retention-days: 30
