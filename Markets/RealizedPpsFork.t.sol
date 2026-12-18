@@ -22,10 +22,12 @@ contract PpsTestToken {
     mapping(address=>mapping(address=>uint256)) public allowance;
     uint256 public pps = 1e18;
     bool public unavailable;
+    bool public shortResult;
     function setPps(uint256 p) external { pps=p; }
     function setUnavailable(bool p) external { unavailable=p; }
+    function setShortResult(bool p) external { shortResult=p; }
     function getPricePerFullShare() external view returns(uint256){ require(!unavailable); return pps; }
-    function convertToAssets(uint256 s) external view returns(uint256){ require(!unavailable); return s*pps/1e18; }
+    function convertToAssets(uint256 s) external view returns(uint256){ require(!unavailable); if(shortResult) assembly { mstore(0,1) return(1,31) } return s*pps/1e18; }
     function mint(address a,uint256 v) external { balanceOf[a]+=v; }
     function approve(address r,uint256 v) external returns(bool){ allowance[msg.sender][r]=v; return true; }
     function transfer(address r,uint256 v) external returns(bool){ balanceOf[msg.sender]-=v; balanceOf[r]+=v; return true; }
@@ -378,6 +380,39 @@ contract RealizedPpsForkTest {
         p=earlier; id=earlyId;
         _accrue("earned first market");
         assert(_debt()==602999993749788723600);
+    }
+    function testAprBoundsGetterExposesConfiguredRatesWithinRounding() external {
+        _openNew([uint256(0.2e18),0.35e18,0.5e18,0.6e18,0.05e18,0.08e18]);
+        (uint256 floor,uint256 ceiling)=irm.aprBounds();
+        assert(floor<=0.05e18 && 0.05e18-floor<365 days);
+        assert(ceiling<=0.08e18 && 0.08e18-ceiling<365 days);
+        assert(irm.shareSample()==1e18 && irm.minYieldShare()==0.2e18 &&
+            irm.kinkYieldShare()==0.35e18 && irm.maxYieldShare()==0.5e18 && irm.kinkUtilization()==0.6e18);
+    }
+    function testMalformedPpsLengthPreservesDebtAndWatermark() external {
+        _borrow(600e18);
+        _advance(1.01e18); coll.setShortResult(true);
+        _accrue("short PPS result");
+        assert(_debt()==600e18 && irm.highWaterPps(id)==1e18);
+        _advance(1.01e18); coll.setShortResult(false);
+        _accrue("valid PPS after short result");
+        assert(_debt()==602999993749788723600);
+    }
+    function testRestartAfterEmptyDebtAtLowerPps() external {
+        _borrow(600e18); _advance(1.01e18); _accrue("first cycle accrual");
+        (,uint128 b,)=M.position(id,address(this));
+        _snap("before emptying cycle"); M.repay(p,0,b,address(this),""); _snap("after emptying cycle");
+        assert(_debt()==0);
+        _advance(0.9e18); _borrow(600e18); assert(irm.highWaterPps(id)==0.9e18);
+        _advance(0.909e18); _accrue("restart gain");
+        assert(_debt()>602.99e18 && _debt()<603.01e18);
+    }
+    function testIrmViewRejectsWrongMarketBinding() external {
+        PpsMarketParams memory wrong=p;
+        wrong.irm=NEW;
+        (bool ok,bytes memory reason)=address(irm).staticcall(abi.encodeCall(irm.borrowRateView,(wrong,M.market(id))));
+        assert(!ok && bytes4(reason)==CurveYieldRealizedPpsIRM.InvalidMarket.selector);
+        assert(irm.highWaterPps(id)==1e18 && _debt()==0);
     }
     function testWrongCallerLeavesStateUnchanged() external {
         bytes32 initial=id;
