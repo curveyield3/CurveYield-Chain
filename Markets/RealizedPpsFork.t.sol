@@ -52,7 +52,7 @@ contract RealizedPpsForkTest {
         emit Snapshot(stage,m.totalBorrowAssets,m.totalSupplyAssets,irm.highWaterPps(id),loan.balanceOf(address(this)),coll.balanceOf(address(this)),loan.balanceOf(address(M)),coll.balanceOf(address(M)),a,b,c);
     }
     function _init(address token,uint256 size,uint256 low,uint256 mid,uint256 high) internal {
-        irm=new CurveYieldRealizedPpsIRM(address(M),token,size,low,mid,high,0.5e18);
+        irm=new CurveYieldRealizedPpsIRM(address(M),token,size,low,mid,high,0.5e18,0,3.65e18);
         vm.prank(M.owner()); M.enableIrm(address(irm));
         p=PpsMarketParams(address(loan),token,address(new PpsTestOracle()),address(irm),0.81e18);
         id=keccak256(abi.encode(p)); M.createMarket(p);
@@ -68,7 +68,7 @@ contract RealizedPpsForkTest {
         _snap("pre supply"); M.supply(p,1200e18,0,address(this),""); _snap("post supply");
         _snap("pre collateral"); M.supplyCollateral(p,1000e18,address(this),""); _snap("post collateral");
     }
-    function _advance(uint256 next) internal { vm.warp(block.timestamp+1 hours); coll.setPps(next); }
+    function _advance(uint256 next) internal { vm.warp(block.timestamp+7 days); coll.setPps(next); }
     function _debt() internal view returns(uint256){ return M.market(id).totalBorrowAssets; }
     function _borrow(uint256 a) internal { _snap("pre borrow"); M.borrow(p,a,0,address(this),address(this)); _snap("post borrow"); }
     function _accrue(bytes32 label) internal {
@@ -101,7 +101,7 @@ contract RealizedPpsForkTest {
         _advance(1e18); _accrue("recovery"); assert(_debt()==600e18);
         _advance(1.01e18); coll.setUnavailable(true);
         _accrue("reader offline"); assert(_debt()==600e18 && irm.highWaterPps(id)==1e18);
-        vm.warp(block.timestamp+1 hours); coll.setUnavailable(false);
+        vm.warp(block.timestamp+7 days); coll.setUnavailable(false);
         _accrue("reader restored"); assert(_debt()>602.999e18 && _debt()<=603e18);
     }
     function testBorrowBeginsAfterVisibleGrowth() external {
@@ -114,7 +114,7 @@ contract RealizedPpsForkTest {
         _borrow(600e18); coll.setPps(1.01e18);
         _accrue("same time"); assert(_debt()==600e18 && irm.highWaterPps(id)==1e18);
         vm.warp(block.timestamp+1); _accrue("next timestamp");
-        assert(_debt()>602.999e18 && _debt()<=603e18);
+        assert(_debt()>600e18 && _debt()<600.001e18);
     }
     function testNonlinearKinkAtHalfAndMarketIsolation() external {
         bytes32 initial=id;
@@ -129,6 +129,25 @@ contract RealizedPpsForkTest {
         assert(irm.highWaterPps(id)>0 && irm.MORPHO()==address(M) && irm.collateral()==LIVE);
         vm.warp(block.timestamp+30);
         M.accrueInterest(p); assert(_debt()==0);
+    }
+    function testAprFloorAndCeiling() external {
+        irm=new CurveYieldRealizedPpsIRM(address(M),address(coll),1e18,0,0.5e18,1e18,0.5e18,0.05e18,0.08e18);
+        vm.prank(M.owner()); M.enableIrm(address(irm));
+        p=PpsMarketParams(address(loan),address(coll),address(new PpsTestOracle()),address(irm),0.81e18);
+        id=keccak256(abi.encode(p)); M.createMarket(p);
+        _snap("pre supply bounds"); M.supply(p,1200e18,0,address(this),""); _snap("post supply bounds");
+        _snap("pre coll bounds"); M.supplyCollateral(p,1000e18,address(this),""); _snap("post coll bounds");
+        _borrow(600e18);
+        _advance(0.99e18);
+        assert(irm.borrowRateView(p,M.market(id))==uint256(0.05e18)/365 days);
+        _accrue("minimum APR at loss");
+        _advance(1.1e18);
+        assert(irm.borrowRateView(p,M.market(id))==uint256(0.08e18)/365 days);
+        _accrue("maximum APR at jump");
+        assert(irm.highWaterPps(id)==1.1e18);
+        _advance(1.1e18);
+        assert(irm.borrowRateView(p,M.market(id))==uint256(0.05e18)/365 days);
+        _accrue("no cap carryover");
     }
     function testWrongCallerLeavesStateUnchanged() external {
         bytes32 initial=id;
