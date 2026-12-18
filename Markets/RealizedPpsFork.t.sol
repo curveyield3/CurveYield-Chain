@@ -2,7 +2,7 @@
 pragma solidity 0.8.30;
 import {CurveYieldRealizedPpsIRM, PpsMarketParams, PpsMarket} from "./CurveYieldRealizedPpsIRM.sol";
 
-interface VmPps { function warp(uint256) external; function prank(address) external; }
+interface VmPps { function warp(uint256) external; function getBlockTimestamp() external view returns (uint256); function prank(address) external; }
 interface MorphoPps {
     function owner() external view returns(address);
     function enableIrm(address) external;
@@ -68,14 +68,14 @@ contract RealizedPpsForkTest {
         _snap("pre supply"); M.supply(p,1200e18,0,address(this),""); _snap("post supply");
         _snap("pre collateral"); M.supplyCollateral(p,1000e18,address(this),""); _snap("post collateral");
     }
-    function _advance(uint256 next) internal { vm.warp(block.timestamp+7 days); coll.setPps(next); }
+    function _advance(uint256 next) internal { vm.warp(vm.getBlockTimestamp()+7 days); coll.setPps(next); }
     function _debt() internal view returns(uint256){ return M.market(id).totalBorrowAssets; }
     function _borrow(uint256 a) internal { _snap("pre borrow"); M.borrow(p,a,0,address(this),address(this)); _snap("post borrow"); }
     function _accrue(bytes32 label) internal {
         _snap("pre accrue");
         PpsMarket memory m=M.market(id);
         uint256 rate=irm.borrowRateView(p,m);
-        uint256 x=rate*(block.timestamp-m.lastUpdate);
+        uint256 x=rate*(vm.getBlockTimestamp()-m.lastUpdate);
         uint256 y=x*x/2e18;
         uint256 expected=uint256(m.totalBorrowAssets)+(uint256(m.totalBorrowAssets)*(x+y+y*x/3e18))/1e18;
         M.accrueInterest(p);
@@ -101,7 +101,7 @@ contract RealizedPpsForkTest {
         _advance(1e18); _accrue("recovery"); assert(_debt()==600e18);
         _advance(1.01e18); coll.setUnavailable(true);
         _accrue("reader offline"); assert(_debt()==600e18 && irm.highWaterPps(id)==1e18);
-        vm.warp(block.timestamp+7 days); coll.setUnavailable(false);
+        vm.warp(vm.getBlockTimestamp()+7 days); coll.setUnavailable(false);
         _accrue("reader restored"); assert(_debt()>602.999e18 && _debt()<=603e18);
     }
     function testBorrowBeginsAfterVisibleGrowth() external {
@@ -113,7 +113,7 @@ contract RealizedPpsForkTest {
     function testSameTimestampDoesNotReaccrue() external {
         _borrow(600e18); coll.setPps(1.01e18);
         _accrue("same time"); assert(_debt()==600e18 && irm.highWaterPps(id)==1e18);
-        vm.warp(block.timestamp+1); _accrue("next timestamp");
+        vm.warp(vm.getBlockTimestamp()+1); _accrue("next timestamp");
         assert(_debt()>600e18 && _debt()<600.001e18);
     }
     function testNonlinearKinkAtHalfAndMarketIsolation() external {
@@ -127,7 +127,7 @@ contract RealizedPpsForkTest {
     function testLiveCollateralNativeSelector() external {
         _init(LIVE,0,0,0.5e18,1e18);
         assert(irm.highWaterPps(id)>0 && irm.MORPHO()==address(M) && irm.collateral()==LIVE);
-        vm.warp(block.timestamp+30);
+        vm.warp(vm.getBlockTimestamp()+30);
         M.accrueInterest(p); assert(_debt()==0);
     }
     function testAprFloorAndCeiling() external {
