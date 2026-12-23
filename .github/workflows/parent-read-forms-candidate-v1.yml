@@ -1,0 +1,27 @@
+name: Candidate public parent read forms
+on:
+  push:
+    branches: [mainnet-four-run-cycle-candidate]
+    paths: [.github/workflows/parent-read-forms-candidate-v1.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  public-only:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: python3 -m pip install --quiet eth-account==0.13.7
+      - run: python3 -m py_compile node/mainnet-parent-rpc-v1.py node/mainnet-parent-read-forms-candidate-v1.py
+      - name: Bounded read-only exact-parent form check
+        run: python3 node/mainnet-parent-read-forms-candidate-v1.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: candidate-parent-read-forms
+          path: evidence/candidate-parent-read-forms.json
+          if-no-files-found: warn
+          retention-days: 14
