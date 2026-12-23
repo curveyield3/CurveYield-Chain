@@ -1,0 +1,48 @@
+{
+  "schema": "native-ha-third-write-test-v1",
+  "chainId": 7333,
+  "primaryRun": 51407124370,
+  "backupRun": 51408180052,
+  "initialSafeWei": "5000000000000000000",
+  "primary": {
+    "hash": "0xd7e58617bcbc4cc247d956c03e77ba789f90a95c9a41212f6db08db254cd0fa9",
+    "status": "0x1",
+    "block": "0x9f",
+    "blockHash": "0xb71bfb1b0d67b68da39a5191e187968dc883cbad6ad3689084961f32ab7445f9",
+    "timestamp": "2026-12-23T18:37:40.000Z",
+    "gasUsed": "0x7649",
+    "effectiveGasPrice": "0x2ba7def3000",
+    "nonce": 114,
+    "valueWei": "1000000000000000000",
+    "safeAfterWei": "6000000000000000000",
+    "journalSequence": 97,
+    "journalState": "accepted",
+    "hubCheckedAt": "2026-12-23T18:37:43.919Z",
+    "restartAcceptedAt": "2026-12-23T18:37:46.057Z",
+    "triggerAfterReceiptSeconds": 2.138
+  },
+  "secondary": {
+    "hash": "0xe9218470844c321dc3b11b14d0a6d54705aabb4fe2605a30bedb3bea10fd2d8d",
+    "status": "0x1",
+    "block": "0xa0",
+    "blockHash": "0xee0896b3d343b62e9c25d09fb23315bdae931de6db8498349e8caddb8a934c11",
+    "timestamp": "2026-12-23T18:39:36.000Z",
+    "gasUsed": "0x7649",
+    "effectiveGasPrice": "0x2ba7def3000",
+    "senderAfter": "9615564046274700704800",
+    "safeAfter": "7000000000000000000",
+    "journalSequence": 98,
+    "journalState": "accepted",
+    "journalHash": "0xe9218470844c321dc3b11b14d0a6d54705aabb4fe2605a30bedb3bea10fd2d8d",
+    "primaryConnectors": 0,
+    "nonce": 115,
+    "valueWei": "1000000000000000000",
+    "safeBeforeWei": "6000000000000000000",
+    "backupTunnelConnected": true
+  },
+  "handback": {
+    "run": 51408869312,
+    "status": "PENDING"
+  },
+  "scope": "Observed L3 receipts and native routing; not parent-chain finality."
+}
