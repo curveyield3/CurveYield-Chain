@@ -49,3 +49,5 @@ jobs:
           name: coordinator-readiness-${{ github.run_id }}
           path: evidence/coordinator-readiness.json
           if-no-files-found: warn
+
+# Repeat read-only readiness after the terminated cutover attempt.
