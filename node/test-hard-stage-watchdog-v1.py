@@ -10,17 +10,17 @@ class HardDeadline(unittest.TestCase):
         self.assertEqual(m.hard_stage_started(obs),8)
     def test_budget(self):
         p={"mode":"testing","testing_multiplier":2,"production_multiplier":4,"stage_seconds":{"Active local node health":3.125},"legacy_bounds_seconds":{},"phase_seconds":{"activate":34,"finish":60}}
-        self.assertEqual(m.budget(p,"activate","Active local node health",True)[0],6.25)
+        self.assertEqual(m.budget(p,"activate","Active local node health",True)[0],12.5)
         self.assertEqual(m.budget(p,"activate","Scheduled node serving interval",True)[0],20)
-        self.assertEqual(m.budget(p,"activate","Serving local health check",True)[0],6)
+        self.assertEqual(m.budget(p,"activate","Serving local health check",True)[0],12)
         p["mode"]="production"
         self.assertEqual(m.budget(p,"activate","Active local node health",True)[0],12.5)
     def test_approved_subsecond_floor(self):
         p={"mode":"testing","testing_multiplier":2,"production_multiplier":4,"stage_seconds":{"activate::Recover durable journal#1":0.035007,"Active local node health":0.3,"Other":1.25},"legacy_bounds_seconds":{},"phase_seconds":{"activate":34}}
         self.assertEqual(m.budget(p,"activate","Recover durable journal 0/91",False,"activate::Recover durable journal#1")[0],1.0)
         self.assertEqual(m.budget(p,"activate","Active local node health")[0],1.0)
-        self.assertEqual(m.budget(p,"activate","Other")[0],2.5)
-        self.assertEqual(m.budget(p,"activate","Missing")[0],68)
+        self.assertEqual(m.budget(p,"activate","Other")[0],5.0)
+        self.assertEqual(m.budget(p,"activate","Missing")[0],136)
     def test_mixed_journal_workload_is_separate_and_bounded(self):
         p={"mode":"testing","testing_multiplier":2,"production_multiplier":4,"stage_seconds":{"activate::Recover durable journal#1":0.035007},"legacy_bounds_seconds":{},"phase_seconds":{"activate":60}}
         self.assertEqual(m.budget(p,"activate","Recover durable journal 4/94",False,"activate::Recover durable journal#1")[0],1.0)
@@ -28,7 +28,14 @@ class HardDeadline(unittest.TestCase):
         obs={"stage":"Reconcile durable journal receipts and writes 93/94","stage_since":10,"group_since":8}
         self.assertEqual(m.hard_stage_started(obs),8)
         p["stage_seconds"]["activate::Reconcile durable journal receipts and writes#1"]=1.2
-        self.assertEqual(m.budget(p,"activate","Reconcile durable journal receipts and writes 93/94",False,"activate::Reconcile durable journal receipts and writes#1")[0],2.4)
+        self.assertEqual(m.budget(p,"activate","Reconcile durable journal receipts and writes 93/94",False,"activate::Reconcile durable journal receipts and writes#1")[0],4.8)
+    def test_short_historical_multiplier_boundary(self):
+        p={"mode":"testing","testing_multiplier":2,"production_multiplier":4,"stage_seconds":{"Short":59.99,"Minute":60,"Long":120},"legacy_bounds_seconds":{},"phase_seconds":{"activate":120}}
+        self.assertAlmostEqual(m.budget(p,"activate","Short")[0],239.96)
+        self.assertEqual(m.budget(p,"activate","Minute")[0],120)
+        self.assertEqual(m.budget(p,"activate","Long")[0],240)
+        p["mode"]="production"
+        self.assertEqual(m.budget(p,"activate","Minute")[0],240)
     def test_wait_deadline_not_extended(self):
         tree=ast.parse((root/"mainnet-handoff-v3.py").read_text())
         fn=next(x for x in tree.body if isinstance(x,ast.FunctionDef) and x.name=="mainnet_wait")

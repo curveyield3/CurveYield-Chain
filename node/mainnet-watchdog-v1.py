@@ -2,6 +2,15 @@
 import math,re
 def group(label):
     return re.sub(r"^(Recover durable journal|Reconcile durable journal receipts and writes) \d+/\d+$",r"\1",label)
+def measured_multiplier(seconds,multiplier):
+    # Operator-approved: short historical operations have proportionate jitter.
+    return max(4,multiplier) if seconds<60 else multiplier
+
+def measured_budget(seconds,multiplier,basis):
+    factor=measured_multiplier(seconds,multiplier)
+    raw=seconds*factor
+    return max(1.0,raw),("operator-approved 1-second minimum for subsecond measured stage" if raw<1.0 else basis+(" (4x short historical completion)" if seconds<60 else ""))
+
 def budget(policy,phase,label,serving=False,stage_key=None):
     name=group(label)
     if policy["mode"] not in ("testing","production"): raise ValueError("invalid watchdog mode")
@@ -9,19 +18,17 @@ def budget(policy,phase,label,serving=False,stage_key=None):
     if name=="Scheduled node serving interval":
         return 10*multiplier,"2x/4x configured 10-second service interval"
     if stage_key and stage_key in policy["stage_seconds"]:
-        raw=policy["stage_seconds"][stage_key]*multiplier
-        return max(1.0,raw),("operator-approved 1-second minimum for subsecond measured stage" if raw<1.0 else "measured phase/occurrence hard stage upper bound")
+        return measured_budget(policy["stage_seconds"][stage_key],multiplier,"measured phase/occurrence hard stage upper bound")
     if name in policy["stage_seconds"]:
-        raw=policy["stage_seconds"][name]*multiplier
-        return max(1.0,raw),("operator-approved 1-second minimum for subsecond measured stage" if raw<1.0 else "existing measured stage upper bound")
+        return measured_budget(policy["stage_seconds"][name],multiplier,"existing measured stage upper bound")
     if name=="Reconcile durable journal receipts and writes":
-        return min(68,math.ceil(policy["phase_seconds"][phase]*multiplier)),"existing bounded journal write fallback pending a successful measurement"
+        return min(68,math.ceil(policy["phase_seconds"][phase]*measured_multiplier(policy["phase_seconds"][phase],multiplier))),"existing bounded journal write fallback pending a successful measurement"
     if name=="Serving local health check":
-        return 3*multiplier,"operator observed 3-second check; pending new measured duration"
+        return measured_budget(3,multiplier,"operator observed 3-second check; pending new measured duration")
     if name in policy["legacy_bounds_seconds"]:
         return policy["legacy_bounds_seconds"][name],"existing bounded fallback pending new successful stage measurement"
     if phase=="activate" and serving: phase="finish"
-    return math.ceil(policy["phase_seconds"][phase]*multiplier),"measured enclosing phase upper bound"
+    return math.ceil(policy["phase_seconds"][phase]*measured_multiplier(policy["phase_seconds"][phase],multiplier)),"measured enclosing phase upper bound"
 def hard_stage_started(observed):
     """Progress cannot reset a finite stage deadline; journal group is contiguous."""
     return observed["group_since"] if group(observed["stage"]) in ("Recover durable journal","Reconcile durable journal receipts and writes") else observed["stage_since"]
