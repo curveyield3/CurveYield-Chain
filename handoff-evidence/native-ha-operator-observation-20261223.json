@@ -1,0 +1,52 @@
+{
+  "schema": "native-ha-operator-observation-v1",
+  "observedDate": "2026-12-23",
+  "chainId": 7333,
+  "preTransition": {
+    "primaryRun": 51383830021,
+    "backupRun": 51388239931,
+    "backupQualification": {
+      "mode": "standby",
+      "syncVerified": true,
+      "childHeight": 153
+    },
+    "bothTunnelsConnected": true
+  },
+  "worker": {
+    "deployment": "990dca1d-cb45-4084-bc4c-672e32270be0",
+    "featureFlagEnabled": true,
+    "activeCodeVersion": "f3cf3a9c-c98e-4725-9f78-39e1105d8198"
+  },
+  "controlledRestart": {
+    "run": 51389290439,
+    "commit": "fd6056b64e5fac2f301dfccb11160d9a32b1b751",
+    "probes": [
+      {
+        "at": "2026-12-23T17:03:38.587Z",
+        "rpcHttpStatus": 503
+      },
+      {
+        "at": "2026-12-23T17:03:45.098Z",
+        "rpcHttpStatus": 200,
+        "childHeight": 153
+      }
+    ],
+    "observedProbeGapSeconds": 6.511,
+    "precision": "Sampled recovery interval, not exact total outage duration",
+    "backupOnlyTunnelObservedAfterRecovery": true
+  },
+  "handback": {
+    "receipt": "handoff-evidence-51389290439/handoff-evidence/mainnet-active-1-51389290439.json",
+    "heartbeat": "handoff-evidence-51389290439/handoff-evidence/mainnet-heartbeat-51389290439-activate-1798045711353954779.json",
+    "journalEntries": 91,
+    "nativeSyncSamples": 3,
+    "childHeight": 153,
+    "childMessageCount": 154,
+    "coordinatorMessageCount": 154,
+    "reconciliationSeconds": 0.035007,
+    "bothTunnelsConnected": true,
+    "publicReadVerified": true
+  },
+  "scope": "Read-only public RPC transition and native readiness; no synthetic live transactions; not a measurement of transaction write continuity or exact failover outage.",
+  "result": "PASS_READ_ONLY_NATIVE_TAKEOVER_AND_HANDBACK"
+}
