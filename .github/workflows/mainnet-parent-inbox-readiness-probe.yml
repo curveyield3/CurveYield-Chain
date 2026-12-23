@@ -1,4 +1,4 @@
-name: Parent inbox read-only recovery diagnostic
+name: Parent inbox read-only recovery diagnostic (archive routing)
 on:
   workflow_dispatch:
   push:
