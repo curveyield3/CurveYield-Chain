@@ -248,6 +248,17 @@ def archive_candidates(eligible,request,deadline):
         pair[0].name in ("tenderly-archive","nodies-archive","alchemy-public","thirdweb-public")
         or pair[0].kind=="blockpi"))
 
+def semantic_revert_key(method,response):
+    # An actual contract revert is not a provider availability problem.
+    # Still rotate after the first response; only independent corroboration
+    # establishes a terminal semantic result on these read-only methods.
+    if method not in ("eth_call","eth_estimateGas","eth_createAccessList"):return None
+    err=(response or {}).get("error") or {}
+    message=str(err.get("message","")).lower().strip()
+    if err.get("code") not in (3,"3") and "execution reverted" not in message:return None
+    data=err.get("data")
+    return ("revert",json.dumps(data,sort_keys=True,separators=(",",":")) if data is not None else message)
+
 def paid_plan_read_error(method,response):
     # A provider billing restriction is not a contract execution result.
     err=(response or {}).get("error") or {}
@@ -520,6 +531,7 @@ class Task:
         self.until=time.monotonic()+22
         self.tried=set()
         self.public_attempts={}
+        self.semantic_votes={}
         self.last=None
         self.transient_seen=False
         self.retried_after_cooldown=False
@@ -967,6 +979,26 @@ class Router:
                 if paid_plan_read_error(t.request["method"],r):
                     provider_rejected=True
                     p.report(t.request["method"],"provider paid-plan-only restriction (-16401)")
+                # Any individual read error (or malformed read reply) rotates,
+                # even when a provider invents a new numeric error code.
+                if t.request["method"]!=WRITE and isinstance(r,dict) and ("error" in r or "result" not in r):
+                    vote=semantic_revert_key(t.request["method"],r)
+                    if vote is not None and not limited_item and not quota_error(r) and not access_unavailable:
+                        voters=t.semantic_votes.setdefault(vote,set())
+                        voters.add(p.name)
+                        if len(voters)>=2:
+                            if p.kind=="public":record_public_outcome(p,t,r,False)
+                            t.finish(r)
+                            continue
+                        # A reported semantic result did not prove that the
+                        # endpoint is down. Ask a different qualified provider
+                        # rather than penalizing it or repeating this vote.
+                        t.last=r
+                        t.tried.add(p.name)
+                        if p.kind=="public":t.public_attempts[p.name]=2
+                        self.pending.append(t)
+                        continue
+                    provider_rejected=True
                 if r is not None and not quota_error(r) and not access_unavailable and not limited_item and not provider_rejected and not retryable(r):
                     if p.kind=="public" and t.request["method"]!=WRITE:record_public_outcome(p,t,r,False)
                     if "result" in r:self.record_log_progress(t.request,r["result"])
@@ -1104,8 +1136,13 @@ def paid_plan_read_selftest():
     reverted=Task({"jsonrpc":"2.0","id":2,"method":"eth_call","params":[]})
     p.exchange=lambda requests:({r["id"]:{"id":r["id"],"error":{"code":3,"message":"execution reverted"}} for r in requests},False,0)
     router.complete(p,[(reverted,1)],[time.monotonic(),1,1],None)
+    assert not reverted.future.done() and reverted in router.pending
+    assert reverted.public_attempts[p.name]==2
+    router.pending.clear()
+    peer=Endpoint("test-public-peer","http://127.0.0.1:2","public")
+    peer.exchange=lambda requests:({r["id"]:{"id":r["id"],"error":{"code":3,"message":"execution reverted"}} for r in requests},False,0)
+    router.complete(peer,[(reverted,1)],[time.monotonic(),1,1],None)
     assert reverted.future.result()["error"]["code"]==3 and not router.pending
-    assert p.public_failures["eth_call:head"]==0
     assert not paid_plan_read_error(WRITE,denied)
     assert not paid_plan_read_error("eth_call",{"error":{"code":3,"message":"paid plans only"}})
     assert not paid_plan_read_error("eth_call",{"error":{"code":-16401,"message":"other problem"}})
@@ -1118,7 +1155,16 @@ def paid_plan_read_selftest():
     assert retryable(absent)
     assert not unsupported_eth_call({"error":{"code":-32000,"message":"execution reverted","data":"0x01"}})
     assert not unsupported_eth_call({"error":{"code":-32000,"message":"The method eth_call is not supported.","data":"0x01"}})
-    print("Paid-tier and exact unsupported-call routing regression cases passed; no network calls.")
+    router.pending.clear()
+    unknown=Task({"jsonrpc":"2.0","id":4,"method":"eth_getBalance","params":[]})
+    p.exchange=lambda requests:({r["id"]:{"id":r["id"],"error":{"code":-38123,"message":"unknown provider fault"}} for r in requests},False,0)
+    router.complete(p,[(unknown,1)],[time.monotonic(),1,1],None)
+    assert not unknown.future.done() and unknown in router.pending
+    router.pending.clear()
+    peer.exchange=lambda requests:({r["id"]:{"id":r["id"],"result":"0x2"} for r in requests},False,0)
+    router.complete(peer,[(unknown,1)],[time.monotonic(),1,1],None)
+    assert unknown.future.result()["result"]=="0x2"
+    print("Read provider rotation and corroborated-revert regression cases passed; no network calls.")
 
 if __name__=="__main__":
     import sys
