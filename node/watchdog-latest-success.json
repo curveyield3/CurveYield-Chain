@@ -9,737 +9,860 @@
       "elapsed_seconds": 0.237,
       "epoch": 1798041901.689518,
       "from": "startup",
-      "to": "init"
+      "to": "init",
+      "phase": "init"
     },
     {
       "elapsed_seconds": 1.887,
       "epoch": 1798041903.5767682,
       "from": "init",
-      "to": "Arbitrum One parent routing"
+      "to": "Arbitrum One parent routing",
+      "phase": "init"
     },
     {
       "elapsed_seconds": 20.313,
       "epoch": 1798041923.889888,
       "from": "Arbitrum One parent routing",
-      "to": "Verify parent chain and deployment"
+      "to": "Verify parent chain and deployment",
+      "phase": "init"
     },
     {
       "elapsed_seconds": 0.696,
       "epoch": 1798041924.5856907,
       "from": "Verify parent chain and deployment",
-      "to": "Actual historical factory receipt"
+      "to": "Actual historical factory receipt",
+      "phase": "init"
     },
     {
       "elapsed_seconds": 1.211,
       "epoch": 1798041925.7967837,
       "from": "Actual historical factory receipt",
-      "to": "Verify receipt-derived deployment and operational roles"
+      "to": "Verify receipt-derived deployment and operational roles",
+      "phase": "init"
     },
     {
       "elapsed_seconds": 9.897,
       "epoch": 1798041935.693984,
       "from": "Verify receipt-derived deployment and operational roles",
-      "to": "Verify independently restored checkpoint provenance"
+      "to": "Verify independently restored checkpoint provenance",
+      "phase": "init"
     },
     {
       "elapsed_seconds": 4.582,
       "epoch": 1798041940.2761953,
       "from": "Verify independently restored checkpoint provenance",
-      "to": "Restore independently verified clean checkpoint"
+      "to": "Restore independently verified clean checkpoint",
+      "phase": "init"
     },
     {
       "elapsed_seconds": 1.639,
       "epoch": 1798041941.9155502,
       "from": "Restore independently verified clean checkpoint",
-      "to": "Start observer Nitro"
+      "to": "Start observer Nitro",
+      "phase": "init"
     },
     {
       "elapsed_seconds": 28.168,
       "epoch": 1798041970.0833225,
       "from": "Start observer Nitro",
-      "to": "Receipt-derived mainnet observer readiness"
+      "to": "Receipt-derived mainnet observer readiness",
+      "phase": "init"
     },
     {
       "elapsed_seconds": 20.04,
       "epoch": 1798041990.1229246,
       "from": "Receipt-derived mainnet observer readiness",
-      "to": "Verify restored snapshot block and roots"
+      "to": "Verify restored snapshot block and roots",
+      "phase": "init"
     },
     {
       "elapsed_seconds": 0.017,
       "epoch": 1798041990.1398842,
       "from": "Verify restored snapshot block and roots",
-      "to": "Verify restored published checkpoint against parent"
+      "to": "Verify restored published checkpoint against parent",
+      "phase": "init"
     },
     {
       "elapsed_seconds": 0.128,
       "epoch": 1798041990.267914,
       "from": "Verify restored published checkpoint against parent",
-      "to": "Early transition published state and drained operational nonces"
+      "to": "Early transition published state and drained operational nonces",
+      "phase": "init"
     },
     {
       "elapsed_seconds": 9.719,
       "epoch": 1798041999.987186,
       "from": "Early transition published state and drained operational nonces",
-      "to": "Capture published-only observer checkpoint"
+      "to": "Capture published-only observer checkpoint",
+      "phase": "init"
     },
     {
       "elapsed_seconds": 0,
       "epoch": 1798041999.9874122,
       "from": "Capture published-only observer checkpoint",
-      "to": "Capture canonical cycle snapshot"
+      "to": "Capture canonical cycle snapshot",
+      "phase": "init"
     },
     {
       "elapsed_seconds": 0.047,
       "epoch": 1798042000.0343542,
       "from": "Capture canonical cycle snapshot",
-      "to": "Graceful Nitro shutdown"
+      "to": "Graceful Nitro shutdown",
+      "phase": "init"
     },
     {
       "elapsed_seconds": 0.277,
       "epoch": 1798042000.3110027,
       "from": "Graceful Nitro shutdown",
-      "to": "Start observer Nitro"
+      "to": "Start observer Nitro",
+      "phase": "init"
     },
     {
       "elapsed_seconds": 0.337,
       "epoch": 1798042000.647528,
       "from": "Start observer Nitro",
-      "to": "Observer checkpoint native restart"
+      "to": "Observer checkpoint native restart",
+      "phase": "init"
     },
     {
       "elapsed_seconds": 20.037,
       "epoch": 1798042020.684262,
       "from": "Observer checkpoint native restart",
-      "to": "Verify clean observer checkpoint after restart"
+      "to": "Verify clean observer checkpoint after restart",
+      "phase": "init"
     },
     {
       "from": "Verify clean observer checkpoint after restart",
+      "phase": "init",
       "elapsed_seconds": 2.795973062515259
     },
     {
       "elapsed_seconds": 0.247,
       "epoch": 1798042028.6956613,
       "from": "startup",
-      "to": "activate"
+      "to": "activate",
+      "phase": "activate"
     },
     {
       "elapsed_seconds": 0.001,
       "epoch": 1798042028.6969008,
       "from": "activate",
-      "to": "Graceful Nitro shutdown"
+      "to": "Graceful Nitro shutdown",
+      "phase": "activate"
     },
     {
       "elapsed_seconds": 0.167,
       "epoch": 1798042028.8636441,
       "from": "Graceful Nitro shutdown",
-      "to": "Verify parent chain and deployment"
+      "to": "Verify parent chain and deployment",
+      "phase": "activate"
     },
     {
       "elapsed_seconds": 0.008,
       "epoch": 1798042028.8716116,
       "from": "Verify parent chain and deployment",
-      "to": "Actual historical factory receipt"
+      "to": "Actual historical factory receipt",
+      "phase": "activate"
     },
     {
       "elapsed_seconds": 1.236,
       "epoch": 1798042030.1078367,
       "from": "Actual historical factory receipt",
-      "to": "Verify receipt-derived deployment and operational roles"
+      "to": "Verify receipt-derived deployment and operational roles",
+      "phase": "activate"
     },
     {
       "elapsed_seconds": 11.666,
       "epoch": 1798042041.773809,
       "from": "Verify receipt-derived deployment and operational roles",
-      "to": "Start active Nitro"
+      "to": "Start active Nitro",
+      "phase": "activate"
     },
     {
       "elapsed_seconds": 0.335,
       "epoch": 1798042042.1084104,
       "from": "Start active Nitro",
-      "to": "Active authorized Nitro and BoLD readiness"
+      "to": "Active authorized Nitro and BoLD readiness",
+      "phase": "activate"
     },
     {
       "elapsed_seconds": 21.241,
       "epoch": 1798042063.3496094,
       "from": "Active authorized Nitro and BoLD readiness",
-      "to": "Native sync and election before journal reconciliation"
+      "to": "Native sync and election before journal reconciliation",
+      "phase": "activate"
     },
     {
       "elapsed_seconds": 10.1,
       "epoch": 1798042073.4495358,
       "from": "Native sync and election before journal reconciliation",
-      "to": "Recover durable journal"
+      "to": "Recover durable journal",
+      "phase": "activate"
     },
     {
       "elapsed_seconds": 0.018,
       "epoch": 1798042073.4678035,
       "from": "Recover durable journal",
-      "to": "Recover durable journal 0/91"
+      "to": "Recover durable journal 0/91",
+      "phase": "activate"
     },
     {
       "elapsed_seconds": 0.014,
       "epoch": 1798042073.4817598,
       "from": "Recover durable journal 0/91",
-      "to": "Recover durable journal 1/91"
+      "to": "Recover durable journal 1/91",
+      "phase": "activate"
     },
     {
       "elapsed_seconds": 0,
       "epoch": 1798042073.4819708,
       "from": "Recover durable journal 1/91",
-      "to": "Recover durable journal 2/91"
+      "to": "Recover durable journal 2/91",
+      "phase": "activate"
     },
     {
       "elapsed_seconds": 0,
       "epoch": 1798042073.4821005,
       "from": "Recover durable journal 2/91",
-      "to": "Recover durable journal 3/91"
+      "to": "Recover durable journal 3/91",
+      "phase": "activate"
     },
     {
       "elapsed_seconds": 0,
       "epoch": 1798042073.4822013,
       "from": "Recover durable journal 3/91",
-      "to": "Recover durable journal 4/91"
+      "to": "Recover durable journal 4/91",
+      "phase": "activate"
     },
     {
       "elapsed_seconds": 0,
       "epoch": 1798042073.4822943,
       "from": "Recover durable journal 4/91",
-      "to": "Recover durable journal 5/91"
+      "to": "Recover durable journal 5/91",
+      "phase": "activate"
     },
     {
       "elapsed_seconds": 0,
       "epoch": 1798042073.4823868,
       "from": "Recover durable journal 5/91",
-      "to": "Recover durable journal 6/91"
+      "to": "Recover durable journal 6/91",
+      "phase": "activate"
     },
     {
       "elapsed_seconds": 0,
       "epoch": 1798042073.4825215,
       "from": "Recover durable journal 6/91",
-      "to": "Recover durable journal 7/91"
+      "to": "Recover durable journal 7/91",
+      "phase": "activate"
     },
     {
       "elapsed_seconds": 0,
       "epoch": 1798042073.4826236,
       "from": "Recover durable journal 7/91",
-      "to": "Recover durable journal 8/91"
+      "to": "Recover durable journal 8/91",
+      "phase": "activate"
     },
     {
       "elapsed_seconds": 0,
       "epoch": 1798042073.4827135,
       "from": "Recover durable journal 8/91",
-      "to": "Recover durable journal 9/91"
+      "to": "Recover durable journal 9/91",
+      "phase": "activate"
     },
     {
       "elapsed_seconds": 0,
       "epoch": 1798042073.482805,
       "from": "Recover durable journal 9/91",
-      "to": "Recover durable journal 10/91"
+      "to": "Recover durable journal 10/91",
+      "phase": "activate"
     },
     {
       "elapsed_seconds": 0,
       "epoch": 1798042073.482908,
       "from": "Recover durable journal 10/91",
-      "to": "Recover durable journal 11/91"
+      "to": "Recover durable journal 11/91",
+      "phase": "activate"
     },
     {
       "elapsed_seconds": 0,
       "epoch": 1798042073.4830039,
       "from": "Recover durable journal 11/91",
-      "to": "Recover durable journal 12/91"
+      "to": "Recover durable journal 12/91",
+      "phase": "activate"
     },
     {
       "elapsed_seconds": 0,
       "epoch": 1798042073.4830928,
       "from": "Recover durable journal 12/91",
-      "to": "Recover durable journal 13/91"
+      "to": "Recover durable journal 13/91",
+      "phase": "activate"
     },
     {
       "elapsed_seconds": 0,
       "epoch": 1798042073.4831817,
       "from": "Recover durable journal 13/91",
-      "to": "Recover durable journal 14/91"
+      "to": "Recover durable journal 14/91",
+      "phase": "activate"
     },
     {
       "elapsed_seconds": 0,
       "epoch": 1798042073.4832697,
       "from": "Recover durable journal 14/91",
-      "to": "Recover durable journal 15/91"
+      "to": "Recover durable journal 15/91",
+      "phase": "activate"
     },
     {
       "elapsed_seconds": 0,
       "epoch": 1798042073.4833567,
       "from": "Recover durable journal 15/91",
-      "to": "Recover durable journal 16/91"
+      "to": "Recover durable journal 16/91",
+      "phase": "activate"
     },
     {
       "elapsed_seconds": 0.043,
       "epoch": 1798042073.5259798,
       "from": "Recover durable journal 16/91",
-      "to": "Recover durable journal 17/91"
+      "to": "Recover durable journal 17/91",
+      "phase": "activate"
     },
     {
       "elapsed_seconds": 0,
       "epoch": 1798042073.526186,
       "from": "Recover durable journal 17/91",
-      "to": "Recover durable journal 18/91"
+      "to": "Recover durable journal 18/91",
+      "phase": "activate"
     },
     {
       "elapsed_seconds": 0,
       "epoch": 1798042073.5262973,
       "from": "Recover durable journal 18/91",
-      "to": "Recover durable journal 19/91"
+      "to": "Recover durable journal 19/91",
+      "phase": "activate"
     },
     {
       "elapsed_seconds": 0,
       "epoch": 1798042073.5263956,
       "from": "Recover durable journal 19/91",
-      "to": "Recover durable journal 20/91"
+      "to": "Recover durable journal 20/91",
+      "phase": "activate"
     },
     {
       "elapsed_seconds": 0,
       "epoch": 1798042073.526518,
       "from": "Recover durable journal 20/91",
-      "to": "Recover durable journal 21/91"
+      "to": "Recover durable journal 21/91",
+      "phase": "activate"
     },
     {
       "elapsed_seconds": 0,
       "epoch": 1798042073.5266154,
       "from": "Recover durable journal 21/91",
-      "to": "Recover durable journal 22/91"
+      "to": "Recover durable journal 22/91",
+      "phase": "activate"
     },
     {
       "elapsed_seconds": 0,
       "epoch": 1798042073.526706,
       "from": "Recover durable journal 22/91",
-      "to": "Recover durable journal 23/91"
+      "to": "Recover durable journal 23/91",
+      "phase": "activate"
     },
     {
       "elapsed_seconds": 0,
       "epoch": 1798042073.5268028,
       "from": "Recover durable journal 23/91",
-      "to": "Recover durable journal 24/91"
+      "to": "Recover durable journal 24/91",
+      "phase": "activate"
     },
     {
       "elapsed_seconds": 0,
       "epoch": 1798042073.526892,
       "from": "Recover durable journal 24/91",
-      "to": "Recover durable journal 25/91"
+      "to": "Recover durable journal 25/91",
+      "phase": "activate"
     },
     {
       "elapsed_seconds": 0,
       "epoch": 1798042073.526978,
       "from": "Recover durable journal 25/91",
-      "to": "Recover durable journal 26/91"
+      "to": "Recover durable journal 26/91",
+      "phase": "activate"
     },
     {
       "elapsed_seconds": 0,
       "epoch": 1798042073.5270658,
       "from": "Recover durable journal 26/91",
-      "to": "Recover durable journal 27/91"
+      "to": "Recover durable journal 27/91",
+      "phase": "activate"
     },
     {
       "elapsed_seconds": 0,
       "epoch": 1798042073.5271518,
       "from": "Recover durable journal 27/91",
-      "to": "Recover durable journal 28/91"
+      "to": "Recover durable journal 28/91",
+      "phase": "activate"
     },
     {
       "elapsed_seconds": 0,
       "epoch": 1798042073.5272424,
       "from": "Recover durable journal 28/91",
-      "to": "Recover durable journal 29/91"
+      "to": "Recover durable journal 29/91",
+      "phase": "activate"
     },
     {
       "elapsed_seconds": 0,
       "epoch": 1798042073.5273297,
       "from": "Recover durable journal 29/91",
-      "to": "Recover durable journal 30/91"
+      "to": "Recover durable journal 30/91",
+      "phase": "activate"
     },
     {
       "elapsed_seconds": 0,
       "epoch": 1798042073.5274177,
       "from": "Recover durable journal 30/91",
-      "to": "Recover durable journal 31/91"
+      "to": "Recover durable journal 31/91",
+      "phase": "activate"
     },
     {
       "elapsed_seconds": 0,
       "epoch": 1798042073.5275295,
       "from": "Recover durable journal 31/91",
-      "to": "Recover durable journal 32/91"
+      "to": "Recover durable journal 32/91",
+      "phase": "activate"
     },
     {
       "elapsed_seconds": 0.013,
       "epoch": 1798042073.5404027,
       "from": "Recover durable journal 32/91",
-      "to": "Recover durable journal 33/91"
+      "to": "Recover durable journal 33/91",
+      "phase": "activate"
     },
     {
       "elapsed_seconds": 0,
       "epoch": 1798042073.540598,
       "from": "Recover durable journal 33/91",
-      "to": "Recover durable journal 34/91"
+      "to": "Recover durable journal 34/91",
+      "phase": "activate"
     },
     {
       "elapsed_seconds": 0,
       "epoch": 1798042073.5407069,
       "from": "Recover durable journal 34/91",
-      "to": "Recover durable journal 35/91"
+      "to": "Recover durable journal 35/91",
+      "phase": "activate"
     },
     {
       "elapsed_seconds": 0,
       "epoch": 1798042073.5408106,
       "from": "Recover durable journal 35/91",
-      "to": "Recover durable journal 36/91"
+      "to": "Recover durable journal 36/91",
+      "phase": "activate"
     },
     {
       "elapsed_seconds": 0,
       "epoch": 1798042073.5409057,
       "from": "Recover durable journal 36/91",
-      "to": "Recover durable journal 37/91"
+      "to": "Recover durable journal 37/91",
+      "phase": "activate"
     },
     {
       "elapsed_seconds": 0,
       "epoch": 1798042073.5409966,
       "from": "Recover durable journal 37/91",
-      "to": "Recover durable journal 38/91"
+      "to": "Recover durable journal 38/91",
+      "phase": "activate"
     },
     {
       "elapsed_seconds": 0,
       "epoch": 1798042073.5410852,
       "from": "Recover durable journal 38/91",
-      "to": "Recover durable journal 39/91"
+      "to": "Recover durable journal 39/91",
+      "phase": "activate"
     },
     {
       "elapsed_seconds": 0,
       "epoch": 1798042073.541175,
       "from": "Recover durable journal 39/91",
-      "to": "Recover durable journal 40/91"
+      "to": "Recover durable journal 40/91",
+      "phase": "activate"
     },
     {
       "elapsed_seconds": 0,
       "epoch": 1798042073.5412645,
       "from": "Recover durable journal 40/91",
-      "to": "Recover durable journal 41/91"
+      "to": "Recover durable journal 41/91",
+      "phase": "activate"
     },
     {
       "elapsed_seconds": 0,
       "epoch": 1798042073.5413535,
       "from": "Recover durable journal 41/91",
-      "to": "Recover durable journal 42/91"
+      "to": "Recover durable journal 42/91",
+      "phase": "activate"
     },
     {
       "elapsed_seconds": 0,
       "epoch": 1798042073.5414414,
       "from": "Recover durable journal 42/91",
-      "to": "Recover durable journal 43/91"
+      "to": "Recover durable journal 43/91",
+      "phase": "activate"
     },
     {
       "elapsed_seconds": 0,
       "epoch": 1798042073.541559,
       "from": "Recover durable journal 43/91",
-      "to": "Recover durable journal 44/91"
+      "to": "Recover durable journal 44/91",
+      "phase": "activate"
     },
     {
       "elapsed_seconds": 0,
       "epoch": 1798042073.5416489,
       "from": "Recover durable journal 44/91",
-      "to": "Recover durable journal 45/91"
+      "to": "Recover durable journal 45/91",
+      "phase": "activate"
     },
     {
       "elapsed_seconds": 0,
       "epoch": 1798042073.5417368,
       "from": "Recover durable journal 45/91",
-      "to": "Recover durable journal 46/91"
+      "to": "Recover durable journal 46/91",
+      "phase": "activate"
     },
     {
       "elapsed_seconds": 0,
       "epoch": 1798042073.5418227,
       "from": "Recover durable journal 46/91",
-      "to": "Recover durable journal 47/91"
+      "to": "Recover durable journal 47/91",
+      "phase": "activate"
     },
     {
       "elapsed_seconds": 0,
       "epoch": 1798042073.5419102,
       "from": "Recover durable journal 47/91",
-      "to": "Recover durable journal 48/91"
+      "to": "Recover durable journal 48/91",
+      "phase": "activate"
     },
     {
       "elapsed_seconds": 0.016,
       "epoch": 1798042073.5575492,
       "from": "Recover durable journal 48/91",
-      "to": "Recover durable journal 49/91"
+      "to": "Recover durable journal 49/91",
+      "phase": "activate"
     },
     {
       "elapsed_seconds": 0,
       "epoch": 1798042073.5578742,
       "from": "Recover durable journal 49/91",
-      "to": "Recover durable journal 50/91"
+      "to": "Recover durable journal 50/91",
+      "phase": "activate"
     },
     {
       "elapsed_seconds": 0,
       "epoch": 1798042073.5579896,
       "from": "Recover durable journal 50/91",
-      "to": "Recover durable journal 51/91"
+      "to": "Recover durable journal 51/91",
+      "phase": "activate"
     },
     {
       "elapsed_seconds": 0,
       "epoch": 1798042073.5580873,
       "from": "Recover durable journal 51/91",
-      "to": "Recover durable journal 52/91"
+      "to": "Recover durable journal 52/91",
+      "phase": "activate"
     },
     {
       "elapsed_seconds": 0,
       "epoch": 1798042073.5581813,
       "from": "Recover durable journal 52/91",
-      "to": "Recover durable journal 53/91"
+      "to": "Recover durable journal 53/91",
+      "phase": "activate"
     },
     {
       "elapsed_seconds": 0,
       "epoch": 1798042073.5582736,
       "from": "Recover durable journal 53/91",
-      "to": "Recover durable journal 54/91"
+      "to": "Recover durable journal 54/91",
+      "phase": "activate"
     },
     {
       "elapsed_seconds": 0,
       "epoch": 1798042073.558362,
       "from": "Recover durable journal 54/91",
-      "to": "Recover durable journal 55/91"
+      "to": "Recover durable journal 55/91",
+      "phase": "activate"
     },
     {
       "elapsed_seconds": 0,
       "epoch": 1798042073.5584505,
       "from": "Recover durable journal 55/91",
-      "to": "Recover durable journal 56/91"
+      "to": "Recover durable journal 56/91",
+      "phase": "activate"
     },
     {
       "elapsed_seconds": 0,
       "epoch": 1798042073.5585692,
       "from": "Recover durable journal 56/91",
-      "to": "Recover durable journal 57/91"
+      "to": "Recover durable journal 57/91",
+      "phase": "activate"
     },
     {
       "elapsed_seconds": 0,
       "epoch": 1798042073.558658,
       "from": "Recover durable journal 57/91",
-      "to": "Recover durable journal 58/91"
+      "to": "Recover durable journal 58/91",
+      "phase": "activate"
     },
     {
       "elapsed_seconds": 0,
       "epoch": 1798042073.5587456,
       "from": "Recover durable journal 58/91",
-      "to": "Recover durable journal 59/91"
+      "to": "Recover durable journal 59/91",
+      "phase": "activate"
     },
     {
       "elapsed_seconds": 0,
       "epoch": 1798042073.5588343,
       "from": "Recover durable journal 59/91",
-      "to": "Recover durable journal 60/91"
+      "to": "Recover durable journal 60/91",
+      "phase": "activate"
     },
     {
       "elapsed_seconds": 0,
       "epoch": 1798042073.5589209,
       "from": "Recover durable journal 60/91",
-      "to": "Recover durable journal 61/91"
+      "to": "Recover durable journal 61/91",
+      "phase": "activate"
     },
     {
       "elapsed_seconds": 0,
       "epoch": 1798042073.5590076,
       "from": "Recover durable journal 61/91",
-      "to": "Recover durable journal 62/91"
+      "to": "Recover durable journal 62/91",
+      "phase": "activate"
     },
     {
       "elapsed_seconds": 0,
       "epoch": 1798042073.5590937,
       "from": "Recover durable journal 62/91",
-      "to": "Recover durable journal 63/91"
+      "to": "Recover durable journal 63/91",
+      "phase": "activate"
     },
     {
       "elapsed_seconds": 0,
       "epoch": 1798042073.5591812,
       "from": "Recover durable journal 63/91",
-      "to": "Recover durable journal 64/91"
+      "to": "Recover durable journal 64/91",
+      "phase": "activate"
     },
     {
       "elapsed_seconds": 0.024,
       "epoch": 1798042073.5833445,
       "from": "Recover durable journal 64/91",
-      "to": "Recover durable journal 65/91"
+      "to": "Recover durable journal 65/91",
+      "phase": "activate"
     },
     {
       "elapsed_seconds": 0,
       "epoch": 1798042073.58355,
       "from": "Recover durable journal 65/91",
-      "to": "Recover durable journal 66/91"
+      "to": "Recover durable journal 66/91",
+      "phase": "activate"
     },
     {
       "elapsed_seconds": 0,
       "epoch": 1798042073.5836642,
       "from": "Recover durable journal 66/91",
-      "to": "Recover durable journal 67/91"
+      "to": "Recover durable journal 67/91",
+      "phase": "activate"
     },
     {
       "elapsed_seconds": 0,
       "epoch": 1798042073.5837731,
       "from": "Recover durable journal 67/91",
-      "to": "Recover durable journal 68/91"
+      "to": "Recover durable journal 68/91",
+      "phase": "activate"
     },
     {
       "elapsed_seconds": 0,
       "epoch": 1798042073.5838704,
       "from": "Recover durable journal 68/91",
-      "to": "Recover durable journal 69/91"
+      "to": "Recover durable journal 69/91",
+      "phase": "activate"
     },
     {
       "elapsed_seconds": 0,
       "epoch": 1798042073.583962,
       "from": "Recover durable journal 69/91",
-      "to": "Recover durable journal 70/91"
+      "to": "Recover durable journal 70/91",
+      "phase": "activate"
     },
     {
       "elapsed_seconds": 0,
       "epoch": 1798042073.5840528,
       "from": "Recover durable journal 70/91",
-      "to": "Recover durable journal 71/91"
+      "to": "Recover durable journal 71/91",
+      "phase": "activate"
     },
     {
       "elapsed_seconds": 0,
       "epoch": 1798042073.5841434,
       "from": "Recover durable journal 71/91",
-      "to": "Recover durable journal 72/91"
+      "to": "Recover durable journal 72/91",
+      "phase": "activate"
     },
     {
       "elapsed_seconds": 0,
       "epoch": 1798042073.5842323,
       "from": "Recover durable journal 72/91",
-      "to": "Recover durable journal 73/91"
+      "to": "Recover durable journal 73/91",
+      "phase": "activate"
     },
     {
       "elapsed_seconds": 0,
       "epoch": 1798042073.5843225,
       "from": "Recover durable journal 73/91",
-      "to": "Recover durable journal 74/91"
+      "to": "Recover durable journal 74/91",
+      "phase": "activate"
     },
     {
       "elapsed_seconds": 0,
       "epoch": 1798042073.5844173,
       "from": "Recover durable journal 74/91",
-      "to": "Recover durable journal 75/91"
+      "to": "Recover durable journal 75/91",
+      "phase": "activate"
     },
     {
       "elapsed_seconds": 0,
       "epoch": 1798042073.5845366,
       "from": "Recover durable journal 75/91",
-      "to": "Recover durable journal 76/91"
+      "to": "Recover durable journal 76/91",
+      "phase": "activate"
     },
     {
       "elapsed_seconds": 0,
       "epoch": 1798042073.5846267,
       "from": "Recover durable journal 76/91",
-      "to": "Recover durable journal 77/91"
+      "to": "Recover durable journal 77/91",
+      "phase": "activate"
     },
     {
       "elapsed_seconds": 0,
       "epoch": 1798042073.5847158,
       "from": "Recover durable journal 77/91",
-      "to": "Recover durable journal 78/91"
+      "to": "Recover durable journal 78/91",
+      "phase": "activate"
     },
     {
       "elapsed_seconds": 0,
       "epoch": 1798042073.5848033,
       "from": "Recover durable journal 78/91",
-      "to": "Recover durable journal 79/91"
+      "to": "Recover durable journal 79/91",
+      "phase": "activate"
     },
     {
       "elapsed_seconds": 0,
       "epoch": 1798042073.5848904,
       "from": "Recover durable journal 79/91",
-      "to": "Recover durable journal 80/91"
+      "to": "Recover durable journal 80/91",
+      "phase": "activate"
     },
     {
       "elapsed_seconds": 0.025,
       "epoch": 1798042073.6094828,
       "from": "Recover durable journal 80/91",
-      "to": "Recover durable journal 81/91"
+      "to": "Recover durable journal 81/91",
+      "phase": "activate"
     },
     {
       "elapsed_seconds": 0,
       "epoch": 1798042073.609676,
       "from": "Recover durable journal 81/91",
-      "to": "Recover durable journal 82/91"
+      "to": "Recover durable journal 82/91",
+      "phase": "activate"
     },
     {
       "elapsed_seconds": 0,
       "epoch": 1798042073.6097858,
       "from": "Recover durable journal 82/91",
-      "to": "Recover durable journal 83/91"
+      "to": "Recover durable journal 83/91",
+      "phase": "activate"
     },
     {
       "elapsed_seconds": 0,
       "epoch": 1798042073.6099057,
       "from": "Recover durable journal 83/91",
-      "to": "Recover durable journal 84/91"
+      "to": "Recover durable journal 84/91",
+      "phase": "activate"
     },
     {
       "elapsed_seconds": 0,
       "epoch": 1798042073.609998,
       "from": "Recover durable journal 84/91",
-      "to": "Recover durable journal 85/91"
+      "to": "Recover durable journal 85/91",
+      "phase": "activate"
     },
     {
       "elapsed_seconds": 0,
       "epoch": 1798042073.6100898,
       "from": "Recover durable journal 85/91",
-      "to": "Recover durable journal 86/91"
+      "to": "Recover durable journal 86/91",
+      "phase": "activate"
     },
     {
       "elapsed_seconds": 0,
       "epoch": 1798042073.6101804,
       "from": "Recover durable journal 86/91",
-      "to": "Recover durable journal 87/91"
+      "to": "Recover durable journal 87/91",
+      "phase": "activate"
     },
     {
       "elapsed_seconds": 0,
       "epoch": 1798042073.6102705,
       "from": "Recover durable journal 87/91",
-      "to": "Recover durable journal 88/91"
+      "to": "Recover durable journal 88/91",
+      "phase": "activate"
     },
     {
       "elapsed_seconds": 0,
       "epoch": 1798042073.6103604,
       "from": "Recover durable journal 88/91",
-      "to": "Recover durable journal 89/91"
+      "to": "Recover durable journal 89/91",
+      "phase": "activate"
     },
     {
       "elapsed_seconds": 0,
       "epoch": 1798042073.61045,
       "from": "Recover durable journal 89/91",
-      "to": "Recover durable journal 90/91"
+      "to": "Recover durable journal 90/91",
+      "phase": "activate"
     },
     {
       "elapsed_seconds": 0,
       "epoch": 1798042073.610566,
       "from": "Recover durable journal 90/91",
-      "to": "Recover durable journal 91/91"
+      "to": "Recover durable journal 91/91",
+      "phase": "activate"
     },
     {
       "elapsed_seconds": 0,
       "epoch": 1798042073.6106796,
       "from": "Recover durable journal 91/91",
-      "to": "Journal reconciliation complete"
+      "to": "Journal reconciliation complete",
+      "phase": "activate"
     },
     {
       "elapsed_seconds": 4.6,
       "epoch": 1798042078.2102993,
       "from": "Journal reconciliation complete",
-      "to": "Start public RPC origin"
+      "to": "Start public RPC origin",
+      "phase": "activate"
     },
     {
       "elapsed_seconds": 0.036,
       "epoch": 1798042078.2458138,
       "from": "Start public RPC origin",
-      "to": "Active local node health"
+      "to": "Active local node health",
+      "phase": "activate"
     }
   ],
   "phase_seconds": {
