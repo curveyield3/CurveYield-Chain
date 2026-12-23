@@ -468,6 +468,8 @@ def mainnet_wait(label,check,tick=lambda:None,pause=5,ports=(4000,8450),progress
             # Probe sockets instead of making repeated upstream calls while
             # a local listener is unavailable.
             if local_failed_since is not None and any(not port_ready(p) for p in ports):
+                if label=="Active authorized Nitro and BoLD readiness" and not h.running():
+                    raise SystemExit("Nitro exited while waiting for active readiness")
                 raise ConnectionRefusedError("Local RPC listener unavailable")
             local_failed_since=None
             value=check()

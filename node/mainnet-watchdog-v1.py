@@ -9,9 +9,11 @@ def budget(policy,phase,label,serving=False,stage_key=None):
     if name=="Scheduled node serving interval":
         return 10*multiplier,"2x/4x configured 10-second service interval"
     if stage_key and stage_key in policy["stage_seconds"]:
-        return policy["stage_seconds"][stage_key]*multiplier,"measured phase/occurrence hard stage upper bound"
+        raw=policy["stage_seconds"][stage_key]*multiplier
+        return max(1.0,raw),("operator-approved 1-second minimum for subsecond measured stage" if raw<1.0 else "measured phase/occurrence hard stage upper bound")
     if name in policy["stage_seconds"]:
-        return policy["stage_seconds"][name]*multiplier,"existing measured stage upper bound"
+        raw=policy["stage_seconds"][name]*multiplier
+        return max(1.0,raw),("operator-approved 1-second minimum for subsecond measured stage" if raw<1.0 else "existing measured stage upper bound")
     if name=="Serving local health check":
         return 3*multiplier,"operator observed 3-second check; pending new measured duration"
     if name in policy["legacy_bounds_seconds"]:

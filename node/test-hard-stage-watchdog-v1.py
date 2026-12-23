@@ -15,6 +15,12 @@ class HardDeadline(unittest.TestCase):
         self.assertEqual(m.budget(p,"activate","Serving local health check",True)[0],6)
         p["mode"]="production"
         self.assertEqual(m.budget(p,"activate","Active local node health",True)[0],12.5)
+    def test_approved_subsecond_floor(self):
+        p={"mode":"testing","testing_multiplier":2,"production_multiplier":4,"stage_seconds":{"activate::Recover durable journal#1":0.035007,"Active local node health":0.3,"Other":1.25},"legacy_bounds_seconds":{},"phase_seconds":{"activate":34}}
+        self.assertEqual(m.budget(p,"activate","Recover durable journal 0/91",False,"activate::Recover durable journal#1")[0],1.0)
+        self.assertEqual(m.budget(p,"activate","Active local node health")[0],1.0)
+        self.assertEqual(m.budget(p,"activate","Other")[0],2.5)
+        self.assertEqual(m.budget(p,"activate","Missing")[0],68)
     def test_wait_deadline_not_extended(self):
         tree=ast.parse((root/"mainnet-handoff-v3.py").read_text())
         fn=next(x for x in tree.body if isinstance(x,ast.FunctionDef) and x.name=="mainnet_wait")
