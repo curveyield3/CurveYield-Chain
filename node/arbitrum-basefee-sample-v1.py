@@ -6,7 +6,10 @@ from collections import Counter
 HERE=pathlib.Path(__file__).resolve().parent
 THRESHOLD=20_000_000
 DAYS=90
-PER_DAY=96
+PER_DAY=12
+GRID_SECONDS=86400//PER_DAY
+MAX_COVERAGE_GAP=3*GRID_SECONDS
+TOTAL_BUDGET_SECONDS=12*60
 OUT=pathlib.Path("evidence");OUT.mkdir(exist_ok=True)
 def load():
     spec=importlib.util.spec_from_file_location("parent_router",HERE/"mainnet-parent-rpc-v1.py")
@@ -19,6 +22,8 @@ def summary(rows,start,end,expected,refinements,errors):
     above=[r for r in ordered if r["baseFeeWei"]>THRESHOLD]
     segments=[];active=[]
     for r in ordered:
+        if active and r["timestamp"]-active[-1]["timestamp"]>MAX_COVERAGE_GAP:
+            segments.append(active);active=[]
         if r["baseFeeWei"]>THRESHOLD:active.append(r)
         elif active:segments.append(active);active=[]
     if active:segments.append(active)
@@ -30,19 +35,23 @@ def summary(rows,start,end,expected,refinements,errors):
         right=end if i==len(ordered)-1 else (times[i]+times[i+1])/2
         width=max(0,right-left)
         # Exclude uncovered stretches if RPC failures leave large sampling gaps.
-        if width>3600:continue
+        if width>MAX_COVERAGE_GAP:continue
         covered+=width
         if r["baseFeeWei"]>THRESHOLD:weight_above+=width
     for seq in segments:
         first,last=seq[0],seq[-1];a=ordered.index(first);b=ordered.index(last)
         low=last["timestamp"]-first["timestamp"]
-        hi=(times[b+1] if b+1<len(times) else end)-(times[a-1] if a else start)
+        bounded=(a>0 and b+1<len(times) and
+                 ordered[a-1]["baseFeeWei"]<=THRESHOLD and ordered[b+1]["baseFeeWei"]<=THRESHOLD and
+                 times[a]-times[a-1]<=MAX_COVERAGE_GAP and times[b+1]-times[b]<=MAX_COVERAGE_GAP)
+        hi=(times[b+1]-times[a-1]) if bounded else None
         intervals.append({"startObserved":iso(first["timestamp"]),"endObserved":iso(last["timestamp"]),
-                          "samples":len(seq),"durationLowerSeconds":low,"durationUpperSeconds":hi,
-                          "approxSeconds":(low+hi)/2,"peakWei":max(x["baseFeeWei"] for x in seq)})
-    ds=[i["approxSeconds"] for i in intervals]
+                          "samples":len(seq),"observedSpanSeconds":low,"boundaryEstimateSeconds":hi,
+                          "approxSeconds":(low+hi)/2 if bounded else None,"boundedByObservedBelow":bounded,
+                          "peakWei":max(x["baseFeeWei"] for x in seq)})
+    ds=[i["approxSeconds"] for i in intervals if i["approxSeconds"] is not None]
     return {"status":"COMPLETE" if len(rows)-refinements>=expected*.99 else "PARTIAL",
-            "method":"uniform block-height samples over preceding 90 days, midpoint-weighted actual timestamps; 15-minute target grid and finer boundary probes; short excursions may be missed",
+            "method":"uniform block-height samples over preceding 90 days, midpoint-weighted actual timestamps; 2-hour target grid across the entire window and bounded boundary probes; short excursions may be missed",
             "thresholdWei":THRESHOLD,"thresholdGwei":0.02,"start":iso(start),"end":iso(end),
             "expectedCoarseSamples":expected,"actualCoarseSamples":len(rows)-refinements,
             "refinedSamples":refinements,"totalUniqueSamples":len(rows),"failedReads":errors,
@@ -50,19 +59,21 @@ def summary(rows,start,end,expected,refinements,errors):
             "timeWeightedAbovePercent":100*weight_above/covered if covered else None,
             "coveredSecondsEstimated":covered,"estimatedAboveSeconds":weight_above,"peakWei":max(r["baseFeeWei"] for r in ordered),
             "minimumWei":min(r["baseFeeWei"] for r in ordered),"observedEpisodes":len(intervals),
-            "episodeApproxMedianSeconds":statistics.median(ds) if ds else None,
+            "boundedEpisodeEstimates":len(ds),"episodeApproxMedianSeconds":statistics.median(ds) if ds else None,
             "episodeApproxLongestSeconds":max(ds) if ds else None,
             "episodes":intervals}
 def main():
     forbidden=("NODE_PRODUCTION_SIGNER","MAINNET_VALIDATOR_KEY","MAINNET_TUNNEL_TOKEN")
     assert all(not os.environ.get(k) for k in forbidden)
     r=load();errors=Counter();samples={}
+    deadline=time.monotonic()+TOTAL_BUDGET_SECONDS
     def batch(blocks):
         calls=[{"jsonrpc":"2.0","id":i+1,"method":"eth_getBlockByNumber","params":[hex(b) if isinstance(b,int) else b,False]} for i,b in enumerate(blocks)]
         tasks=r.submit(calls);out=[]
+        batch_end=min(deadline,time.monotonic()+45)
         for q,t in zip(calls,tasks):
             try:
-                result=t.future.result(timeout=30)
+                result=t.future.result(timeout=max(0.1,batch_end-time.monotonic()))
                 b=result.get("result")
                 if not isinstance(b,dict) or not b.get("baseFeePerGas"):
                     errors["rpc_"+str((result.get("error") or {}).get("code","missing_header"))]+=1;out.append(None);continue
@@ -89,22 +100,26 @@ def main():
         with (OUT/"basefee-samples.csv").open("w",newline="") as f:
             w=csv.DictWriter(f,fieldnames=["block","timestamp","baseFeeWei"]);w.writeheader();w.writerows(sorted(samples.values(),key=lambda x:x["timestamp"]))
         (OUT/"basefee-progress.json").write_text(json.dumps({"samples":len(samples),"expected":len(blocks),"errors":dict(errors)},indent=2)+"\n")
-    for i in range(0,len(blocks),64):
-        for b in batch(blocks[i:i+64]):
+    # Interleave by day so an interrupted run still samples the full history.
+    ordered_blocks=[blocks[i] for offset in range(PER_DAY) for i in range(offset,len(blocks),PER_DAY)]
+    for i in range(0,len(ordered_blocks),32):
+        if time.monotonic()+45>=deadline:break
+        for b in batch(ordered_blocks[i:i+32]):
             if b:samples[b["block"]]=b
-        if i%512==0:print("coarse samples",len(samples),"/",len(blocks),"errors",sum(errors.values()),flush=True);persist()
+        print("coarse samples",len(samples),"/",len(blocks),"errors",sum(errors.values()),flush=True);persist()
     persist();coarse=sorted(samples.values(),key=lambda x:x["block"])
     boundaries=[]
     for a,b in zip(coarse,coarse[1:]):
-        if (a["baseFeeWei"]>THRESHOLD)!=(b["baseFeeWei"]>THRESHOLD):
+        if b["timestamp"]-a["timestamp"]<=MAX_COVERAGE_GAP and (a["baseFeeWei"]>THRESHOLD)!=(b["baseFeeWei"]>THRESHOLD):
             steps=min(15,max(2,math.ceil((b["timestamp"]-a["timestamp"])/60)))
             boundaries.extend(a["block"]+(b["block"]-a["block"])*k//steps for k in range(1,steps))
     candidates=sorted(set(boundaries)-samples.keys())
-    # Cap refinement to 1,500 additional reads; sample equally across all transitions if necessary.
-    if len(candidates)>1500:candidates=[candidates[(len(candidates)-1)*i//1499] for i in range(1500)]
+    # Reserve a bounded, evenly spread subset of transition probes.
+    if len(candidates)>240:candidates=[candidates[(len(candidates)-1)*i//239] for i in range(240)]
     orig=len(samples)
-    for i in range(0,len(candidates),64):
-        for b in batch(candidates[i:i+64]):
+    for i in range(0,len(candidates),32):
+        if time.monotonic()+45>=deadline:break
+        for b in batch(candidates[i:i+32]):
             if b:samples[b["block"]]=b
         if i%256==0:persist()
     persist();result=summary(list(samples.values()),start,end,len(blocks),len(samples)-orig,dict(errors))
@@ -112,7 +127,9 @@ def main():
     result["coarseAboveCount"]=sum(x["baseFeeWei"]>THRESHOLD for x in coarse)
     result["coarseAbovePercent"]=100*result["coarseAboveCount"]/orig if orig else None
     result["transitionRefinementRequested"]=len(candidates)
-    result["coarseGridTargetSeconds"]=900
+    result["coarseGridTargetSeconds"]=GRID_SECONDS
+    result["latestObserved"]=iso(max(x["timestamp"] for x in samples.values())) if samples else None
+    result["earliestObserved"]=iso(min(x["timestamp"] for x in samples.values())) if samples else None
     (OUT/"basefee-summary.json").write_text(json.dumps(result,indent=2)+"\n")
     print(json.dumps({k:v for k,v in result.items() if k!="episodes"},indent=2),flush=True)
 if __name__=="__main__":main()
