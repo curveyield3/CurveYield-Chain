@@ -27,7 +27,11 @@ RUN=h.RUN
 REPO=h.REPO
 CAMPAIGN=h.CAMPAIGN
 PREDECESSOR=h.PREDECESSOR
-assert STAGE in (1,2) and REPO=="curveyield3/CurveYield-Chain"
+BACKUP_OBSERVER=(os.environ.get("BACKUP_OBSERVER_MODE")=="1" and (REPO=="JamesNexus/CurveYield-Chain" or (REPO=="curveyield3/CurveYield-Chain" and os.environ.get("GITHUB_REF_NAME")=="primary-readonly-restore-candidate")))
+if REPO=="curveyield3/CurveYield-Chain" and os.environ.get("GITHUB_REF_NAME")=="primary-readonly-restore-candidate":assert BACKUP_OBSERVER and __name__!="__main__"
+assert STAGE in (1,2) and (REPO=="curveyield3/CurveYield-Chain" or (BACKUP_OBSERVER and __name__!="__main__"))
+if BACKUP_OBSERVER:
+    assert PREDECESSOR=="0" and not any(os.environ.get(k) for k in ("NODE_PRODUCTION_SIGNER","MAINNET_VALIDATOR_KEY","MAINNET_TUNNEL_TOKEN"))
 assert PREDECESSOR.isdecimal() and PREDECESSOR!=RUN
 CONFIG=os.environ["MAINNET_CONFIG"]
 DEPLOYMENT=os.environ["MAINNET_DEPLOYMENT"]
@@ -136,7 +140,7 @@ def evidence(name,scope):
     return rid,obj
 def record(name,obj,scope=RUN):
     obj={"configSha":os.environ["GITHUB_SHA"],"chainId":7333,"run":RUN,"epoch":time.time(),**obj}
-    h.publish(name+"-"+scope,obj)
+    if not BACKUP_OBSERVER: h.publish(name+"-"+scope,obj)
     (E/(name+".json")).write_text(json.dumps(obj,indent=2)+"\n")
     return obj
 # Prepare at 5h15; allow synchronization until 5h30 and reserve
@@ -188,13 +192,29 @@ def diagnostic_state(label,save=True):
             low=line.lower()
             found=[x for x in categories if x in low]
             if not found: continue
+            # Capture fixed allowlisted reasons while the observer is still
+            # alive; never persist the raw structured error or RPC parameters.
+            reason_patterns={
+                "provider_deadline":("parent rpc request deadline exceeded","parent rpc request failed","parent providers temporarily unavailable","public capability unavailable"),
+                "timeout":("context deadline exceeded","i/o timeout","timed out"),
+                "range_limit":("block range","blockrange","logsargvlimit","response size","too many results"),
+                "archive_missing":("missing trie node","missing historical data","historical state"),
+                "method_unsupported":("method not found","method not supported","method not available","-32601"),
+                "rate_limit":("rate limit","too many requests","http 429"),
+                "provider_access":("http 401","http 403","provider access unavailable"),
+                "quota":("quota exhausted","quota exceeded","payment required"),
+                "accumulator_mismatch":("accumulator mismatch","delayed mismatch"),
+                "inbox_read_error":("error reading inbox",),
+            }
+            failure_labels=[key for key,patterns in reason_patterns.items() if any(term in low for term in patterns)]
+            rpc_methods=[m for m in ("eth_getLogs","eth_call","eth_getBlockByNumber","eth_getBlockByHash","eth_getTransactionReceipt","eth_getTransactionByHash","eth_getBlockReceipts","eth_config") if m.lower() in low]
             # Do not store raw structured fields or lines containing sensitive markers.
             if re.search(r"secret|private.?key|token|password|authorization|credential|https?://|wss?://|calldata|raw.?transaction",line,re.I):
-                events.append({"categories":found,"message":"Sensitive details omitted"})
+                events.append({"categories":found,"failure_labels":failure_labels,"rpc_methods":rpc_methods,"message":"Sensitive details omitted"})
                 continue
             msg=re.split(r"\s+[A-Za-z_][A-Za-z0-9_.-]*=",line,maxsplit=1)[0]
             msg=re.sub(r"(?:0x)?[A-Fa-f0-9]{32,}|[A-Za-z0-9_+/=-]{32,}","[redacted]",msg)
-            events.append({"categories":found,"message":msg[:240]})
+            events.append({"categories":found,"failure_labels":failure_labels,"rpc_methods":rpc_methods,"message":msg[:240]})
         state["nitro_events"]=events[-40:]
     except (OSError,subprocess.SubprocessError): pass
     E.mkdir(parents=True,exist_ok=True)
@@ -230,7 +250,7 @@ def persist_diagnostics(state):
     # the artifact retention period on the existing immutable evidence branch.
     marker=STATE/"rpc-diagnostics-published"
     if marker.exists(): return
-    summary={**state,"nitro_events":[{"categories":x["categories"]} for x in state.get("nitro_events",[])]}
+    summary={**state,"nitro_events":[{"categories":x["categories"],"failure_labels":x.get("failure_labels",[]),"rpc_methods":x.get("rpc_methods",[])} for x in state.get("nitro_events",[])]}
     try:
         record("mainnet-rpc-diagnostics-summary",summary)
         marker.write_text("1\n")
@@ -251,7 +271,7 @@ def heartbeat_loop(phase,stop):
             data=diagnostic_state(observed["stage"],save=False)
             # Only sanitized structured state is published. No raw log text,
             # config, provider URL, request parameters, or signer credentials.
-            data["nitro_events"]=[{"categories":x["categories"]} for x in data.get("nitro_events",[])]
+            data["nitro_events"]=[{"categories":x["categories"],"failure_labels":x.get("failure_labels",[]),"rpc_methods":x.get("rpc_methods",[])} for x in data.get("nitro_events",[])]
             data.update(observed,phase=phase,run=RUN,chainId=7333,
                         configSha=os.environ["GITHUB_SHA"])
             data["elapsed_seconds"]=elapsed() if (STATE/"job-start").exists() else None
@@ -362,7 +382,7 @@ def phase_receipt(phase,outcome,reason):
     with HEARTBEAT_LOCK: observed=dict(HEARTBEAT)
     try: state=diagnostic_state(observed["stage"],save=False)
     except BaseException as exc: state={"epoch":time.time(),"diagnostic_error":type(exc).__name__}
-    state["nitro_events"]=[{"categories":x["categories"]} for x in state.get("nitro_events",[])]
+    state["nitro_events"]=[{"categories":x["categories"],"failure_labels":x.get("failure_labels",[]),"rpc_methods":x.get("rpc_methods",[])} for x in state.get("nitro_events",[])]
     data={**state,**observed,"phase":phase,"outcome":outcome,"reason":reason,
           "watchdog_trip":dict(WATCHDOG_TRIP),"restart_disposition":watchdog_policy.termination_disposition(phase,observed["stage"],observed["serving"]),
           "configSha":os.environ["GITHUB_SHA"],"run":RUN,"chainId":7333,"phase_duration_seconds":time.time()-observed["phase_started"],"current_stage_elapsed_seconds":time.time()-observed["stage_since"]}
@@ -551,6 +571,8 @@ def verify_parent():
     # Native BoLD handles stake creation and existing on-chain stake recovery.
 
 def runtime(active=False, flush=False, reuse_signers=False, publication_only=False):
+    if BACKUP_OBSERVER and (active or flush or reuse_signers or publication_only):
+        raise SystemExit("Backup rehearsal is strictly read-only")
     heartbeat_stage("Start publication runtime" if flush else "Start active Nitro" if active else "Start observer Nitro")
     cfg=copy.deepcopy(BASE)
     # Nitro is local-only behind the journal; tunnel continues to use 8449.
@@ -559,6 +581,12 @@ def runtime(active=False, flush=False, reuse_signers=False, publication_only=Fal
     cfg["chain"]["info-files"]=["/etc/curveyield/chain-info.json"]
     cfg["persistent"]["chain"]="/var/lib/curveyield/chain"
     cfg["persistent"]["global-config"]="/var/lib/curveyield/global"
+    if BACKUP_OBSERVER and not active and os.environ.get("CURVEYIELD_SPARSE_PARENT_RANGE")=="1":
+        # Pinned Nitro options; inclusive native range is 50,000 blocks.
+        # Candidate only, no consensus/finality/read-mode change.
+        inbox_reader=cfg["node"].setdefault("inbox-reader",{})
+        inbox_reader["default-blocks-to-read"]=49999
+        inbox_reader["max-blocks-to-read"]=49999
     cfg["node"]["sequencer"]=active
     cfg["node"]["delayed-sequencer"]["enable"]=active and not flush
     # Only slot B opens a publication window, after the public origin is closed.
@@ -919,6 +947,37 @@ def compatible_snapshot_source(source_sha):
     image=re.search(r'^NITRO_IMAGE="([^"]+)"$',source,re.M)
     return bool(image and image.group(1)==NITRO_IMAGE)
 
+# Explicit recovery may settle a previously unpublished clean snapshot in a
+# separate run. This receipt reference is public, non-secret metadata only.
+# It is not a replacement for the independent canonical match below.
+EXPLICIT_PUBLICATION_RECEIPTS={"49776013514":"51250536727"}
+
+def confirmed_snapshot_release(source_run, manifest, release):
+    if release["block"] == manifest["block"]:
+        return release
+    publication_run=EXPLICIT_PUBLICATION_RECEIPTS.get(source_run)
+    if not publication_run or release.get("snapshot")!=manifest:
+        raise ValueError("Snapshot does not equal durable published release")
+    run=bootstrap_api(f"repos/{REPO}/actions/runs/{publication_run}")
+    if (str(run["id"])!=publication_run or run["status"]!="completed"
+        or run["head_branch"]!=os.environ["GITHUB_REF_NAME"]):
+        raise ValueError("Explicit publication producer not terminal on same branch")
+    item=bootstrap_api("-X","GET",f"repos/{REPO}/contents/handoff-evidence/mainnet-forced-publication-{publication_run}.json",
+                       "-f","ref=handoff-evidence-"+publication_run)
+    envelope=json.loads(base64.b64decode(item["content"]))
+    receipt=envelope["data"]
+    published=receipt["published"]
+    if (envelope["repository"]!=REPO or str(envelope["campaign"])!=publication_run
+        or str(envelope["run"])!=publication_run or str(receipt["run"])!=publication_run
+        or receipt["configSha"]!=run["head_sha"] or receipt["chainId"]!=7333
+        or str(receipt["source"])!=source_run or receipt["target"]!=manifest["block"]
+        or published["block"]!=manifest["block"] or published["observedLatest"]!=manifest["block"]["number"]
+        or receipt["previousParentBatchCount"]!=release["batch"]+1
+        or published["parentBatchCount"]<=receipt["previousParentBatchCount"]
+        or published["batch"]>=published["parentBatchCount"]):
+        raise ValueError("Explicit publication receipt does not bind snapshot")
+    return {"block":published["block"],"batch":published["batch"]}
+
 def bootstrap_latest_snapshot():
     # Both normal and explicit publication startup may bootstrap a verified
     # published snapshot. Explicit recovery still verifies its original
@@ -970,9 +1029,9 @@ def bootstrap_latest_snapshot():
                 release=envelope["data"]
                 if (envelope["repository"]!=REPO or str(envelope["campaign"])!=campaign
                     or str(envelope["run"])!=source_run or release["run"]!=source_run
-                    or release["configSha"]!=source_sha or release["chainId"]!=7333
-                    or release["block"]!=manifest["block"]):
-                    raise ValueError("Snapshot does not equal durable published release")
+                    or release["configSha"]!=source_sha or release["chainId"]!=7333):
+                    raise ValueError("Invalid durable release provenance")
+                release=confirmed_snapshot_release(source_run,manifest,release)
                 h.inspect_archive(archive,manifest["layout"])
             except (OSError,ValueError,KeyError,TypeError,RuntimeError,subprocess.SubprocessError,SystemExit) as exc:
                 if h.SNAP.exists(): shutil.rmtree(h.SNAP)
