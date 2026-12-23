@@ -79,10 +79,8 @@ def heartbeat_stage(label):
             group_changed=watchdog_policy.group(prior)!=watchdog_policy.group(label)
             event={"from":prior,"to":label,"elapsed_seconds":round(now-HEARTBEAT["stage_since"],3),"epoch":now}
             events=(HEARTBEAT["stage_events"]+[event])[-256:]
-            serving=HEARTBEAT["serving"] or label=="Active local node health"
+            serving=HEARTBEAT["serving"] or label in ("Active local node health","Serving local health check")
             limit,source=watchdog_policy.budget(WATCHDOG_POLICY,HEARTBEAT["phase"],label,serving)
-            if HEARTBEAT["phase"]=="activate" and watchdog_policy.group(label)=="Recover durable journal" and os.environ.get("CURVEYIELD_NATIVE_HA_MODE")=="1":
-                limit,source=3.4,"2x last successful journal stage (1.699s)"
             HEARTBEAT.update(stage=label,stage_since=now,progress_since=now,serving=serving,
                 stage_events=events,watchdog_seconds=limit,watchdog_basis=source)
             if group_changed: HEARTBEAT["group_since"]=now
@@ -222,7 +220,7 @@ def bounded_clean_stop():
     # Fail closed rather than waiting indefinitely or snapshotting an unclean DB.
     heartbeat_stage("Graceful Nitro shutdown")
     try:
-        subprocess.run(["docker","stop","--signal","SIGINT","--time","68",h.NODE],check=True,timeout=75)
+        subprocess.run(["docker","stop","--signal","SIGINT","--timeout","68",h.NODE],check=True,timeout=75)
         status=json.loads(subprocess.check_output(["docker","inspect","--format","{{json .State}}",h.NODE],text=True,timeout=8))
         if status["Running"] or status["OOMKilled"] or status["ExitCode"]!=0:
             fail_wait("Graceful Nitro shutdown","Nitro did not shut down cleanly; snapshot refused")
@@ -322,6 +320,21 @@ def save_live_watchdog_profile(profile):
     except Exception as error:
         print("Timing profile retained in workflow evidence",type(error).__name__,flush=True)
 
+def verify_public_read_origin():
+    # Use actual public JSON-RPC reads, not a private health endpoint.
+    # This is read verification for timing evidence, NOT write authorization.
+    try:
+        values=[]
+        for method in ("eth_chainId","eth_blockNumber"):
+            req=urllib.request.Request("https://rpc.curveyield.org",data=json.dumps({"jsonrpc":"2.0","method":method,"params":[],"id":1}).encode(),headers={"Content-Type":"application/json"},method="POST")
+            with urllib.request.urlopen(req,timeout=4) as response:
+                result=json.load(response).get("result")
+            if not isinstance(result,str) or not re.fullmatch(r"0x[0-9a-fA-F]+",result): return False
+            values.append(int(result,16))
+        return values[0]==7333 and values[1]>=0
+    except (OSError,ValueError,TypeError,KeyError):
+        return False
+
 def verify_public_origin():
     try:
         with urllib.request.urlopen("https://rpc.curveyield.org/health",timeout=4) as response:
@@ -355,14 +368,12 @@ class StageWatchdogExpired(BaseException):
     pass
 
 def stage_watchdog(stop):
-    while not stop.wait(1):
+    while not stop.wait(0.1):
         with HEARTBEAT_LOCK: observed=dict(HEARTBEAT)
         phase,label=observed["phase"],observed["stage"]
         limit,basis=watchdog_policy.budget(WATCHDOG_POLICY,phase,label,observed["serving"])
-        stamp=observed["group_since"] if watchdog_policy.group(label)=="Recover durable journal" else observed["progress_since"]
+        stamp=watchdog_policy.hard_stage_started(observed)
         age=time.time()-stamp
-        if phase=="activate" and watchdog_policy.group(label)=="Recover durable journal" and os.environ.get("CURVEYIELD_NATIVE_HA_MODE")=="1":
-            limit,basis=3.4,"2x last successful journal stage (1.699s)"
         if age>limit:
             WATCHDOG_TRIP.update(stage=label,elapsed_seconds=round(age,3),limit_seconds=limit,basis=basis)
             os.kill(os.getpid(),signal.SIGUSR1)
@@ -423,14 +434,16 @@ def mainnet_wait(label,check,tick=lambda:None,pause=5,ports=(4000,8450),progress
     heartbeat_stage(label)
     start=time.monotonic()
     job_deadline=start+max(1,350*60-elapsed())
-    deadline=min(job_deadline,start+timeout)
+    with HEARTBEAT_LOCK: observed=dict(HEARTBEAT)
+    stage_limit,_=watchdog_policy.budget(WATCHDOG_POLICY,observed["phase"],label,observed["serving"])
+    deadline=min(job_deadline,start+timeout,start+stage_limit)
     local_failed_since=None
     failures=0
     last_report=0
     last_progress_check=0
     last_head=None
     def observe_progress(now):
-        nonlocal last_progress_check,last_head,deadline
+        nonlocal last_progress_check,last_head
         if not progress or now-last_progress_check<60 or not port_ready(8450):
             return
         last_progress_check=now
@@ -441,7 +454,6 @@ def mainnet_wait(label,check,tick=lambda:None,pause=5,ports=(4000,8450),progress
         if last_head is None or head>last_head:
             last_head=head
             heartbeat_update(progress_since=time.time())
-            deadline=min(job_deadline,now+timeout)
             print(label+": local child progress",head,flush=True)
     while time.monotonic()<deadline:
         tick()
@@ -1341,7 +1353,7 @@ def activate():
         mainnet_wait("Native sync and election before journal reconciliation",native_ready,pause=1,timeout=40)
     heartbeat_stage("Recover durable journal")
     try:
-        journal_limit=3.4 if os.environ.get("CURVEYIELD_NATIVE_HA_MODE")=="1" else 68
+        journal_limit,_=watchdog_policy.budget(WATCHDOG_POLICY,"activate","Recover durable journal",False)
         heartbeat_update(journal_recovery_limit_seconds=journal_limit)
         journal.recover(lambda done,total: heartbeat_stage(f"Recover durable journal {done}/{total}"),seconds=journal_limit,verify_only=publish.exists())
         heartbeat_stage("Journal reconciliation complete")
@@ -1398,19 +1410,28 @@ def activate():
     public_ready=None
     verified_profile=False
     next_public_probe=0
+    def serving_health():
+        result=identity()
+        if result is None: return None
+        height=h.num(CHILD,"eth_blockNumber")
+        heartbeat_update(child_height=height,child_height_epoch=time.time(),last_successful_health_epoch=time.time(),next_handoff_seconds=max(0,DISPATCH_MINUTE*60-elapsed()))
+        return result
     while elapsed()<DISPATCH_MINUTE*60:
-        mainnet_wait("Active local node health",identity,ports=(8450,),timeout=60)
+        mainnet_wait("Serving local health check",serving_health,ports=(8450,),timeout=60)
         if time.monotonic()>=next_public_probe:
+            heartbeat_stage("Verify public RPC origin")
             ready,reason=verify_public_origin()
             if ready!=public_ready:
                 record("mainnet-public-rpc-"+("ready" if ready else "unavailable")+"-"+str(time.time_ns()),
                        {"ready":ready,"localNodeHealthy":True,"reason":reason,"elapsedSeconds":elapsed()})
                 public_ready=ready
-            if ready and not verified_profile:
+            if not verified_profile and (ready or verify_public_read_origin()):
                 record_live_watchdog_profile()
                 verified_profile=True
             next_public_probe=time.monotonic()+30
-        time.sleep(10)
+        heartbeat_stage("Scheduled node serving interval")
+        print("Node serving; healthy child height",HEARTBEAT["child_height"],"handoff in seconds",round(max(0,DISPATCH_MINUTE*60-elapsed()),1),flush=True)
+        time.sleep(min(10,max(0,DISPATCH_MINUTE*60-elapsed())))
     heartbeat_stage("Recover canonical checkpoint before handoff")
     dispatch_at=time.time()
     cp=None

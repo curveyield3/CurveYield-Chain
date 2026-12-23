@@ -1,0 +1,16 @@
+name: Hard stage watchdog offline tests
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: |
+          python3 -m py_compile node/mainnet-handoff-v3.py node/mainnet-watchdog-v1.py
+          python3 node/test-hard-stage-watchdog-v1.py -v
