@@ -1,13 +1,13 @@
 {
   "repository": "curveyield3/CurveYield-Chain",
   "chainId": 7333,
-  "run": "51389290439",
-  "configSha": "fd6056b64e5fac2f301dfccb11160d9a32b1b751",
+  "run": "51401850846",
+  "configSha": "2c72e9e740f6ce70999920497b309cced94e5250",
   "publicVerified": true,
   "events": [
     {
-      "elapsed_seconds": 0.367,
-      "epoch": 1798045458.4628222,
+      "elapsed_seconds": 0.223,
+      "epoch": 1798049041.5710049,
       "from": "startup",
       "from_key": null,
       "phase": "init",
@@ -15,8 +15,8 @@
       "to_key": "init::init#1"
     },
     {
-      "elapsed_seconds": 1.8783848285675049,
-      "epoch": 1798045460.341207,
+      "elapsed_seconds": 1.7802684307098389,
+      "epoch": 1798049043.3512733,
       "from": "init",
       "from_key": "init::init#1",
       "phase": "init",
@@ -24,8 +24,8 @@
       "to_key": "init::Arbitrum One parent routing#1"
     },
     {
-      "elapsed_seconds": 20.21665620803833,
-      "epoch": 1798045480.5578632,
+      "elapsed_seconds": 20.240427494049072,
+      "epoch": 1798049063.5917008,
       "from": "Arbitrum One parent routing",
       "from_key": "init::Arbitrum One parent routing#1",
       "phase": "init",
@@ -33,8 +33,8 @@
       "to_key": "init::Verify parent chain and deployment#1"
     },
     {
-      "elapsed_seconds": 0.7910251617431641,
-      "epoch": 1798045481.3488884,
+      "elapsed_seconds": 0.7670361995697021,
+      "epoch": 1798049064.358737,
       "from": "Verify parent chain and deployment",
       "from_key": "init::Verify parent chain and deployment#1",
       "phase": "init",
@@ -42,8 +42,8 @@
       "to_key": "init::Actual historical factory receipt#1"
     },
     {
-      "elapsed_seconds": 1.153670310974121,
-      "epoch": 1798045482.5025587,
+      "elapsed_seconds": 1.1786034107208252,
+      "epoch": 1798049065.5373404,
       "from": "Actual historical factory receipt",
       "from_key": "init::Actual historical factory receipt#1",
       "phase": "init",
@@ -51,8 +51,8 @@
       "to_key": "init::Verify receipt-derived deployment and operational roles#1"
     },
     {
-      "elapsed_seconds": 9.94386887550354,
-      "epoch": 1798045492.4464276,
+      "elapsed_seconds": 9.90976357460022,
+      "epoch": 1798049075.447104,
       "from": "Verify receipt-derived deployment and operational roles",
       "from_key": "init::Verify receipt-derived deployment and operational roles#1",
       "phase": "init",
@@ -60,8 +60,8 @@
       "to_key": "init::Verify independently restored checkpoint provenance#1"
     },
     {
-      "elapsed_seconds": 3.7642269134521484,
-      "epoch": 1798045496.2106545,
+      "elapsed_seconds": 2.883859157562256,
+      "epoch": 1798049078.3309631,
       "from": "Verify independently restored checkpoint provenance",
       "from_key": "init::Verify independently restored checkpoint provenance#1",
       "phase": "init",
@@ -69,8 +69,8 @@
       "to_key": "init::Restore independently verified clean checkpoint#1"
     },
     {
-      "elapsed_seconds": 1.538365364074707,
-      "epoch": 1798045497.7490199,
+      "elapsed_seconds": 1.5240468978881836,
+      "epoch": 1798049079.85501,
       "from": "Restore independently verified clean checkpoint",
       "from_key": "init::Restore independently verified clean checkpoint#1",
       "phase": "init",
@@ -78,8 +78,8 @@
       "to_key": "init::Start observer Nitro#1"
     },
     {
-      "elapsed_seconds": 36.17389249801636,
-      "epoch": 1798045533.9229124,
+      "elapsed_seconds": 35.3872754573822,
+      "epoch": 1798049115.2422855,
       "from": "Start observer Nitro",
       "from_key": "init::Start observer Nitro#1",
       "phase": "init",
@@ -87,8 +87,8 @@
       "to_key": "init::Receipt-derived mainnet observer readiness#1"
     },
     {
-      "elapsed_seconds": 20.036107301712036,
-      "epoch": 1798045553.9590197,
+      "elapsed_seconds": 20.033103942871094,
+      "epoch": 1798049135.2753894,
       "from": "Receipt-derived mainnet observer readiness",
       "from_key": "init::Receipt-derived mainnet observer readiness#1",
       "phase": "init",
@@ -96,8 +96,8 @@
       "to_key": "init::Verify restored snapshot block and roots#1"
     },
     {
-      "elapsed_seconds": 0.016857385635375977,
-      "epoch": 1798045553.975877,
+      "elapsed_seconds": 0.014727592468261719,
+      "epoch": 1798049135.290117,
       "from": "Verify restored snapshot block and roots",
       "from_key": "init::Verify restored snapshot block and roots#1",
       "phase": "init",
@@ -105,8 +105,8 @@
       "to_key": "init::Verify restored published checkpoint against parent#1"
     },
     {
-      "elapsed_seconds": 0.15944671630859375,
-      "epoch": 1798045554.1353238,
+      "elapsed_seconds": 0.10483670234680176,
+      "epoch": 1798049135.3949537,
       "from": "Verify restored published checkpoint against parent",
       "from_key": "init::Verify restored published checkpoint against parent#1",
       "phase": "init",
@@ -114,8 +114,8 @@
       "to_key": "init::Early transition published state and drained operational nonces#1"
     },
     {
-      "elapsed_seconds": 9.092020034790039,
-      "epoch": 1798045563.2273438,
+      "elapsed_seconds": 9.368169784545898,
+      "epoch": 1798049144.7631235,
       "from": "Early transition published state and drained operational nonces",
       "from_key": "init::Early transition published state and drained operational nonces#1",
       "phase": "init",
@@ -123,8 +123,8 @@
       "to_key": "init::Capture published-only observer checkpoint#1"
     },
     {
-      "elapsed_seconds": 0.0002579689025878906,
-      "epoch": 1798045563.2276018,
+      "elapsed_seconds": 0.00021457672119140625,
+      "epoch": 1798049144.763338,
       "from": "Capture published-only observer checkpoint",
       "from_key": "init::Capture published-only observer checkpoint#1",
       "phase": "init",
@@ -132,8 +132,8 @@
       "to_key": "init::Capture canonical cycle snapshot#1"
     },
     {
-      "elapsed_seconds": 0.044824838638305664,
-      "epoch": 1798045563.2724266,
+      "elapsed_seconds": 0.038446903228759766,
+      "epoch": 1798049144.801785,
       "from": "Capture canonical cycle snapshot",
       "from_key": "init::Capture canonical cycle snapshot#1",
       "phase": "init",
@@ -141,8 +141,8 @@
       "to_key": "init::Graceful Nitro shutdown#1"
     },
     {
-      "elapsed_seconds": 0.4455735683441162,
-      "epoch": 1798045563.7180002,
+      "elapsed_seconds": 0.2094871997833252,
+      "epoch": 1798049145.0112722,
       "from": "Graceful Nitro shutdown",
       "from_key": "init::Graceful Nitro shutdown#1",
       "phase": "init",
@@ -150,8 +150,8 @@
       "to_key": "init::Start observer Nitro#2"
     },
     {
-      "elapsed_seconds": 0.3776741027832031,
-      "epoch": 1798045564.0956743,
+      "elapsed_seconds": 0.29360508918762207,
+      "epoch": 1798049145.3048773,
       "from": "Start observer Nitro",
       "from_key": "init::Start observer Nitro#2",
       "phase": "init",
@@ -159,8 +159,8 @@
       "to_key": "init::Observer checkpoint native restart#1"
     },
     {
-      "elapsed_seconds": 20.036036014556885,
-      "epoch": 1798045584.1317103,
+      "elapsed_seconds": 20.030572175979614,
+      "epoch": 1798049165.3354495,
       "from": "Observer checkpoint native restart",
       "from_key": "init::Observer checkpoint native restart#1",
       "phase": "init",
@@ -171,11 +171,11 @@
       "from": "Verify clean observer checkpoint after restart",
       "from_key": "init::Verify clean observer checkpoint after restart#1",
       "phase": "init",
-      "elapsed_seconds": 2.5819895267486572
+      "elapsed_seconds": 2.702237367630005
     },
     {
-      "elapsed_seconds": 0.271,
-      "epoch": 1798045591.3138862,
+      "elapsed_seconds": 0.253,
+      "epoch": 1798049171.4814277,
       "from": "startup",
       "from_key": null,
       "phase": "activate",
@@ -183,8 +183,8 @@
       "to_key": "activate::activate#1"
     },
     {
-      "elapsed_seconds": 0.0010304450988769531,
-      "epoch": 1798045591.3149166,
+      "elapsed_seconds": 0.0010025501251220703,
+      "epoch": 1798049171.4824302,
       "from": "activate",
       "from_key": "activate::activate#1",
       "phase": "activate",
@@ -192,8 +192,8 @@
       "to_key": "activate::Graceful Nitro shutdown#1"
     },
     {
-      "elapsed_seconds": 0.36467409133911133,
-      "epoch": 1798045591.6795907,
+      "elapsed_seconds": 0.343341588973999,
+      "epoch": 1798049171.8257718,
       "from": "Graceful Nitro shutdown",
       "from_key": "activate::Graceful Nitro shutdown#1",
       "phase": "activate",
@@ -201,8 +201,8 @@
       "to_key": "activate::Verify parent chain and deployment#1"
     },
     {
-      "elapsed_seconds": 0.006830453872680664,
-      "epoch": 1798045591.6864212,
+      "elapsed_seconds": 0.0063364505767822266,
+      "epoch": 1798049171.8321083,
       "from": "Verify parent chain and deployment",
       "from_key": "activate::Verify parent chain and deployment#1",
       "phase": "activate",
@@ -210,8 +210,8 @@
       "to_key": "activate::Actual historical factory receipt#1"
     },
     {
-      "elapsed_seconds": 1.1785805225372314,
-      "epoch": 1798045592.8650017,
+      "elapsed_seconds": 1.110985279083252,
+      "epoch": 1798049172.9430935,
       "from": "Actual historical factory receipt",
       "from_key": "activate::Actual historical factory receipt#1",
       "phase": "activate",
@@ -219,8 +219,8 @@
       "to_key": "activate::Verify receipt-derived deployment and operational roles#1"
     },
     {
-      "elapsed_seconds": 11.52482795715332,
-      "epoch": 1798045604.3898296,
+      "elapsed_seconds": 11.397432088851929,
+      "epoch": 1798049184.3405256,
       "from": "Verify receipt-derived deployment and operational roles",
       "from_key": "activate::Verify receipt-derived deployment and operational roles#1",
       "phase": "activate",
@@ -228,8 +228,8 @@
       "to_key": "activate::Start active Nitro#1"
     },
     {
-      "elapsed_seconds": 0.7394962310791016,
-      "epoch": 1798045605.1293259,
+      "elapsed_seconds": 0.2860853672027588,
+      "epoch": 1798049184.626611,
       "from": "Start active Nitro",
       "from_key": "activate::Start active Nitro#1",
       "phase": "activate",
@@ -237,8 +237,8 @@
       "to_key": "activate::Active authorized Nitro and BoLD readiness#1"
     },
     {
-      "elapsed_seconds": 21.189342975616455,
-      "epoch": 1798045626.3186688,
+      "elapsed_seconds": 21.517417669296265,
+      "epoch": 1798049206.1440287,
       "from": "Active authorized Nitro and BoLD readiness",
       "from_key": "activate::Active authorized Nitro and BoLD readiness#1",
       "phase": "activate",
@@ -246,13 +246,67 @@
       "to_key": "activate::Native sync and election before journal reconciliation#1"
     },
     {
-      "elapsed_seconds": 20.106282234191895,
-      "epoch": 1798045646.424951,
+      "elapsed_seconds": 10.09416913986206,
+      "epoch": 1798049216.2381978,
       "from": "Native sync and election before journal reconciliation",
       "from_key": "activate::Native sync and election before journal reconciliation#1",
       "phase": "activate",
-      "to": "Recover durable journal",
-      "to_key": "activate::Recover durable journal#1"
+      "to": "Prepare published journal prefix observation",
+      "to_key": "activate::Prepare published journal prefix observation#1"
+    },
+    {
+      "elapsed_seconds": 0.03553462028503418,
+      "epoch": 1798049216.2737324,
+      "from": "Prepare published journal prefix observation",
+      "from_key": "activate::Prepare published journal prefix observation#1",
+      "phase": "activate",
+      "to": "Reconcile durable journal receipts and writes",
+      "to_key": "activate::Reconcile durable journal receipts and writes#1"
+    },
+    {
+      "elapsed_seconds": 0.009124994277954102,
+      "epoch": 1798049216.3643672,
+      "from": "Finalize published journal prefix observation",
+      "from_key": "activate::Finalize published journal prefix observation#1",
+      "phase": "activate",
+      "to": "Journal reconciliation complete",
+      "to_key": "activate::Journal reconciliation complete#1"
+    },
+    {
+      "elapsed_seconds": 2.8108279705047607,
+      "epoch": 1798049219.1751952,
+      "from": "Journal reconciliation complete",
+      "from_key": "activate::Journal reconciliation complete#1",
+      "phase": "activate",
+      "to": "Start public RPC origin",
+      "to_key": "activate::Start public RPC origin#1"
+    },
+    {
+      "elapsed_seconds": 0.027684688568115234,
+      "epoch": 1798049219.20288,
+      "from": "Start public RPC origin",
+      "from_key": "activate::Start public RPC origin#1",
+      "phase": "activate",
+      "to": "Serving local health check",
+      "to_key": "activate::Serving local health check#1"
+    },
+    {
+      "elapsed_seconds": 0.017544984817504883,
+      "epoch": 1798049219.220425,
+      "from": "Serving local health check",
+      "from_key": "activate::Serving local health check#1",
+      "phase": "activate",
+      "to": "Verify public RPC origin",
+      "to_key": "activate::Verify public RPC origin#1"
+    },
+    {
+      "elapsed_seconds": 1.7957720756530762,
+      "epoch": 1798049221.016197,
+      "from": "Verify public RPC origin",
+      "from_key": "activate::Verify public RPC origin#1",
+      "phase": "activate",
+      "to": "Scheduled node serving interval",
+      "to_key": "activate::Scheduled node serving interval#1"
     },
     {
       "elapsed_seconds": 0.004170894622802734,
@@ -1090,51 +1144,16 @@
       "phase": "activate",
       "to": "Journal reconciliation complete",
       "to_key": "activate::Journal reconciliation complete#1"
-    },
-    {
-      "elapsed_seconds": 2.3505420684814453,
-      "epoch": 1798045648.8105001,
-      "from": "Journal reconciliation complete",
-      "from_key": "activate::Journal reconciliation complete#1",
-      "phase": "activate",
-      "to": "Start public RPC origin",
-      "to_key": "activate::Start public RPC origin#1"
-    },
-    {
-      "elapsed_seconds": 0.028104543685913086,
-      "epoch": 1798045648.8386047,
-      "from": "Start public RPC origin",
-      "from_key": "activate::Start public RPC origin#1",
-      "phase": "activate",
-      "to": "Serving local health check",
-      "to_key": "activate::Serving local health check#1"
-    },
-    {
-      "elapsed_seconds": 0.020161867141723633,
-      "epoch": 1798045648.8587666,
-      "from": "Serving local health check",
-      "from_key": "activate::Serving local health check#1",
-      "phase": "activate",
-      "to": "Verify public RPC origin",
-      "to_key": "activate::Verify public RPC origin#1"
-    },
-    {
-      "elapsed_seconds": 1.696988821029663,
-      "epoch": 1798045650.5557554,
-      "from": "Verify public RPC origin",
-      "from_key": "activate::Verify public RPC origin#1",
-      "phase": "activate",
-      "to": "Scheduled node serving interval",
-      "to_key": "activate::Scheduled node serving interval#1"
     }
   ],
   "phase_seconds": {
-    "init": 128.25088214874268,
-    "activate": 59.24187397956848
+    "init": 126.46668553352356,
+    "activate": 49.53477382659912
   },
   "provenance": {
-    "source": "Exact event timestamp intervals from durable successful init and serving heartbeat; independently verified real public chain7333/block153",
-    "sourceInit": "mainnet-phase-init-success-51389290439.json",
-    "sourceHeartbeat": "mainnet-heartbeat-51389290439-activate-1798045711353954779.json"
+    "source": "Exact timestamp intervals from successful final live write handback and independently verified public chain 7333/block156; preserve unavailable stage measurements from verified prior run 51389290439",
+    "sourceInit": "mainnet-phase-init-success-51401850846.json",
+    "sourceHeartbeat": "mainnet-heartbeat-51401850846-activate-1798049231515460067.json",
+    "excluded": "Mixed recovery had receipts already persisted by prior retry; retain bounded fallback for actual write workload until separately measured."
   }
 }
