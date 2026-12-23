@@ -136,7 +136,7 @@ def tip_policy_selftest():
     assert reject_excess_batch_tip(envelope(0,maxfee=21_000_000),lambda:(20_000_000,21_000_001)) is not None
     assert reject_excess_batch_tip(envelope(0,maxfee=31_500_000),lambda:(30_000_000,31_500_000)) is None
     assert reject_excess_batch_tip(envelope(0,maxfee=20_000_000),lambda:(0,20_000_000)) is not None
-    assert reject_excess_batch_tip(envelope(0,to=b"\\x11"*20,maxfee=50_000_000),lambda:(_ for _ in ()).throw(ValueError())) is None
+    assert reject_excess_batch_tip(envelope(0,to=bytes([17])*20,maxfee=50_000_000),lambda:(_ for _ in ()).throw(ValueError())) is None
     print("15 batch fee policy cases passed; no network calls or production signatures.")
 
 def rate_error(response):
