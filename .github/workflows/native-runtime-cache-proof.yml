@@ -1,0 +1,55 @@
+name: Verify public runtime wheelhouse delivery
+on:
+  push:
+    branches: [native-ha-runtime-cache-candidate-20261223]
+    paths: ['.github/workflows/native-runtime-cache-proof.yml', 'node/runtime-cache/install-pinned-runtime.py']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  cold:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Fetch and install exact approved artifact
+        run: |
+          set -euo pipefail
+          python3 -m venv "$RUNNER_TEMP/runtime-proof"
+          "$RUNNER_TEMP/runtime-proof/bin/python" node/runtime-cache/install-pinned-runtime.py
+          "$RUNNER_TEMP/runtime-proof/bin/python" -m pip check
+          "$RUNNER_TEMP/runtime-proof/bin/python" -c 'import eth_account, yaml, redis'
+          "$RUNNER_TEMP/runtime-proof/bin/python" -m pip freeze | sort > freeze.txt
+          test "$(sha256sum freeze.txt | cut -d ' ' -f1)" = "7a9c2aa98e0159f9f89353eb01c582264d94c7ca8df59fc103533cee24501c9f"
+      - uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/curveyield-public-runtime-wheelhouse.zip
+          key: runtime-proof-${{ runner.os }}-${{ runner.arch }}-${{ github.run_id }}-${{ github.run_attempt }}
+  warm:
+    needs: cold
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/curveyield-public-runtime-wheelhouse.zip
+          key: runtime-proof-${{ runner.os }}-${{ runner.arch }}-${{ github.run_id }}-${{ github.run_attempt }}
+          fail-on-cache-miss: true
+      - name: Verify cached archive and pinned environment
+        run: |
+          set -euo pipefail
+          python3 -m venv "$RUNNER_TEMP/runtime-proof"
+          "$RUNNER_TEMP/runtime-proof/bin/python" node/runtime-cache/install-pinned-runtime.py
+          "$RUNNER_TEMP/runtime-proof/bin/python" -m pip check
+          "$RUNNER_TEMP/runtime-proof/bin/python" -c 'import eth_account, yaml, redis'
+          "$RUNNER_TEMP/runtime-proof/bin/python" -m pip freeze | sort > freeze.txt
+          test "$(sha256sum freeze.txt | cut -d ' ' -f1)" = "7a9c2aa98e0159f9f89353eb01c582264d94c7ca8df59fc103533cee24501c9f"
