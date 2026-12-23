@@ -1,0 +1,1 @@
+{"campaign": "51355692326", "data": {"chainId": 7333, "child_listener": false, "configSha": "b92de7f709c4d3f4ad754faedf934ebbecc7023d", "container": null, "epoch": 1798036028.6112287, "label": "runner cleanup", "nitro_events": [{"categories": ["error"]}], "parent_listener": true, "run": "51355692326"}, "repository": "curveyield3/CurveYield-Chain", "run": "51355692326"}
