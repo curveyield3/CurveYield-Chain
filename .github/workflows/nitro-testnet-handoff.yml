@@ -98,7 +98,7 @@ jobs:
           path: evidence/
           retention-days: 30
   mainnet-validator-build:
-    if: (github.event_name == 'workflow_dispatch' && inputs.profile == 'mainnet-validator-build') || (github.event_name == 'push' && github.event.head_commit.message == 'Qualify replacement validator credential and build genesis-fixed Nitro') || (github.event_name == 'push' && github.event.head_commit.message == 'Repair Nitro genesis build provenance timestamp')
+    if: (github.event_name == 'workflow_dispatch' && inputs.profile == 'mainnet-validator-build') || (github.event_name == 'push' && github.event.head_commit.message == 'Qualify replacement validator credential and build genesis-fixed Nitro') || (github.event_name == 'push' && github.event.head_commit.message == 'Repair Nitro genesis build provenance timestamp') || (github.event_name == 'push' && github.ref == 'refs/heads/arbitrum-rpc-efficiency-build-20261223' && github.event.head_commit.message == 'Build Arbitrum RPC efficiency candidate only')
     runs-on: ubuntu-latest
     timeout-minutes: 75
     env:
@@ -120,6 +120,11 @@ jobs:
           git submodule update --init --recursive --depth 1
           git apply --check "$patch"
           git apply "$patch"
+          rpc_patch="$GITHUB_WORKSPACE/sequencer/patches/bold-assertion-posting-interval.patch"
+          if [ -f "$rpc_patch" ]; then
+            git apply --check "$rpc_patch"
+            git apply "$rpc_patch"
+          fi
           git diff --check
           # Use upstream node-builder dependencies. Build only the Go node,
           # not new consensus machines or unrelated runtime executables.
@@ -162,6 +167,8 @@ jobs:
           with open("nitro-genesis-fixed","rb") as f:
               digest=hashlib.file_digest(f,"sha256").hexdigest()
           out={"upstreamCommit":os.environ["NITRO_COMMIT"],"patchSha256":hashlib.sha256(patch.read_bytes()).hexdigest(),"binarySha256":digest,"buildRunId":int(os.environ["GITHUB_RUN_ID"]),"sourceCommit":os.environ["GITHUB_SHA"]}
+          rpc_patch=patch.parent/"bold-assertion-posting-interval.patch"
+          if rpc_patch.is_file(): out["rpcRetryPatchSha256"]=hashlib.sha256(rpc_patch.read_bytes()).hexdigest()
           Path("manifest.json").write_text(json.dumps(out,indent=2)+"\n")
           PY
       - uses: actions/upload-artifact@v4
