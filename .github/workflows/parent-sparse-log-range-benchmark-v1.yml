@@ -1,0 +1,62 @@
+name: Benchmark bounded sparse parent log ranges
+on:
+  push:
+    branches: [mainnet-four-run-cycle-candidate]
+    paths: [.github/workflows/parent-sparse-log-range-benchmark-v1.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  public-bounded:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Test a few increasing address-filtered finalized ranges
+        run: |
+          mkdir -p evidence
+          python - <<'PY'
+          import json,urllib.request,time
+          endpoint="https://arbitrum.gateway.tenderly.co"
+          target={"inbox":"0xD5Ad6Ca18c956772BF98D20B46D662D0B410D765","bridge":"0xC1066F2Cd8D340456450224c5D46921b3FbE3CAd"}
+          hi=535880623
+          results=[]
+          halted=False
+          for name,address in target.items():
+              terminal=None
+              for size in (5000,50000,100000,250000):
+                  if halted:break
+                  lo=hi-size+1
+                  time.sleep(1.2)
+                  start=time.monotonic()
+                  try:
+                      body={"jsonrpc":"2.0","id":1,"method":"eth_getLogs","params":[{"fromBlock":hex(lo),"toBlock":hex(hi),"address":address}]}
+                      req=urllib.request.Request(endpoint,data=json.dumps(body).encode(),headers={"Content-Type":"application/json","Accept":"application/json","User-Agent":"CurveYield-ParentRPC/1.0"})
+                      with urllib.request.urlopen(req,timeout=12) as res:
+                          row=json.loads(res.read(4*1024*1024))
+                      value=row.get("result")
+                      if not isinstance(value,list):
+                          code=(row.get("error") or {}).get("code")
+                          results.append({"kind":name,"blocks":size,"status":"failed","code":code,"milliseconds":round((time.monotonic()-start)*1000)})
+                          if code in (429,-32005):halted=True
+                          break
+                      assert all(lo<=int(log["blockNumber"],16)<=hi and log["address"].lower()==address.lower() for log in value)
+                      tail=sorted((log["blockHash"].lower(),log["transactionHash"].lower(),int(log["logIndex"],16)) for log in value if int(log["blockNumber"],16)==hi)
+                      if terminal is None:terminal=tail
+                      same=tail==terminal
+                      results.append({"kind":name,"blocks":size,"status":"pass" if same else "terminal_mismatch","logs":len(value),"same_terminal":same,"milliseconds":round((time.monotonic()-start)*1000)})
+                      if not same:break
+                  except urllib.error.HTTPError as e:
+                      results.append({"kind":name,"blocks":size,"status":"http_error","code":e.code})
+                      if e.code in (401,403,429):halted=True
+                      break
+                  except Exception as e:
+                      results.append({"kind":name,"blocks":size,"status":"failed","type":type(e).__name__})
+                      break
+          for row in results:print(json.dumps(row),flush=True)
+          with open("evidence/parent-sparse-range-benchmark.json","w") as f:json.dump({"bounded":True,"provider":"tenderly","results":results},f,indent=2)
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: parent-sparse-range-benchmark
+          path: evidence/parent-sparse-range-benchmark.json
