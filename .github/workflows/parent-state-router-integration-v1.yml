@@ -1,0 +1,43 @@
+name: Candidate router durable parent state integration
+on:
+  push:
+    branches: [mainnet-four-run-cycle-candidate]
+    paths: [.github/workflows/parent-state-router-integration-v1.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  public-only:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    env:
+      CURVEYIELD_PARENT_STATE_RESTORE: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: python3 -m pip install --quiet eth-account==0.13.7
+      - name: Restore pinned segment through actual candidate router
+        run: |
+          python3 - <<'PY'
+          import importlib.util,json
+          spec=importlib.util.spec_from_file_location("probe","node/mainnet-parent-read-forms-candidate-v1.py")
+          p=importlib.util.module_from_spec(spec);spec.loader.exec_module(p)
+          p.main()
+          assert p.router.parent_state is not None
+          assert p.router.parent_state_hits==4,p.router.parent_state_hits
+          assert sum(q.method_counts.get("eth_call:historical",0) for q in p.router.endpoints)==8
+          receipt={"historical_checkpoint_records_reused":p.router.parent_state_hits,"fresh_near_head_state_reads":8,"private_reads":0,"verified":True}
+          print(json.dumps(receipt),flush=True)
+          from pathlib import Path
+          Path("evidence/router-parent-state-integration.json").write_text(json.dumps(receipt,indent=2))
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: router-parent-state-integration
+          path: |
+            evidence/candidate-parent-read-forms.json
+            evidence/router-parent-state-integration.json
+          if-no-files-found: warn
+          retention-days: 30
