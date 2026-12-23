@@ -1,0 +1,51 @@
+{
+  "schema": "native-ha-repeat-transaction-test-v1",
+  "chainId": 7333,
+  "upgradedPrimaryRun": 51404924104,
+  "upgradedBackupRun": 51403616835,
+  "startingSafeWei": "3000000000000000000",
+  "primary": {
+    "hash": "0x55ec3d8cffbc54d94a8039055348a8832cb168d49b5295beb3f0fac230c7b374",
+    "status": "0x1",
+    "block": "0x9d",
+    "timestamp": "2026-12-23T18:22:35.000Z",
+    "blockHash": "0x359f186694e1688107312bca9d63d155824f4234b96cee454da1c1eb369a9475",
+    "gasUsed": "0x7649",
+    "effectiveGasPrice": "0x2ba7def3000",
+    "valueWei": "1000000000000000000",
+    "nonce": 112,
+    "journalSequence": 95,
+    "journalState": "accepted",
+    "safeAfterWei": "4000000000000000000",
+    "hubCheckedAt": "2026-12-23T18:22:39.389Z",
+    "handoffTriggerAcceptedAt": "2026-12-23T18:22:41.373Z",
+    "elapsedSinceConfirmationSeconds": 1.984
+  },
+  "secondary": {
+    "hash": "0x5c561d4b6024f13cf3715d5a3a879e564a0c5ea254a71711dd52e6b362d969b1",
+    "status": "0x1",
+    "block": "0x9e",
+    "blockHash": "0x7f9a37b752700dcd31d6e8dd2dd092165bfacfd70475710046cdf27163273f85",
+    "timestamp": "2026-12-23T18:24:34.000Z",
+    "gasUsed": "0x7649",
+    "effectiveGasPrice": "0x2ba7def3000",
+    "senderAfter": "9617745732274700704800",
+    "safeAfter": "5000000000000000000",
+    "journalSequence": 96,
+    "journalState": "accepted",
+    "journalHash": "0x5c561d4b6024f13cf3715d5a3a879e564a0c5ea254a71711dd52e6b362d969b1",
+    "primaryConnectors": 0,
+    "valueWei": "1000000000000000000",
+    "nonce": 113,
+    "safeBeforeWei": "4000000000000000000",
+    "backupConnected": true
+  },
+  "handback": {
+    "initialRun": 51405770307,
+    "result": "FAILED",
+    "failure": "Verified checkpoint provenance timed out at 5.786s vs 5.767718s",
+    "automaticRetryRun": 51406094259,
+    "status": "PENDING"
+  },
+  "scope": "Actual L3 inclusion, balances, journal and observed tunnel/authority; no parent finality claim."
+}
