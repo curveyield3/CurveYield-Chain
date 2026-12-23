@@ -1,0 +1,18 @@
+name: Journal diagnostics offline tests
+on:
+  push:
+    branches: [journal-diagnostics-candidate-20261223]
+    paths: ['node/journal-failure-category-v1.py','node/test-journal-failure-category-v1.py','.github/workflows/journal-diagnostics-offline.yml']
+permissions:
+  contents: read
+jobs:
+  unit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: |
+          python3 -m py_compile node/mainnet-handoff-v3.py node/journal-failure-category-v1.py
+          python3 node/test-journal-failure-category-v1.py -v

@@ -1327,7 +1327,9 @@ def activate():
     try:
         journal.recover(lambda done,total: heartbeat_stage(f"Recover durable journal {done}/{total}"),seconds=68,verify_only=publish.exists())
     except (journal_module.JournalError, OSError, TimeoutError) as error:
-        reason="68-second journal recovery deadline reached" if "deadline" in str(error).lower() or isinstance(error,TimeoutError) else "Journal reconciliation failed: "+type(error).__name__
+        category=load_module("journal_failure_category",HERE/"journal-failure-category-v1.py").journal_category(error)
+        heartbeat_update(journal_failure_category=category)
+        reason="68-second journal recovery deadline reached" if "deadline" in str(error).lower() or isinstance(error,TimeoutError) else "Journal reconciliation failed: "+type(error).__name__+" ("+category+")"
         fail_wait("Recover durable journal",reason)
     if publish.exists():
         # Reuse the normal slot-B flush before reopening public RPC.
