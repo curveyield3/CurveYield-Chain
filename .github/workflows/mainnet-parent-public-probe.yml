@@ -1,0 +1,24 @@
+name: Public parent RPC read compatibility
+on:
+  workflow_dispatch:
+  push:
+    branches: [mainnet-transaction-journal-v1]
+    paths: ['.github/workflows/mainnet-parent-public-probe.yml']
+permissions:
+  contents: read
+jobs:
+  read-probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run bounded public read probes
+        run: |
+          python3 -m pip install --quiet eth-account==0.13.7
+          python3 node/mainnet-parent-public-probe-v1.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: parent-public-probe-${{ github.run_id }}
+          path: evidence/public-parent-probe.json
+          if-no-files-found: warn
