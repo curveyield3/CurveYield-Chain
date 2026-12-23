@@ -188,7 +188,7 @@ jobs:
       MAINNET_CONFIG: ${{ inputs.mainnet_config || 'bridge/config-v104.json' }}
       MAINNET_DEPLOYMENT: ${{ inputs.mainnet_deployment || 'node/mainnet-launch-v1.json' }}
       WATCHDOG_SOURCE_SNAPSHOT: ${{ inputs.watchdog_source_snapshot || '' }}
-      CURVEYIELD_VERIFIED_RECOVERY_RUN: ${{ github.event_name == 'push' && github.ref_name == 'mainnet-transaction-journal-v1' && github.event.head_commit.message == 'Restart journal-enabled mainnet run 51374603171' && '51277790147' || '' }}
+      CURVEYIELD_VERIFIED_RECOVERY_RUN: ${{ github.event_name == 'push' && github.ref_name == 'mainnet-transaction-journal-v1' && github.event.head_commit.message == 'Restart journal-enabled mainnet run 51376112867' && '51277790147' || '' }}
     steps:
       - uses: actions/checkout@v4
         id: checkout
@@ -199,7 +199,7 @@ jobs:
           set -Eeuo pipefail
           mkdir -p evidence
           trap 'rc=$?; printf "%s\n" "$rc" > evidence/dependency-exit-code.txt; exit "$rc"' ERR
-          python3 -m pip install --quiet eth-account==0.13.7 PyYAML==6.0.2
+          python3 -m pip install --quiet eth-account==0.13.7 PyYAML==6.0.2 redis==5.2.1
           python3 node/mainnet-parent-rpc-v1.py --self-test-tip
       - name: Recover exact accepted patched Nitro binary
         id: binary
@@ -280,12 +280,22 @@ jobs:
             fi
           fi
           python3 node/mainnet-handoff-v3.py init
+      - name: Preserve qualified published observer checkpoint
+        uses: actions/upload-artifact@v4
+        with:
+          name: mainnet-observer-snapshot-${{ github.run_id }}
+          path: ${{ runner.temp }}/handoff-observer-snapshot/
+          if-no-files-found: ignore
+          compression-level: 0
+          retention-days: 14
       - name: Activate authorized node and perform rolling handoff
         id: activate
         env:
           NODE_PRODUCTION_SIGNER: ${{ secrets.NODE_PRODUCTION_SIGNER }}
           MAINNET_VALIDATOR_KEY: ${{ secrets.VALIDATOR_SIGNER }}
           MAINNET_TUNNEL_TOKEN: ${{ secrets.MAINNET_TUNNEL_TOKEN }}
+          SEQUENCER_LIST: ${{ secrets.SEQUENCER_LIST }}
+          CURVEYIELD_NATIVE_HA_MODE: '1'
         run: |
           if [ -n "$MAINNET_TUNNEL_TOKEN" ]; then
             curl --fail --location --silent --show-error https://github.com/cloudflare/cloudflared/releases/download/2026.11.1/cloudflared-linux-amd64 -o "$RUNNER_TEMP/cloudflared-mainnet"
@@ -304,6 +314,9 @@ jobs:
           retention-days: 14
       - name: Finish alternating handoff and publish only at end of slot B
         id: finish
+        env:
+          SEQUENCER_LIST: ${{ secrets.SEQUENCER_LIST }}
+          CURVEYIELD_NATIVE_HA_MODE: '1'
         run: python3 node/mainnet-handoff-v3.py finish
       - name: Replace failed pre-activation successor after durable release
         if: failure() && env.PREDECESSOR != '0'
