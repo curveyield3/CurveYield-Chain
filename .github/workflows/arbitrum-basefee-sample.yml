@@ -1,4 +1,4 @@
-name: Arbitrum historical base fee sample
+name: Arbitrum historical base fee sample (full-window first)
 on:
   workflow_dispatch:
   push:
