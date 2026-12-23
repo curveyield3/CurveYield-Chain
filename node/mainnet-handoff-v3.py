@@ -1374,11 +1374,26 @@ def activate():
     checkpoint_receipts=[]
     def capture_verified_receipt(entry, receipt):
         checkpoint_receipts.append((entry, receipt))
-    heartbeat_stage("Recover durable journal")
+    # Receipt metadata may need a durable Git write after recent transactions.
+    # Distinguish that real workload from the previously measured read-only
+    # reconciliation. Keep exactly the same journal implementation and gates.
+    def may_need_durable_write(entry):
+        receipt=entry.get("lastReceipt") or entry.get("receipt")
+        if entry.get("state")!="accepted" or not isinstance(receipt,dict):
+            return True
+        if checkpoint_prefix:
+            try:
+                return int(receipt["blockNumber"],16)>checkpoint_prefix.manifest["block"]["number"]
+            except (TypeError,ValueError,KeyError):
+                return True
+        return False
+    mixed_recovery=not publish.exists() and any(may_need_durable_write(v) for v in journal.entries)
+    recovery_label="Reconcile durable journal receipts and writes" if mixed_recovery else "Recover durable journal"
+    heartbeat_stage(recovery_label)
     try:
-        journal_limit,_=watchdog_policy.budget(WATCHDOG_POLICY,"activate","Recover durable journal",False,HEARTBEAT.get("stage_key"))
-        heartbeat_update(journal_recovery_limit_seconds=journal_limit)
-        journal.recover(lambda done,total: heartbeat_stage(f"Recover durable journal {done}/{total}"),seconds=journal_limit,verify_only=publish.exists(),
+        journal_limit,_=watchdog_policy.budget(WATCHDOG_POLICY,"activate",recovery_label,False,HEARTBEAT.get("stage_key"))
+        heartbeat_update(journal_recovery_limit_seconds=journal_limit,journal_recovery_workload="mixed" if mixed_recovery else "read-only")
+        journal.recover(lambda done,total: heartbeat_stage(f"{recovery_label} {done}/{total}"),seconds=journal_limit,verify_only=publish.exists(),
                         checkpoint_observer=capture_verified_receipt if checkpoint_prefix else None)
         heartbeat_stage("Finalize published journal prefix observation")
         checkpoint_observation=None
@@ -1392,7 +1407,7 @@ def activate():
         rpc_code=re.search(r"\(RPC (-?\d{1,10})\)",str(error))
         heartbeat_update(journal_failure_category=category,journal_rpc_error_code=int(rpc_code.group(1)) if rpc_code else None)
         reason=f"{journal_limit:g}-second journal recovery deadline reached" if "deadline" in str(error).lower() or isinstance(error,TimeoutError) else "Journal reconciliation failed: "+type(error).__name__+" ("+category+")"
-        fail_wait("Recover durable journal",reason)
+        fail_wait(recovery_label,reason)
     if publish.exists():
         # Reuse the normal slot-B flush before reopening public RPC.
         request=json.loads(publish.read_text())

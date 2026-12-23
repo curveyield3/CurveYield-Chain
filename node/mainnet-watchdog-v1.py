@@ -1,7 +1,7 @@
 """Deterministic watchdog budget/policy; no RPC, GitHub or signer access."""
 import math,re
 def group(label):
-    return re.sub(r"^(Recover durable journal) \d+/\d+$",r"\1",label)
+    return re.sub(r"^(Recover durable journal|Reconcile durable journal receipts and writes) \d+/\d+$",r"\1",label)
 def budget(policy,phase,label,serving=False,stage_key=None):
     name=group(label)
     if policy["mode"] not in ("testing","production"): raise ValueError("invalid watchdog mode")
@@ -14,6 +14,8 @@ def budget(policy,phase,label,serving=False,stage_key=None):
     if name in policy["stage_seconds"]:
         raw=policy["stage_seconds"][name]*multiplier
         return max(1.0,raw),("operator-approved 1-second minimum for subsecond measured stage" if raw<1.0 else "existing measured stage upper bound")
+    if name=="Reconcile durable journal receipts and writes":
+        return min(68,math.ceil(policy["phase_seconds"][phase]*multiplier)),"existing bounded journal write fallback pending a successful measurement"
     if name=="Serving local health check":
         return 3*multiplier,"operator observed 3-second check; pending new measured duration"
     if name in policy["legacy_bounds_seconds"]:
@@ -22,14 +24,14 @@ def budget(policy,phase,label,serving=False,stage_key=None):
     return math.ceil(policy["phase_seconds"][phase]*multiplier),"measured enclosing phase upper bound"
 def hard_stage_started(observed):
     """Progress cannot reset a finite stage deadline; journal group is contiguous."""
-    return observed["group_since"] if group(observed["stage"])=="Recover durable journal" else observed["stage_since"]
+    return observed["group_since"] if group(observed["stage"]) in ("Recover durable journal","Reconcile durable journal receipts and writes") else observed["stage_since"]
 
 def termination_disposition(phase,label,serving=False):
     name=group(label)
     if serving or phase=="finish": return "canonical_release_required"
     if "publication" in name.lower() or "publish" in name.lower() and phase=="activate":
         return "publication_outcome_requires_reconciliation"
-    if phase=="init" or name in ("activate","Recover durable journal","Start active Nitro","Active authorized Nitro and BoLD readiness","Restored unpublished child checkpoint"):
+    if phase=="init" or name in ("activate","Recover durable journal","Reconcile durable journal receipts and writes","Start active Nitro","Active authorized Nitro and BoLD readiness","Restored unpublished child checkpoint"):
         return "pre_serving_restart_eligible_after_old_job_terminated_and_existing_snapshot_nonce_checks"
     return "review_required"
 

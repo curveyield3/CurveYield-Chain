@@ -21,6 +21,14 @@ class HardDeadline(unittest.TestCase):
         self.assertEqual(m.budget(p,"activate","Active local node health")[0],1.0)
         self.assertEqual(m.budget(p,"activate","Other")[0],2.5)
         self.assertEqual(m.budget(p,"activate","Missing")[0],68)
+    def test_mixed_journal_workload_is_separate_and_bounded(self):
+        p={"mode":"testing","testing_multiplier":2,"production_multiplier":4,"stage_seconds":{"activate::Recover durable journal#1":0.035007},"legacy_bounds_seconds":{},"phase_seconds":{"activate":60}}
+        self.assertEqual(m.budget(p,"activate","Recover durable journal 4/94",False,"activate::Recover durable journal#1")[0],1.0)
+        self.assertEqual(m.budget(p,"activate","Reconcile durable journal receipts and writes 4/94")[0],68)
+        obs={"stage":"Reconcile durable journal receipts and writes 93/94","stage_since":10,"group_since":8}
+        self.assertEqual(m.hard_stage_started(obs),8)
+        p["stage_seconds"]["activate::Reconcile durable journal receipts and writes#1"]=1.2
+        self.assertEqual(m.budget(p,"activate","Reconcile durable journal receipts and writes 93/94",False,"activate::Reconcile durable journal receipts and writes#1")[0],2.4)
     def test_wait_deadline_not_extended(self):
         tree=ast.parse((root/"mainnet-handoff-v3.py").read_text())
         fn=next(x for x in tree.body if isinstance(x,ast.FunctionDef) and x.name=="mainnet_wait")
