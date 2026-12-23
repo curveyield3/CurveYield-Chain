@@ -512,6 +512,33 @@ class Task:
     def finish(self,response):
         if not self.future.done(): self.future.set_result({**response,"id":self.original.get("id")})
 
+def load_verified_parent_checkpoint():
+    # Explicit candidate opt-in. The accepted source and digest are pinned
+    # here, not supplied by an untrusted RPC response or a mutable receipt.
+    if os.environ.get("CURVEYIELD_PARENT_STATE_RESTORE")!="1":return None
+    import pathlib,importlib.util
+    root=pathlib.Path(__file__).resolve().parent
+    digest="ea0b145886af947c0b1df08697e31eb5896ed645286e1503d484ea2819a69366"
+    source="40ae7ca0c7cadf20115d2e1251562c7598671756"
+    segment=root/"parent-state"/"checkpoints"/("42161-535880623-"+digest+".json")
+    try:
+        if segment.stat().st_size>2*1024*1024:raise ValueError("checkpoint size")
+        data=json.loads(segment.read_text())
+        spec=importlib.util.spec_from_file_location("parent_checkpoint_qualification",root/"parent-state-bundle-qualification-v1.py")
+        q=importlib.util.module_from_spec(spec);spec.loader.exec_module(q)
+        # Two independent public header observations; never a paid read.
+        # This runs once per process before accepting immutable responses.
+        with cf.ThreadPoolExecutor(max_workers=2) as pool:
+            anchors=list(pool.map(lambda kv:q.observe(kv[0],kv[1],False),q.providers.items()))
+        loaded=q.b.restore(data,digest,source,anchors,q.allowlist)
+        print("PARENT_STATE_RESTORE "+json.dumps({"status":"verified","records":len(data["records"]),"anchor_calls":q.stats["anchor_calls"],"state_calls":q.stats["state_calls"]}),flush=True)
+        return loaded
+    except (Exception,SystemExit) as exc:
+        # Optional optimization: a failure is a cache miss, never a bypass
+        # of the native parent/inbox/proof safety checks.
+        print("PARENT_STATE_RESTORE "+json.dumps({"status":"not_used","reason":type(exc).__name__}),flush=True)
+        return None
+
 class Router:
     def __init__(self):
         self.endpoints=[]
@@ -564,6 +591,8 @@ class Router:
         self.inflight_reads={}
         self.cache_hits=0
         self.coalesced_reads=0
+        self.parent_state_hits=0
+        self.parent_state=load_verified_parent_checkpoint()
         self.cv=threading.Condition()
         self.pool=cf.ThreadPoolExecutor(max_workers=len(self.endpoints))
         print("Parent RPC slot",SLOT,"endpoints",
@@ -574,6 +603,12 @@ class Router:
         tasks=[Task(r) for r in requests]
         with self.cv:
             for t in tasks:
+                if self.parent_state is not None and t.original.get('method')=='eth_call':
+                    value=self.parent_state.lookup(t.original)
+                    if value is not None:
+                        self.parent_state_hits+=1
+                        t.finish({'jsonrpc':'2.0','result':value})
+                        continue
                 key,ttl=read_cache_policy(t.original)
                 if key is None:
                     self.pending.append(t)
@@ -700,7 +735,7 @@ class Router:
                 now=time.monotonic()
                 if now-self.last_summary>=60:
                     print("RPC_USAGE "+json.dumps([p.summary(now) for p in self.endpoints],separators=(",",":")),flush=True)
-                    print("RPC_OPTIMIZATION "+json.dumps({"cache_hits":self.cache_hits,"coalesced_reads":self.coalesced_reads,"queue":len(self.pending)},separators=(",",":")),flush=True)
+                    print("RPC_OPTIMIZATION "+json.dumps({"cache_hits":self.cache_hits,"coalesced_reads":self.coalesced_reads,"parent_state_hits":self.parent_state_hits,"queue":len(self.pending)},separators=(",",":")),flush=True)
                     self.last_summary=now
                 if not self.pending: continue
                 self.cv.wait(BATCH_WINDOW) # coalesce concurrent Nitro requests
