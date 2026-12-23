@@ -1358,25 +1358,32 @@ def activate():
         def native_ready():
             return True if synchronized() and authority() else None
         mainnet_wait("Native sync and election before journal reconciliation",native_ready,pause=1,timeout=40)
+    heartbeat_stage("Prepare published journal prefix observation")
+    checkpoint_prefix=None
+    checkpoint_marker=STATE/"bootstrap-snapshot.json"
+    if checkpoint_marker.is_file():
+        try:
+            checkpoint_manifest=json.loads(checkpoint_marker.read_text())
+            if snapshot_matches(checkpoint_manifest):
+                checkpoint_module=load_module("journal_checkpoint",HERE/"journal-prefix-checkpoint-v1.py")
+                checkpoint_prefix=checkpoint_module.PublishedPrefix(checkpoint_manifest)
+        except (OSError,ValueError,KeyError,TypeError,RuntimeError,SystemExit):
+            print("Published prefix observation unavailable; ordinary recovery unchanged",flush=True)
+    checkpoint_receipts=[]
+    def capture_verified_receipt(entry, receipt):
+        checkpoint_receipts.append((entry, receipt))
     heartbeat_stage("Recover durable journal")
     try:
         journal_limit,_=watchdog_policy.budget(WATCHDOG_POLICY,"activate","Recover durable journal",False,HEARTBEAT.get("stage_key"))
         heartbeat_update(journal_recovery_limit_seconds=journal_limit)
-        checkpoint_prefix=None
-        # Only the independently verified published bootstrap marker can
-        # produce prefix evidence. An unpublished predecessor is ineligible.
-        checkpoint_marker=STATE/"bootstrap-snapshot.json"
-        if checkpoint_marker.is_file():
-            try:
-                checkpoint_manifest=json.loads(checkpoint_marker.read_text())
-                if snapshot_matches(checkpoint_manifest):
-                    checkpoint_module=load_module("journal_checkpoint",HERE/"journal-prefix-checkpoint-v1.py")
-                    checkpoint_prefix=checkpoint_module.PublishedPrefix(checkpoint_manifest)
-            except (OSError,ValueError,KeyError,TypeError,RuntimeError,SystemExit):
-                print("Published prefix observation unavailable; ordinary recovery unchanged",flush=True)
         journal.recover(lambda done,total: heartbeat_stage(f"Recover durable journal {done}/{total}"),seconds=journal_limit,verify_only=publish.exists(),
-                        checkpoint_observer=checkpoint_prefix.observe if checkpoint_prefix else None)
-        checkpoint_observation=checkpoint_prefix.result(journal.head) if checkpoint_prefix else None
+                        checkpoint_observer=capture_verified_receipt if checkpoint_prefix else None)
+        heartbeat_stage("Finalize published journal prefix observation")
+        checkpoint_observation=None
+        if checkpoint_prefix:
+            for entry,receipt in checkpoint_receipts:
+                checkpoint_prefix.observe(entry,receipt)
+            checkpoint_observation=checkpoint_prefix.result(journal.head)
         heartbeat_stage("Journal reconciliation complete")
     except (journal_module.JournalError, OSError, TimeoutError) as error:
         category=load_module("journal_failure_category",HERE/"journal-failure-category-v1.py").journal_category(error)
