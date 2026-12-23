@@ -43,7 +43,7 @@ def calibrated(policy,profile):
         if not isinstance(seconds,(int,float)) or not math.isfinite(seconds) or seconds<0 or len(name)>150: raise ValueError("invalid measured interval")
         # Journal labels are per-entry; aggregate their contiguous work.
         if name=="Recover durable journal": measured[name]=measured.get(name,0)+seconds
-        else: measured[name]=max(measured.get(name,0),seconds)
+        else: measured[name]=seconds if seconds>0 else measured.get(name,0)
     out["stage_seconds"].update({k:v for k,v in measured.items() if v>0 and k not in ("startup","init","activate","Scheduled node serving interval")})
     for k,v in profile.get("phase_seconds",{}).items():
         if k not in ("init","activate","finish") or not isinstance(v,(int,float)) or not math.isfinite(v) or v<=0: raise ValueError("invalid measured phase")

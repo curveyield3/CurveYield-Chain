@@ -1,8 +1,6 @@
 name: Hard stage watchdog offline tests
 on:
-  push:
-    branches: [hard-stage-watchdog-candidate-20261223]
-    paths: ['node/mainnet-handoff-v3.py','node/mainnet-watchdog-v1.py','node/test-hard-stage-watchdog-v1.py','.github/workflows/hard-stage-watchdog-offline.yml']
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:
