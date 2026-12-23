@@ -1,0 +1,135 @@
+name: Qualify additional public parent RPCs
+on:
+  push:
+    branches: [mainnet-four-run-cycle-candidate]
+    paths: [.github/workflows/parent-rpc-additional-public-v1.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  read-only:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: python3 -m pip install --quiet eth-account==0.13.7
+      - name: Bounded read-only capability qualification
+        shell: bash
+        run: |
+          mkdir -p evidence
+          python - <<'PY'
+          import os, re, json, time, urllib.request, urllib.error, urllib.parse
+          from concurrent.futures import ThreadPoolExecutor
+          from eth_utils import keccak
+          public={
+            "alchemy-public":"https://arb-mainnet.g.alchemy.com/public",
+            "onfinality-public":"https://arbitrum.api.onfinality.io/public",
+            "thirdweb-public":"https://42161.rpc.thirdweb.com",
+          }
+          private={}
+          absent=[]
+          for name,kind in ():
+              value=os.environ.get(name,"").strip()
+              if not value:
+                  absent.append({"name":name,"status":"not configured"});continue
+              if re.fullmatch(r"[A-Za-z0-9_-]+",value):
+                  value=("https://lb.drpc.live/arbitrum/" if kind=="drpc" else "https://arbitrum.blockpi.network/v1/rpc/")+value
+              if value.startswith("wss://"):
+                  value="https://"+value[6:]
+                  if kind=="blockpi":value=value.replace("/v1/ws/","/v1/rpc/",1)
+              parsed=urllib.parse.urlsplit(value)
+              allowed={"lb.drpc.live"} if kind=="drpc" else {"arbitrum.blockpi.network"}
+              if parsed.scheme!="https" or parsed.hostname not in allowed or parsed.username or parsed.password:
+                  absent.append({"name":name,"status":"unsupported configured URL shape; not contacted"});continue
+              if value.rstrip("/") in [u.rstrip("/") for u in private.values()]:
+                  absent.append({"name":name,"status":"duplicate URL; not counted independently"});continue
+              private[name]=value
+          # Fixed historical public reference block; standard WETH view only.
+          block=hex(535880623)
+          inbox="0xD5Ad6Ca18c956772BF98D20B46D662D0B410D765"
+          bridge="0xC1066F2Cd8D340456450224c5D46921b3FbE3CAd"
+          weth="0x82aF49447D8a07e3bd95BD0d56f35241523fBab1"
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self,*a,**kw):return None
+          opener=urllib.request.build_opener(NoRedirect())
+          def probe(item):
+              name,url=item; out={"provider":name,"scope":"private" if name in private else "public","checks":{}}
+              halted=False
+              def rpc(label,method,params,check):
+                  nonlocal halted
+                  if halted:
+                      out["checks"][label]={"result":"not tested after rate-limit/auth failure"};return None
+                  time.sleep(.65)
+                  start=time.monotonic()
+                  try:
+                      q=urllib.request.Request(url,data=json.dumps({"jsonrpc":"2.0","id":1,"method":method,"params":params}).encode(),headers={"Content-Type":"application/json","Accept":"application/json","User-Agent":"CurveYield-ParentRPC/1.0"})
+                      with opener.open(q,timeout=8) as r:
+                          body=json.loads(r.read(8*1024*1024))
+                      if "error" in body:
+                          e=body["error"]; code=e.get("code")
+                          out["checks"][label]={"result":"rpc_error","code":code}
+                          if code in (429,-32005):halted=True
+                          return None
+                      value=body.get("result")
+                      ok=check(value)
+                      out["checks"][label]={"result":"pass" if ok else "invalid response","ms":round((time.monotonic()-start)*1000)}
+                      return value if ok else None
+                  except urllib.error.HTTPError as e:
+                      detail=e.read(4096).decode("utf-8",errors="replace").lower()
+                      classification=("rate_limit" if e.code==429 or "rate limit" in detail or "too many requests" in detail else "quota_or_billing" if e.code==402 or any(x in detail for x in ("quota exceeded","quota exhausted","monthly limit","payment required","credits exhausted","insufficient credits")) else "access_denied_unresolved" if e.code in (401,403) else "temporary_or_other")
+                      out["checks"][label]={"result":"http_error","code":e.code,"classification":classification}
+                      if e.code in (401,402,403,429):halted=True
+                  except Exception as e:
+                      out["checks"][label]={"result":"transport_or_format_error","type":type(e).__name__}
+                  return None
+              if rpc("chain_id","eth_chainId",[],lambda v:v=="0xa4b1") is None:return out
+              rpc("head","eth_blockNumber",[],lambda v:isinstance(v,str) and int(v,16)>=535880623)
+              head=rpc("historical_header","eth_getBlockByNumber",[block,False],lambda v:isinstance(v,dict) and v.get("number")==block and bool(v.get("hash")))
+              supply=rpc("historical_state","eth_call",[{"to":weth,"data":"0x18160ddd"},block],lambda v:isinstance(v,str) and len(v)==66 and int(v,16)>0)
+              rpc("latest_state","eth_call",[{"to":weth,"data":"0x18160ddd"},"latest"],lambda v:isinstance(v,str) and len(v)==66 and int(v,16)>0)
+              rpc("historical_logs","eth_getLogs",[{"fromBlock":block,"toBlock":block,"address":weth}],lambda v:isinstance(v,list) and all(x.get("blockNumber")==block for x in v))
+              # Exact parent inbox read and log semantics used by our node.
+              for label,to,sig,expected in (("parent_batch_count",inbox,"batchCount()",28),("parent_delayed_count",bridge,"delayedMessageCount()",42)):
+                  data="0x"+keccak(text=sig)[:4].hex()
+                  rpc(label,"eth_call",[{"to":to,"data":data},block],lambda v:isinstance(v,str) and len(v)==66 and int(v,16)==expected)
+              rng=rpc("parent_log_range","eth_getLogs",[{"fromBlock":block,"toBlock":block,"address":inbox}],lambda v:isinstance(v,list) and all(x.get("blockNumber")==block for x in v))
+              for size in (128,5000):
+                  lo=535880623-size+1
+                  values=rpc("parent_log_range_"+str(size),"eth_getLogs",[{"fromBlock":hex(lo),"toBlock":block,"address":inbox}],lambda v:isinstance(v,list) and all(lo<=int(x.get("blockNumber","0x0"),16)<=535880623 for x in v))
+                  if values is not None:
+                      out["checks"]["parent_log_range_"+str(size)]["log_count"]=len(values)
+                      if rng is not None:out["checks"]["parent_log_range_"+str(size)]["terminal_block_match"]=sorted(x.get("logIndex") for x in values if x.get("blockNumber")==block)==sorted(x.get("logIndex") for x in rng)
+              if head:
+                  hashed=rpc("parent_log_hash","eth_getLogs",[{"blockHash":head["hash"],"address":inbox}],lambda v:isinstance(v,list) and all(x.get("blockHash")==head["hash"] for x in v))
+                  if rng is not None and hashed is not None:
+                      out["equivalent_parent_log_results"]=rng==hashed
+                  out["header_hash"]=head["hash"]
+                  txs=head.get("transactions",[])
+                  if txs:
+                      rpc("historical_receipt","eth_getTransactionReceipt",[txs[0]],lambda v:isinstance(v,dict) and v.get("blockHash")==head["hash"])
+              if supply:out["reference_supply"]=supply
+              return out
+          with ThreadPoolExecutor(max_workers=3) as pool:
+              result=list(pool.map(probe,public.items()))
+          # A separate diagnostic of configured private endpoints, not production
+          # traffic: no secret values, raw request URLs, transaction data or keys recorded.
+          with ThreadPoolExecutor(max_workers=2) as pool:
+              result+=list(pool.map(probe,private.items()))
+          # Retain only pass/fail and public block identifier; number of equal
+          # historical answers is useful for qualification, without retaining payloads.
+          counts={}
+          for row in result:
+              if "reference_supply" in row:
+                  pair=(row.get("header_hash"),row["reference_supply"]);counts[pair]=counts.get(pair,0)+1
+          for row in result:
+              val=row.pop("reference_supply",None)
+              row["matching_reference_count"]=counts.get((row.get("header_hash"),val),0) if val else 0
+          receipt={"mode":"read-only; no signing or production changes","reference_block":535880623,"providers":result,"private_config":absent}
+          with open("evidence/parent-rpc-capabilities.json","w") as f:json.dump(receipt,f,indent=2)
+          print(json.dumps(receipt,indent=2))
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: parent-rpc-additional-public-receipt
+          path: evidence/parent-rpc-capabilities.json
+          retention-days: 14
