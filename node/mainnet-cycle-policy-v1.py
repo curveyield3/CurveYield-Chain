@@ -26,6 +26,21 @@ def decide(position: int, pending: bool, unpublished: bool,
                     bool(due and valid and base_fee_wei <= minimum_fee_wei
                          and predecessor_reconciled))
 
+def fee_cap_policy(minimum_fee_wei: int | None, base_fee_wei: int | None,
+                   max_fee_per_gas: int, max_priority_fee_per_gas: int) -> bool:
+    """Pure numeric predicate only; no submission or signing.
+    
+    A strict total fee cap at the on-chain minimum ensures the actual base
+    fee cannot exceed that floor at execution. A tip ceiling is independent,
+    but effective tip is zero if the base fee equals the total fee cap.
+    """
+    values = (minimum_fee_wei, base_fee_wei, max_fee_per_gas, max_priority_fee_per_gas)
+    if not all(type(x) is int and x >= 0 for x in values):
+        return False
+    return bool(minimum_fee_wei > 0
+                and 0 <= base_fee_wei <= max_fee_per_gas <= minimum_fee_wei
+                and 0 <= max_priority_fee_per_gas <= min(100_000,max_fee_per_gas))
+
 def pending_after(due: bool, canonical_target_confirmed: bool) -> bool:
     """Only positively reconciled canonical completion clears an obligation."""
     return due and not canonical_target_confirmed
@@ -104,6 +119,16 @@ class PolicyTests(unittest.TestCase):
         self.assertFalse(decide(4,False,True,10_000_000,20_000_000,True).fee_eligible)
         self.assertFalse(decide(4,False,True,None,20_000_000,True).fee_eligible)
         self.assertFalse(decide(4,False,True,20_000_000,None,True).fee_eligible)
+    def test_strict_total_fee_policy(self):
+        self.assertTrue(fee_cap_policy(20_000_000,20_000_000,20_000_000,100_000))
+        self.assertFalse(fee_cap_policy(20_000_000,20_000_001,20_000_000,0))
+        self.assertFalse(fee_cap_policy(20_000_000,20_000_000,20_000_001,0))
+        self.assertFalse(fee_cap_policy(20_000_000,20_000_000,20_000_000,100_001))
+        self.assertFalse(fee_cap_policy(None,20_000_000,20_000_000,0))
+        self.assertFalse(fee_cap_policy(20_000_000,None,20_000_000,0))
+        self.assertTrue(fee_cap_policy(30_000_000,30_000_000,30_000_000,0))
+        self.assertFalse(fee_cap_policy(10_000_000,10_000_000,20_000_000,0))
+
     def test_bad_position(self):
         for pos in (0,5,-1,True,None):
             with self.assertRaises(ValueError):
