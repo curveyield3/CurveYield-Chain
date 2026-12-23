@@ -1312,3 +1312,5 @@ if __name__=="__main__":
         action={"init":init,"activate":activate,"finish":finish,"cleanup":cleanup,"retry-successor":retry_successor}[phase]
         if phase in ("init","activate","finish"): run_with_heartbeat(phase,action)
         else: action()
+
+# Controlled recovery after exact archive inbox verification run 51263203734.
