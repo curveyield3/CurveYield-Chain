@@ -1,0 +1,68 @@
+name: Compare canonical official and archive log range
+on:
+  push:
+    branches: [mainnet-four-run-cycle-candidate]
+    paths: [.github/workflows/parent-public-log-canonical-compare-v1.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  public-log-only:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Single bounded filtered range per provider
+        run: |
+          mkdir -p evidence
+          python - <<'PY'
+          import json,urllib.request,time,hashlib
+          from concurrent.futures import ThreadPoolExecutor
+          endpoints={
+            "tenderly":"https://arbitrum.gateway.tenderly.co",
+            "official":"https://arb1.arbitrum.io/rpc",
+          }
+          address="0xD5Ad6Ca18c956772BF98D20B46D662D0B410D765"
+          hi=535880623
+          lo=hi-4999
+          def probe(item):
+              name,url=item; out={"provider":name}
+              def call(method,params):
+                  time.sleep(.8)
+                  req=urllib.request.Request(url,data=json.dumps({"jsonrpc":"2.0","id":1,"method":method,"params":params}).encode(),headers={"Content-Type":"application/json","Accept":"application/json","User-Agent":"CurveYield-ParentRPC/1.0"})
+                  with urllib.request.urlopen(req,timeout=10) as res:r=json.loads(res.read(4*1024*1024))
+                  return r.get("result"),(r.get("error") or {}).get("code")
+              try:
+                  chain,code=call("eth_chainId",[])
+                  if chain!="0xa4b1":return {**out,"status":"chain_unavailable","code":code}
+                  result,code=call("eth_getLogs",[{"fromBlock":hex(lo),"toBlock":hex(hi),"address":address}])
+                  if not isinstance(result,list):return {**out,"status":"unsupported_or_failed","code":code}
+                  # Compare full canonical public event results in memory;
+                  # never retain log data, transaction bytes, or parameters.
+                  fields=("address","blockHash","blockNumber","transactionHash","transactionIndex","logIndex","data","topics")
+                  def canon(log):
+                      fields_out={}
+                      for k in fields:
+                          val=log[k]
+                          if k=="topics":fields_out[k]=[x.lower() for x in val]
+                          elif k in ("blockNumber","transactionIndex","logIndex"):fields_out[k]=int(val,16)
+                          else:fields_out[k]=val.lower()
+                      fields_out["removed"]=bool(log.get("removed",False))
+                      return json.dumps(fields_out,sort_keys=True,separators=(",",":"))
+                  ids=sorted([canon(x) for x in result])
+                  assert all(lo<=int(x["blockNumber"],16)<=hi and x["address"].lower()==address.lower() for x in result)
+                  return {**out,"status":"returned","count":len(ids),"result_digest":hashlib.sha256(json.dumps(ids,separators=(",",":")).encode()).hexdigest()}
+              except urllib.error.HTTPError as e:return {**out,"status":"http_error","code":e.code}
+              except Exception as e:return {**out,"status":"transport_or_invalid","type":type(e).__name__}
+          with ThreadPoolExecutor(max_workers=3) as p: rows=list(p.map(probe,endpoints.items()))
+          ref=next(x for x in rows if x["provider"]=="tenderly")
+          for r in rows:
+              r["matches_reference"]=ref.get("status")=="returned" and r.get("status")=="returned" and r.get("result_digest")==ref.get("result_digest")
+              r.pop("result_digest",None)
+              print(json.dumps(r))
+          with open("evidence/public-log-range-alternatives.json","w") as f:json.dump({"block_count":5000,"providers":rows},f,indent=2)
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: public-log-canonical-compare
+          path: evidence/public-log-range-alternatives.json
