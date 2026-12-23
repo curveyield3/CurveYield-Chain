@@ -81,6 +81,8 @@ def heartbeat_stage(label):
             events=(HEARTBEAT["stage_events"]+[event])[-256:]
             serving=HEARTBEAT["serving"] or label=="Active local node health"
             limit,source=watchdog_policy.budget(WATCHDOG_POLICY,HEARTBEAT["phase"],label,serving)
+            if HEARTBEAT["phase"]=="activate" and watchdog_policy.group(label)=="Recover durable journal" and os.environ.get("CURVEYIELD_NATIVE_HA_MODE")=="1":
+                limit,source=3.4,"2x last successful journal stage (1.699s)"
             HEARTBEAT.update(stage=label,stage_since=now,progress_since=now,serving=serving,
                 stage_events=events,watchdog_seconds=limit,watchdog_basis=source)
             if group_changed: HEARTBEAT["group_since"]=now
