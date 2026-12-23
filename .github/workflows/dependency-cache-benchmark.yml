@@ -18,12 +18,12 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Fetch only public pinned dependencies
+      - name: Build or fetch public pinned dependency wheels
         run: |
           set -euo pipefail
           mkdir -p wheelhouse evidence
           start=$(date +%s%N)
-          python3 -m pip download --index-url https://pypi.org/simple --no-cache-dir --only-binary=:all: -r node/runtime-cache/requirements.in -d wheelhouse
+          python3 -m pip wheel --index-url https://pypi.org/simple --no-cache-dir -r node/runtime-cache/requirements.in --wheel-dir wheelhouse
           echo "download_ms=$((($(date +%s%N)-start)/1000000))" | tee evidence/cold-timing.txt
       - name: Generate observed exact-wheel lock
         id: lock
