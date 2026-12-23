@@ -1,0 +1,54 @@
+{
+  "schema": "native-ha-immediate-write-transition-v1",
+  "chainId": 7333,
+  "primaryRun": 51398035414,
+  "backupRun": 51399259441,
+  "immediatePrimaryTransfer": {
+    "hash": "0x603220c63fc0ff50fcc3f40810189d20106acf9eec52f18ffa6027873789dd7d",
+    "block": 155,
+    "blockTimestamp": "2026-12-23T17:55:05Z",
+    "receiptStatus": 1,
+    "hubCheckedAt": "2026-12-23T17:55:08.596Z",
+    "journalSequence": 93,
+    "journalState": "accepted",
+    "safeBeforeWei": "1000000000000000000",
+    "safeAfterWei": "2000000000000000000",
+    "valueWei": "1000000000000000000",
+    "feeWei": "90843000000000000"
+  },
+  "handoffTrigger": {
+    "acceptedAt": "2026-12-23T17:55:10.891Z",
+    "elapsedSinceHubConfirmationSeconds": 2.295,
+    "elapsedSinceBlockTimestampSeconds": 5.891,
+    "primaryRestartRun": 51400095241,
+    "commit": "86087aff88ceaa9e99e8ee6fdcf6562513c713b7"
+  },
+  "secondaryVerifiedPriorTransfer": {
+    "primaryTunnelConnections": 0,
+    "backupTunnelConnections": 1,
+    "childHeight": 155,
+    "safeBalanceWei": "2000000000000000000",
+    "priorReceiptStatus": 1,
+    "checkedAt": "2026-12-23T17:56:00.022Z"
+  },
+  "secondaryTransfer": {
+    "hash": "0x366389c1e0fe057033d6969be0fd0d54a65db32c53ed2a534a99b5fd35cd26d7",
+    "block": 156,
+    "blockHash": "0x2cc37e235018256d38971cf72909222e91f2b9a17b4b0fda2e3e1277f270cc3e",
+    "blockTimestamp": "2026-12-23T17:56:11.000Z",
+    "receiptStatus": 1,
+    "nonce": 111,
+    "valueWei": "1000000000000000000",
+    "senderBeforeWei": "9621018261274700704800",
+    "senderAfterWei": "9619927418274700704800",
+    "safeBeforeWei": "2000000000000000000",
+    "safeAfterWei": "3000000000000000000",
+    "feeWei": "90843000000000000",
+    "journalSequence": 94,
+    "journalState": "accepted",
+    "observedPrimaryTunnelConnections": 0,
+    "observedBackupTunnelConnections": 1
+  },
+  "handbackStatus": "PENDING",
+  "note": "Live L3 inclusion and balance changes verified; not parent finality. Raw signed data omitted."
+}
