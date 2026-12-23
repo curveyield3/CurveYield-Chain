@@ -1028,13 +1028,16 @@ def bootstrap_verified_readonly_snapshot():
         raise ValueError("Verified recovery is restricted to the designated normal startup")
     genesis=(d.get("rpcOrigin",{}).get("earlyTransition") or {}).get("incumbentGenesis")
     if not genesis: raise ValueError("Missing incumbent genesis provenance")
-    heartbeat_stage("Verify independently restored checkpoint provenance")
+    heartbeat_stage("Verify independent checkpoint producer identity")
     producer=bootstrap_api(f"repos/{REPO}/actions/runs/{source_run}")
     if (str(producer["id"])!=source_run or producer["status"]!="completed"
         or producer["conclusion"]!="success" or producer["head_sha"]!=source_sha
-        or producer["head_branch"]!="primary-readonly-restore-candidate"
-        or not compatible_snapshot_source(source_sha)):
+        or producer["head_branch"]!="primary-readonly-restore-candidate"):
         raise ValueError("Verified recovery producer or configuration differs")
+    heartbeat_stage("Verify independent checkpoint configuration")
+    if not compatible_snapshot_source(source_sha):
+        raise ValueError("Verified recovery producer or configuration differs")
+    heartbeat_stage("List exact independent checkpoint artifacts")
     artifacts=bootstrap_api(f"repos/{REPO}/actions/runs/{source_run}/artifacts")["artifacts"]
     expected_artifacts={
         17640045244:"primary-readonly-verified-clean-state-"+source_run,
@@ -1045,21 +1048,25 @@ def bootstrap_verified_readonly_snapshot():
         source=matches[0]["workflow_run"]
         if str(source["id"])!=source_run or source["head_sha"]!=source_sha or source["head_branch"]!=producer["head_branch"]:
             raise ValueError("Verified recovery artifact source differs")
+    heartbeat_stage("Download independent checkpoint receipt")
     receipt_dir=h.SNAP.parent/"verified-recovery-receipt"
     receipt_dir.mkdir(exist_ok=False)
     subprocess.run(["gh","run","download",source_run,"--name",expected_artifacts[17638952476],
                     "--dir",str(receipt_dir),"--repo",REPO],check=True,timeout=120,
                     stdout=subprocess.DEVNULL,stderr=subprocess.PIPE)
+    heartbeat_stage("Validate independent checkpoint receipt")
     receipt=json.loads((receipt_dir/"backup-observer-receipt.json").read_text())
     if (receipt["status"]!="PRIMARY_READ_ONLY_READY" or receipt["chainId"]!=7333
         or receipt["writeAuthority"] is not False or receipt["publicRpc"] is not False
         or receipt["journalEntries"]!=91 or receipt["journalHead"]!="433a06ccacb102f699ed7dfa3a3a800407d89941"
         or receipt["parentBatchCount"]!=28):
         raise ValueError("Independent observer receipt differs")
+    heartbeat_stage("Download independently verified checkpoint archive")
     h.SNAP.mkdir(exist_ok=False)
     subprocess.run(["gh","run","download",source_run,"--name",expected_artifacts[17640045244],
                     "--dir",str(h.SNAP),"--repo",REPO],check=True,timeout=120,
                     stdout=subprocess.DEVNULL,stderr=subprocess.PIPE)
+    heartbeat_stage("Verify independent checkpoint archive digest and manifest")
     manifest=json.loads((h.SNAP/"manifest.json").read_text())
     archive=h.SNAP/"snapshot.tar.gz"
     expected={"block":receipt["checkpoint"],"sha256":"bb920d39b9fa83f8ac27e3652421177d47c071c287c32c5fabe156eed4a6937e",
@@ -1070,9 +1077,12 @@ def bootstrap_verified_readonly_snapshot():
         or archive.stat().st_size!=expected["bytes"] or h.file_digest(archive)!=expected["sha256"]):
         raise ValueError("Independent snapshot manifest or archive differs")
     publication_run="51250536727"
+    heartbeat_stage("Read original publication producer identity")
     pub=bootstrap_api(f"repos/{REPO}/actions/runs/{publication_run}")
+    heartbeat_stage("Read original publication evidence receipt")
     item=bootstrap_api("-X","GET",f"repos/{REPO}/contents/handoff-evidence/mainnet-forced-publication-{publication_run}.json",
                        "-f","ref=handoff-evidence-"+publication_run)
+    heartbeat_stage("Verify original parent publication binding")
     envelope=json.loads(base64.b64decode(item["content"]))
     proof=envelope["data"]
     published=proof["published"]
