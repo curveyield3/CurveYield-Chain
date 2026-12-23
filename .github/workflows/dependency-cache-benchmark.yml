@@ -51,6 +51,16 @@ jobs:
         with:
           name: cold-dependency-evidence
           path: evidence/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: verified-public-runtime-wheelhouse
+          path: |
+            wheelhouse/
+            evidence/wheels.lock
+            evidence/cold-freeze.txt
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 90
   warm:
     needs: cold
     runs-on: ubuntu-latest
