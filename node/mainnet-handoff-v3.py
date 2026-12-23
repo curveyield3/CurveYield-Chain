@@ -1360,6 +1360,13 @@ def activate():
         mainnet_wait("Resume serving exact published recovery",lambda:snapshot_matches({"block":target}),timeout=60)
     stop_journal=journal.start()
     atexit.register(stop_journal)
+    if authority is not None:
+        import redis
+        enrollment=load_module("native_ha_enrollment",HERE/"native-ha-enrollment-v1.py")
+        client=redis.Redis.from_url(os.environ["SEQUENCER_LIST"],ssl_cert_reqs="required",socket_connect_timeout=5,socket_timeout=5)
+        enrollment.enroll_primary(client,json.loads((STATE/"genesis.json").read_text()),bootstrap_api,record,
+                                  authority,RUN,CAMPAIGN,os.environ["GITHUB_SHA"])
+        print("Durable native HA pair enrollment verified",flush=True)
     record("mainnet-active-"+str(STAGE),{"batchPoster":poster,"validator":validator,"elapsedSeconds":elapsed(),"journalBranch":journal_module.BRANCH,"journalEntries":len(journal.entries)})
     heartbeat_stage("Start public RPC origin")
     stop_origin=start_origin(tunnel_token)
