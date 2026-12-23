@@ -1323,6 +1323,14 @@ def activate():
         mainnet_wait("Native primary elected before journal reconciliation",lambda:True if chosen() else None,timeout=90)
         authority=chosen
     journal=journal_module.Journal(CHILD,T,writer_authorized=authority)
+    if authority is not None:
+        gate=load_module("native_startup_stability",HERE/"native-startup-stability-v1.py")
+        heartbeat_stage("Verify stable native election before journal reconciliation")
+        stable,samples=gate.wait_stable(authority)
+        heartbeat_update(native_startup_authority_samples=samples)
+        if not stable:
+            heartbeat_update(journal_failure_category="native_election_not_stable")
+            fail_wait("Verify stable native election before journal reconciliation","Native election not stable; no journal recovery attempted")
     heartbeat_stage("Recover durable journal")
     try:
         journal.recover(lambda done,total: heartbeat_stage(f"Recover durable journal {done}/{total}"),seconds=68,verify_only=publish.exists())
