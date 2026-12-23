@@ -31,7 +31,7 @@ jobs:
                       with socket.create_connection(("127.0.0.1",4000),timeout=.3):break
                   except OSError:time.sleep(.3)
               def query(method,params):
-                  req=urllib.request.Request("http://127.0.0.1:4000",data=json.dumps({"jsonrpc":"2.0","id":1,"method":method,"params":params}).encode(),headers={"Content-Type":"application/json"})
+                  req=urllib.request.Request("http://127.0.0.1:4000/parent/evm/42161",data=json.dumps({"jsonrpc":"2.0","id":1,"method":method,"params":params}).encode(),headers={"Content-Type":"application/json"})
                   with urllib.request.urlopen(req,timeout=28) as response:
                       data=json.load(response)
                   if "result" not in data:raise ValueError("router returned no result "+str(data.get("error",{}).get("code","unknown")))
