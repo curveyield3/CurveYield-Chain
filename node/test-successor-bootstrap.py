@@ -57,3 +57,31 @@ assert scenario([artifact],corrupt=True)[:3]==(None,[True],[])
 result,downloads,installs,_=scenario([artifact,old])
 assert result=={"manifest":manifest,"release":{"block":block,"batch":27}} and downloads==[True] and installs==[True]
 print("PASS: eight bootstrap selection scenarios, including current active observer, stale batch, unpublished head, bad roots, failed qualification, corrupt archive, old cycle exclusion.")
+
+def capture_case(checkpoint=cp,final_count=28,head=block):
+    with tempfile.TemporaryDirectory() as temp:
+        root=Path(temp);snap=root/"cycle";events=[];records=[]
+        def capture():
+            events.append("capture");snap.mkdir()
+            (snap/"manifest.json").write_text(json.dumps(manifest))
+            (snap/"snapshot.tar.gz").write_bytes(blob)
+            return {**manifest,"block":head}
+        def runtime(active):
+            assert not active
+            events.append("observer")
+        def wait(label,check,**kwargs):
+            events.append(label);assert check()
+        ns={"canonical":lambda:checkpoint,"heartbeat_stage":lambda *a:None,"T":root,
+            "h":SimpleNamespace(SNAP=snap,batch_count=lambda:final_count),"capture_cycle_snapshot":capture,
+            "runtime":runtime,"mainnet_wait":wait,"identity":lambda:True,"match":lambda cp:True,
+            "record":lambda name,value:records.append((name,value)),"json":json,"shutil":shutil}
+        exec(code,ns)
+        ns["capture_observer_bootstrap"]()
+        dest=root/"handoff-observer-snapshot"
+        return events,records,(dest/"qualification.json").is_file(),snap.exists()
+events,records,qual,snap=capture_case()
+assert events[0:2]==["capture","observer"] and records[0][0]=="mainnet-observer-snapshot" and qual and not snap
+assert capture_case(checkpoint={**cp,"observedLatest":153})==([],[],False,False)
+assert capture_case(final_count=29)[1:]==([],False,False)
+assert capture_case(head={**block,"number":153})[1:]==([],False,False)
+print("PASS: four capture scenarios; only a canonical read-only checkpoint produces an uploadable receipt.")
