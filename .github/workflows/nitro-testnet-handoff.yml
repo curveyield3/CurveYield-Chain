@@ -192,6 +192,14 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         id: checkout
+      - name: Restore accepted public runtime wheelhouse
+        uses: actions/cache/restore@v4
+        id: runtime-wheels
+        timeout-minutes: 1
+        continue-on-error: true
+        with:
+          path: ${{ runner.temp }}/curveyield-public-runtime-wheelhouse.zip
+          key: curveyield-public-wheels-v1-${{ runner.os }}-${{ runner.arch }}-c8b1b375290de494629aae13969a53e41e0af8f7f06164a1434ec367608c821b
       - name: Install existing handoff dependencies and initialize evidence
         id: dependencies
         timeout-minutes: 2
@@ -199,8 +207,22 @@ jobs:
           set -Eeuo pipefail
           mkdir -p evidence
           trap 'rc=$?; printf "%s\n" "$rc" > evidence/dependency-exit-code.txt; exit "$rc"' ERR
-          python3 -m pip install --quiet eth-account==0.13.7 PyYAML==6.0.2 redis==5.2.1
+          if python3 node/runtime-cache/install-pinned-runtime.py; then
+            echo "cache_ready=true" >> "$GITHUB_OUTPUT"
+            printf '%s\n' "verified-public-wheelhouse" > evidence/dependency-source.txt
+          else
+            printf '%s\n' "verified wheelhouse unavailable; existing pinned install" > evidence/dependency-source.txt
+            python3 -m pip install --quiet eth-account==0.13.7 PyYAML==6.0.2 redis==5.2.1
+          fi
           python3 node/mainnet-parent-rpc-v1.py --self-test-tip
+      - name: Save accepted public runtime wheelhouse
+        if: steps.dependencies.outputs.cache_ready == 'true' && steps.runtime-wheels.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        timeout-minutes: 1
+        continue-on-error: true
+        with:
+          path: ${{ runner.temp }}/curveyield-public-runtime-wheelhouse.zip
+          key: curveyield-public-wheels-v1-${{ runner.os }}-${{ runner.arch }}-c8b1b375290de494629aae13969a53e41e0af8f7f06164a1434ec367608c821b
       - name: Recover exact accepted patched Nitro binary
         id: binary
         timeout-minutes: 2
