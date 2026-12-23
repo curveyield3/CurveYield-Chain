@@ -1,0 +1,27 @@
+{
+  "schema": "native-ha-concurrent-journal-diagnosis-v1",
+  "failureRun": 51406094259,
+  "failedStage": "Reconcile durable journal receipts and writes 95/96",
+  "category": "concurrent_journal_change",
+  "observed": {
+    "journalLoadedAt": "2026-12-23T18:27:10.1329348Z",
+    "priorWriterReceipt96CommittedAt": "2026-12-23T18:27:12Z",
+    "receipt96Commit": "bee45f13890d46d59a39dfe039aea4a5ca3c1954",
+    "primaryElectionReadyAt": "2026-12-23T18:27:20.1929867Z",
+    "rejectedStaleJournalAt": "2026-12-23T18:27:21.1952707Z"
+  },
+  "rootCause": "Primary initialized its local journal before native election; canonical previous-writer receipt commit advanced the journal during the wait. The CAS/authority safeguards correctly refused the stale tip.",
+  "repair": "Load and validate the canonical journal only after native synchronization and chosen authority, then recheck authority before recovery. No journal CAS or readiness validation removed.",
+  "repairCommit": "b25bb253ae6072cd582581d8ffa0b57a4760b6cc",
+  "additionalChanges": [
+    "Split independent snapshot provenance into individual bounded stages.",
+    "User-approved 4x for measured durations below 60 seconds, 2x otherwise in testing, 1-second minimum; backup 315min absolute schedule unchanged."
+  ],
+  "dataPreservation": {
+    "safeCYD": 5,
+    "latestChildBlock": 158,
+    "seq95Status": 1,
+    "seq96Status": 1
+  },
+  "outcome": "RETRY_TRIGGERED"
+}
