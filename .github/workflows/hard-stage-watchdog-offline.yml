@@ -1,0 +1,18 @@
+name: Hard stage watchdog offline tests
+on:
+  push:
+    branches: [hard-stage-watchdog-candidate-20261223]
+    paths: ['node/mainnet-handoff-v3.py','node/mainnet-watchdog-v1.py','node/test-hard-stage-watchdog-v1.py','.github/workflows/hard-stage-watchdog-offline.yml']
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: |
+          python3 -m py_compile node/mainnet-handoff-v3.py node/mainnet-watchdog-v1.py
+          python3 node/test-hard-stage-watchdog-v1.py -v

@@ -355,11 +355,11 @@ class StageWatchdogExpired(BaseException):
     pass
 
 def stage_watchdog(stop):
-    while not stop.wait(1):
+    while not stop.wait(0.1):
         with HEARTBEAT_LOCK: observed=dict(HEARTBEAT)
         phase,label=observed["phase"],observed["stage"]
         limit,basis=watchdog_policy.budget(WATCHDOG_POLICY,phase,label,observed["serving"])
-        stamp=observed["group_since"] if watchdog_policy.group(label)=="Recover durable journal" else observed["progress_since"]
+        stamp=watchdog_policy.hard_stage_started(observed)
         age=time.time()-stamp
         if phase=="activate" and watchdog_policy.group(label)=="Recover durable journal" and os.environ.get("CURVEYIELD_NATIVE_HA_MODE")=="1":
             limit,basis=3.4,"2x last successful journal stage (1.699s)"
@@ -423,14 +423,16 @@ def mainnet_wait(label,check,tick=lambda:None,pause=5,ports=(4000,8450),progress
     heartbeat_stage(label)
     start=time.monotonic()
     job_deadline=start+max(1,350*60-elapsed())
-    deadline=min(job_deadline,start+timeout)
+    with HEARTBEAT_LOCK: observed=dict(HEARTBEAT)
+    stage_limit,_=watchdog_policy.budget(WATCHDOG_POLICY,observed["phase"],label,observed["serving"])
+    deadline=min(job_deadline,start+timeout,start+stage_limit)
     local_failed_since=None
     failures=0
     last_report=0
     last_progress_check=0
     last_head=None
     def observe_progress(now):
-        nonlocal last_progress_check,last_head,deadline
+        nonlocal last_progress_check,last_head
         if not progress or now-last_progress_check<60 or not port_ready(8450):
             return
         last_progress_check=now
@@ -441,7 +443,6 @@ def mainnet_wait(label,check,tick=lambda:None,pause=5,ports=(4000,8450),progress
         if last_head is None or head>last_head:
             last_head=head
             heartbeat_update(progress_since=time.time())
-            deadline=min(job_deadline,now+timeout)
             print(label+": local child progress",head,flush=True)
     while time.monotonic()<deadline:
         tick()
@@ -1398,9 +1399,16 @@ def activate():
     public_ready=None
     verified_profile=False
     next_public_probe=0
+    def serving_health():
+        result=identity()
+        if result is None: return None
+        height=h.num(CHILD,"eth_blockNumber")
+        heartbeat_update(child_height=height,child_height_epoch=time.time(),last_successful_health_epoch=time.time(),next_handoff_seconds=max(0,DISPATCH_MINUTE*60-elapsed()))
+        return result
     while elapsed()<DISPATCH_MINUTE*60:
-        mainnet_wait("Active local node health",identity,ports=(8450,),timeout=60)
+        mainnet_wait("Active local node health",serving_health,ports=(8450,),timeout=60)
         if time.monotonic()>=next_public_probe:
+            heartbeat_stage("Verify public RPC origin")
             ready,reason=verify_public_origin()
             if ready!=public_ready:
                 record("mainnet-public-rpc-"+("ready" if ready else "unavailable")+"-"+str(time.time_ns()),
@@ -1410,7 +1418,9 @@ def activate():
                 record_live_watchdog_profile()
                 verified_profile=True
             next_public_probe=time.monotonic()+30
-        time.sleep(10)
+        heartbeat_stage("Scheduled node serving interval")
+        print("Node serving; healthy child height",HEARTBEAT["child_height"],"handoff in seconds",round(max(0,DISPATCH_MINUTE*60-elapsed()),1),flush=True)
+        time.sleep(min(10,max(0,DISPATCH_MINUTE*60-elapsed())))
     heartbeat_stage("Recover canonical checkpoint before handoff")
     dispatch_at=time.time()
     cp=None
