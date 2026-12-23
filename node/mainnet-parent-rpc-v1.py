@@ -248,6 +248,12 @@ def archive_candidates(eligible,request,deadline):
         pair[0].name in ("tenderly-archive","nodies-archive","alchemy-public","thirdweb-public")
         or pair[0].kind=="blockpi"))
 
+def paid_plan_read_error(method,response):
+    # A provider billing restriction is not a contract execution result.
+    err=(response or {}).get("error") or {}
+    return (method=="eth_call" and err.get("code") in (-16401,"-16401")
+            and "paid plans only" in str(err.get("message","")).lower())
+
 def retryable(response):
     err=response.get("error") or {}
     msg=str(err.get("message","")).lower()
@@ -950,6 +956,9 @@ class Router:
                 # dRPC range/result caps and free-tier timeouts are
                 # provider-specific, not terminal errors for the caller.
                 provider_rejected=(p.kind=="drpc" or (p.name=="drpc-public" and t.request["method"]!=WRITE)) and r is not None and (r.get("error") or {}).get("code") in (35,37,"37",38,40,46,48,51,29,13,1,2)
+                if paid_plan_read_error(t.request["method"],r):
+                    provider_rejected=True
+                    p.report(t.request["method"],"provider paid-plan-only restriction (-16401)")
                 if r is not None and not quota_error(r) and not access_unavailable and not limited_item and not provider_rejected and not retryable(r):
                     if p.kind=="public" and t.request["method"]!=WRITE:record_public_outcome(p,t,r,False)
                     if "result" in r:self.record_log_progress(t.request,r["result"])
@@ -1069,10 +1078,35 @@ class Handler(BaseHTTPRequestHandler):
         try: self.wfile.write(body)
         except (BrokenPipeError,ConnectionResetError): pass
 
+def paid_plan_read_selftest():
+    # Synthetic responses, no network or signing material.
+    router=object.__new__(Router)
+    router.cv=threading.Condition()
+    router.pending=[]
+    p=Endpoint("test-public","http://127.0.0.1:1","public")
+    task=Task({"jsonrpc":"2.0","id":1,"method":"eth_call","params":[]})
+    denied={"error":{"code":-16401,"message":"Method 'eth_call' is available for paid plans only."}}
+    p.exchange=lambda requests:({r["id"]:{**denied,"id":r["id"]} for r in requests},False,0)
+    for attempt in (1,2):
+        router.complete(p,[(task,1)],[time.monotonic(),1,1],None)
+        assert not task.future.done() and task in router.pending
+        assert p.public_failures["eth_call:head"]==attempt
+        assert task.public_attempts[p.name]==attempt
+        router.pending.clear()
+    reverted=Task({"jsonrpc":"2.0","id":2,"method":"eth_call","params":[]})
+    p.exchange=lambda requests:({r["id"]:{"id":r["id"],"error":{"code":3,"message":"execution reverted"}} for r in requests},False,0)
+    router.complete(p,[(reverted,1)],[time.monotonic(),1,1],None)
+    assert reverted.future.result()["error"]["code"]==3 and not router.pending
+    assert p.public_failures["eth_call:head"]==0
+    assert not paid_plan_read_error(WRITE,denied)
+    assert not paid_plan_read_error("eth_call",{"error":{"code":3,"message":"paid plans only"}})
+    assert not paid_plan_read_error("eth_call",{"error":{"code":-16401,"message":"other problem"}})
+    print("Paid-tier routing regression cases passed; no network calls.")
+
 if __name__=="__main__":
     import sys
     if sys.argv[1:]==["--self-test-tip"]:
-        tip_policy_selftest();sys.exit(0)
+        tip_policy_selftest();paid_plan_read_selftest();sys.exit(0)
     server=ThreadingHTTPServer(("127.0.0.1",4000),Handler)
     server.router=Router()
     server.serve_forever()
