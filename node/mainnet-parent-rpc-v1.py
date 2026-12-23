@@ -172,6 +172,26 @@ def read_capability(request):
         return method+(":hash" if "blockHash" in f else ":single" if a==b and a is not None else ":range")
     return method
 
+def qualified_public_read(name,request):
+    # Exact capability receipts justify these limits. Do not spend a request
+    # on a provider already shown to reject this category. Ordinary head/basic
+    # reads stay eligible and all per-provider throttling stays in force.
+    cap=read_capability(request)
+    if cap=="eth_call:historical":
+        return name in ("tenderly-archive","nodies-archive","alchemy-public","thirdweb-public")
+    if cap=="eth_getLogs:hash":
+        return name in ("tenderly-archive","nodies-archive","alchemy-public","drpc-public","1rpc")
+    if cap=="eth_getLogs:range":
+        params=request.get("params") or []
+        f=params[0] if params and isinstance(params[0],dict) else {}
+        a,b=f.get("fromBlock"),f.get("toBlock")
+        if name=="tenderly-archive":return True
+        if name=="thirdweb-public" and isinstance(a,str) and isinstance(b,str) and a.startswith("0x") and b.startswith("0x"):
+            try:return 1<=int(b,16)-int(a,16)+1<=128
+            except ValueError:return False
+        return False
+    return True
+
 def gated_read_candidates(ordered,task,now,allow_private=False):
     # Every capable public provider needs two consecutive genuine failures
     # before a private read may be considered. A busy provider is not a failure.
@@ -225,7 +245,7 @@ def archive_candidates(eligible,request,deadline):
     # Stable ordering retains rotation between qualified archive providers.
     # Other public endpoints remain fallbacks for a particular block.
     return sorted(pool,key=lambda pair:not (
-        pair[0].name in ("tenderly-archive","nodies-archive")
+        pair[0].name in ("tenderly-archive","nodies-archive","alchemy-public","thirdweb-public")
         or pair[0].kind=="blockpi"))
 
 def retryable(response):
@@ -288,7 +308,7 @@ class Endpoint:
     def price(self,r):
         m=r["method"]
         if self.read_only and m==WRITE:return None
-        if m in self.unsupported or (self.kind=="public" and read_capability(r) in self.unsupported_capabilities): return None
+        if m in self.unsupported or (self.kind=="public" and (read_capability(r) in self.unsupported_capabilities or not qualified_public_read(self.name,r))): return None
         if self.name=="nodies-archive" and m=="eth_getLogs":
             params=r.get("params") or []
             f=params[0] if params and isinstance(params[0],dict) else {}
@@ -522,6 +542,8 @@ class Router:
         for name,url in (
             ("tenderly-archive","https://arbitrum.gateway.tenderly.co"),
             ("nodies-archive","https://arb-pokt.nodies.app"),
+            ("alchemy-public","https://arb-mainnet.g.alchemy.com/public"),
+            ("thirdweb-public","https://42161.rpc.thirdweb.com"),
             ("drpc-public","https://arbitrum.drpc.org"),
             ("1rpc","https://public.1rpc.io/arb"),
             ("blockreq","https://arbitrum-one-rpc.blockreq.com/v1/rpc/public"),
