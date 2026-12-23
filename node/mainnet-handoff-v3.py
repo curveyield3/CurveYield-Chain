@@ -79,7 +79,7 @@ def heartbeat_stage(label):
             group_changed=watchdog_policy.group(prior)!=watchdog_policy.group(label)
             event={"from":prior,"to":label,"elapsed_seconds":round(now-HEARTBEAT["stage_since"],3),"epoch":now}
             events=(HEARTBEAT["stage_events"]+[event])[-256:]
-            serving=HEARTBEAT["serving"] or label=="Active local node health"
+            serving=HEARTBEAT["serving"] or label in ("Active local node health","Serving local health check")
             limit,source=watchdog_policy.budget(WATCHDOG_POLICY,HEARTBEAT["phase"],label,serving)
             if HEARTBEAT["phase"]=="activate" and watchdog_policy.group(label)=="Recover durable journal" and os.environ.get("CURVEYIELD_NATIVE_HA_MODE")=="1":
                 limit,source=3.4,"2x last successful journal stage (1.699s)"
@@ -1406,7 +1406,7 @@ def activate():
         heartbeat_update(child_height=height,child_height_epoch=time.time(),last_successful_health_epoch=time.time(),next_handoff_seconds=max(0,DISPATCH_MINUTE*60-elapsed()))
         return result
     while elapsed()<DISPATCH_MINUTE*60:
-        mainnet_wait("Active local node health",serving_health,ports=(8450,),timeout=60)
+        mainnet_wait("Serving local health check",serving_health,ports=(8450,),timeout=60)
         if time.monotonic()>=next_public_probe:
             heartbeat_stage("Verify public RPC origin")
             ready,reason=verify_public_origin()

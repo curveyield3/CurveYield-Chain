@@ -10,6 +10,8 @@ def budget(policy,phase,label,serving=False):
         return 10*multiplier,"2x/4x configured 10-second service interval"
     if name in policy["stage_seconds"]:
         return policy["stage_seconds"][name]*multiplier,"measured hard stage upper bound"
+    if name=="Serving local health check":
+        return 3*multiplier,"operator observed 3-second check; pending new measured duration"
     if name in policy["legacy_bounds_seconds"]:
         return policy["legacy_bounds_seconds"][name],"existing bounded fallback pending new successful stage measurement"
     if phase=="activate" and serving: phase="finish"
