@@ -2,7 +2,7 @@ name: Journal diagnostics offline tests
 on:
   push:
     branches: [journal-diagnostics-candidate-20261223]
-    paths: ['node/journal-failure-category-v1.py','node/test-journal-failure-category-v1.py','node/test-journal-recovery-compat-v1.py','.github/workflows/journal-diagnostics-offline.yml']
+    paths: ['node/mainnet-handoff-v3.py','node/journal-failure-category-v1.py','node/test-journal-failure-category-v1.py','node/test-journal-recovery-compat-v1.py','.github/workflows/journal-diagnostics-offline.yml']
 permissions:
   contents: read
 jobs:
