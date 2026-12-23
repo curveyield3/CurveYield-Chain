@@ -1,877 +1,1140 @@
 {
   "repository": "curveyield3/CurveYield-Chain",
   "chainId": 7333,
-  "run": "51376657090",
-  "configSha": "81fbc4eb4e77584de34432d1f21792c2890edf39",
+  "run": "51389290439",
+  "configSha": "fd6056b64e5fac2f301dfccb11160d9a32b1b751",
   "publicVerified": true,
   "events": [
     {
-      "elapsed_seconds": 0.237,
-      "epoch": 1798041901.689518,
+      "elapsed_seconds": 0.367,
+      "epoch": 1798045458.4628222,
       "from": "startup",
+      "from_key": null,
+      "phase": "init",
       "to": "init",
-      "phase": "init"
+      "to_key": "init::init#1"
     },
     {
-      "elapsed_seconds": 1.887,
-      "epoch": 1798041903.5767682,
+      "elapsed_seconds": 1.878,
+      "epoch": 1798045460.341207,
       "from": "init",
+      "from_key": "init::init#1",
+      "phase": "init",
       "to": "Arbitrum One parent routing",
-      "phase": "init"
+      "to_key": "init::Arbitrum One parent routing#1"
     },
     {
-      "elapsed_seconds": 20.313,
-      "epoch": 1798041923.889888,
+      "elapsed_seconds": 20.217,
+      "epoch": 1798045480.5578632,
       "from": "Arbitrum One parent routing",
+      "from_key": "init::Arbitrum One parent routing#1",
+      "phase": "init",
       "to": "Verify parent chain and deployment",
-      "phase": "init"
+      "to_key": "init::Verify parent chain and deployment#1"
     },
     {
-      "elapsed_seconds": 0.696,
-      "epoch": 1798041924.5856907,
+      "elapsed_seconds": 0.791,
+      "epoch": 1798045481.3488884,
       "from": "Verify parent chain and deployment",
+      "from_key": "init::Verify parent chain and deployment#1",
+      "phase": "init",
       "to": "Actual historical factory receipt",
-      "phase": "init"
+      "to_key": "init::Actual historical factory receipt#1"
     },
     {
-      "elapsed_seconds": 1.211,
-      "epoch": 1798041925.7967837,
+      "elapsed_seconds": 1.154,
+      "epoch": 1798045482.5025587,
       "from": "Actual historical factory receipt",
+      "from_key": "init::Actual historical factory receipt#1",
+      "phase": "init",
       "to": "Verify receipt-derived deployment and operational roles",
-      "phase": "init"
+      "to_key": "init::Verify receipt-derived deployment and operational roles#1"
     },
     {
-      "elapsed_seconds": 9.897,
-      "epoch": 1798041935.693984,
+      "elapsed_seconds": 9.944,
+      "epoch": 1798045492.4464276,
       "from": "Verify receipt-derived deployment and operational roles",
+      "from_key": "init::Verify receipt-derived deployment and operational roles#1",
+      "phase": "init",
       "to": "Verify independently restored checkpoint provenance",
-      "phase": "init"
+      "to_key": "init::Verify independently restored checkpoint provenance#1"
     },
     {
-      "elapsed_seconds": 4.582,
-      "epoch": 1798041940.2761953,
+      "elapsed_seconds": 3.764,
+      "epoch": 1798045496.2106545,
       "from": "Verify independently restored checkpoint provenance",
+      "from_key": "init::Verify independently restored checkpoint provenance#1",
+      "phase": "init",
       "to": "Restore independently verified clean checkpoint",
-      "phase": "init"
+      "to_key": "init::Restore independently verified clean checkpoint#1"
     },
     {
-      "elapsed_seconds": 1.639,
-      "epoch": 1798041941.9155502,
+      "elapsed_seconds": 1.538,
+      "epoch": 1798045497.7490199,
       "from": "Restore independently verified clean checkpoint",
+      "from_key": "init::Restore independently verified clean checkpoint#1",
+      "phase": "init",
       "to": "Start observer Nitro",
-      "phase": "init"
+      "to_key": "init::Start observer Nitro#1"
     },
     {
-      "elapsed_seconds": 28.168,
-      "epoch": 1798041970.0833225,
+      "elapsed_seconds": 36.174,
+      "epoch": 1798045533.9229124,
       "from": "Start observer Nitro",
+      "from_key": "init::Start observer Nitro#1",
+      "phase": "init",
       "to": "Receipt-derived mainnet observer readiness",
-      "phase": "init"
+      "to_key": "init::Receipt-derived mainnet observer readiness#1"
     },
     {
-      "elapsed_seconds": 20.04,
-      "epoch": 1798041990.1229246,
+      "elapsed_seconds": 20.036,
+      "epoch": 1798045553.9590197,
       "from": "Receipt-derived mainnet observer readiness",
+      "from_key": "init::Receipt-derived mainnet observer readiness#1",
+      "phase": "init",
       "to": "Verify restored snapshot block and roots",
-      "phase": "init"
+      "to_key": "init::Verify restored snapshot block and roots#1"
     },
     {
       "elapsed_seconds": 0.017,
-      "epoch": 1798041990.1398842,
+      "epoch": 1798045553.975877,
       "from": "Verify restored snapshot block and roots",
+      "from_key": "init::Verify restored snapshot block and roots#1",
+      "phase": "init",
       "to": "Verify restored published checkpoint against parent",
-      "phase": "init"
+      "to_key": "init::Verify restored published checkpoint against parent#1"
     },
     {
-      "elapsed_seconds": 0.128,
-      "epoch": 1798041990.267914,
+      "elapsed_seconds": 0.159,
+      "epoch": 1798045554.1353238,
       "from": "Verify restored published checkpoint against parent",
+      "from_key": "init::Verify restored published checkpoint against parent#1",
+      "phase": "init",
       "to": "Early transition published state and drained operational nonces",
-      "phase": "init"
+      "to_key": "init::Early transition published state and drained operational nonces#1"
     },
     {
-      "elapsed_seconds": 9.719,
-      "epoch": 1798041999.987186,
+      "elapsed_seconds": 9.092,
+      "epoch": 1798045563.2273438,
       "from": "Early transition published state and drained operational nonces",
+      "from_key": "init::Early transition published state and drained operational nonces#1",
+      "phase": "init",
       "to": "Capture published-only observer checkpoint",
-      "phase": "init"
+      "to_key": "init::Capture published-only observer checkpoint#1"
     },
     {
       "elapsed_seconds": 0,
-      "epoch": 1798041999.9874122,
+      "epoch": 1798045563.2276018,
       "from": "Capture published-only observer checkpoint",
+      "from_key": "init::Capture published-only observer checkpoint#1",
+      "phase": "init",
       "to": "Capture canonical cycle snapshot",
-      "phase": "init"
+      "to_key": "init::Capture canonical cycle snapshot#1"
     },
     {
-      "elapsed_seconds": 0.047,
-      "epoch": 1798042000.0343542,
+      "elapsed_seconds": 0.045,
+      "epoch": 1798045563.2724266,
       "from": "Capture canonical cycle snapshot",
+      "from_key": "init::Capture canonical cycle snapshot#1",
+      "phase": "init",
       "to": "Graceful Nitro shutdown",
-      "phase": "init"
+      "to_key": "init::Graceful Nitro shutdown#1"
     },
     {
-      "elapsed_seconds": 0.277,
-      "epoch": 1798042000.3110027,
+      "elapsed_seconds": 0.446,
+      "epoch": 1798045563.7180002,
       "from": "Graceful Nitro shutdown",
+      "from_key": "init::Graceful Nitro shutdown#1",
+      "phase": "init",
       "to": "Start observer Nitro",
-      "phase": "init"
+      "to_key": "init::Start observer Nitro#2"
     },
     {
-      "elapsed_seconds": 0.337,
-      "epoch": 1798042000.647528,
+      "elapsed_seconds": 0.378,
+      "epoch": 1798045564.0956743,
       "from": "Start observer Nitro",
+      "from_key": "init::Start observer Nitro#2",
+      "phase": "init",
       "to": "Observer checkpoint native restart",
-      "phase": "init"
+      "to_key": "init::Observer checkpoint native restart#1"
     },
     {
-      "elapsed_seconds": 20.037,
-      "epoch": 1798042020.684262,
+      "elapsed_seconds": 20.036,
+      "epoch": 1798045584.1317103,
       "from": "Observer checkpoint native restart",
+      "from_key": "init::Observer checkpoint native restart#1",
+      "phase": "init",
       "to": "Verify clean observer checkpoint after restart",
-      "phase": "init"
+      "to_key": "init::Verify clean observer checkpoint after restart#1"
     },
     {
       "from": "Verify clean observer checkpoint after restart",
+      "from_key": "init::Verify clean observer checkpoint after restart#1",
       "phase": "init",
-      "elapsed_seconds": 2.795973062515259
+      "elapsed_seconds": 2.5819895267486572
     },
     {
-      "elapsed_seconds": 0.247,
-      "epoch": 1798042028.6956613,
+      "elapsed_seconds": 0.271,
+      "epoch": 1798045591.3138862,
       "from": "startup",
+      "from_key": null,
+      "phase": "activate",
       "to": "activate",
-      "phase": "activate"
+      "to_key": "activate::activate#1"
     },
     {
       "elapsed_seconds": 0.001,
-      "epoch": 1798042028.6969008,
+      "epoch": 1798045591.3149166,
       "from": "activate",
+      "from_key": "activate::activate#1",
+      "phase": "activate",
       "to": "Graceful Nitro shutdown",
-      "phase": "activate"
+      "to_key": "activate::Graceful Nitro shutdown#1"
     },
     {
-      "elapsed_seconds": 0.167,
-      "epoch": 1798042028.8636441,
+      "elapsed_seconds": 0.365,
+      "epoch": 1798045591.6795907,
       "from": "Graceful Nitro shutdown",
+      "from_key": "activate::Graceful Nitro shutdown#1",
+      "phase": "activate",
       "to": "Verify parent chain and deployment",
-      "phase": "activate"
+      "to_key": "activate::Verify parent chain and deployment#1"
     },
     {
-      "elapsed_seconds": 0.008,
-      "epoch": 1798042028.8716116,
+      "elapsed_seconds": 0.007,
+      "epoch": 1798045591.6864212,
       "from": "Verify parent chain and deployment",
+      "from_key": "activate::Verify parent chain and deployment#1",
+      "phase": "activate",
       "to": "Actual historical factory receipt",
-      "phase": "activate"
+      "to_key": "activate::Actual historical factory receipt#1"
     },
     {
-      "elapsed_seconds": 1.236,
-      "epoch": 1798042030.1078367,
+      "elapsed_seconds": 1.179,
+      "epoch": 1798045592.8650017,
       "from": "Actual historical factory receipt",
+      "from_key": "activate::Actual historical factory receipt#1",
+      "phase": "activate",
       "to": "Verify receipt-derived deployment and operational roles",
-      "phase": "activate"
+      "to_key": "activate::Verify receipt-derived deployment and operational roles#1"
     },
     {
-      "elapsed_seconds": 11.666,
-      "epoch": 1798042041.773809,
+      "elapsed_seconds": 11.525,
+      "epoch": 1798045604.3898296,
       "from": "Verify receipt-derived deployment and operational roles",
+      "from_key": "activate::Verify receipt-derived deployment and operational roles#1",
+      "phase": "activate",
       "to": "Start active Nitro",
-      "phase": "activate"
+      "to_key": "activate::Start active Nitro#1"
     },
     {
-      "elapsed_seconds": 0.335,
-      "epoch": 1798042042.1084104,
+      "elapsed_seconds": 0.739,
+      "epoch": 1798045605.1293259,
       "from": "Start active Nitro",
+      "from_key": "activate::Start active Nitro#1",
+      "phase": "activate",
       "to": "Active authorized Nitro and BoLD readiness",
-      "phase": "activate"
+      "to_key": "activate::Active authorized Nitro and BoLD readiness#1"
     },
     {
-      "elapsed_seconds": 21.241,
-      "epoch": 1798042063.3496094,
+      "elapsed_seconds": 21.189,
+      "epoch": 1798045626.3186688,
       "from": "Active authorized Nitro and BoLD readiness",
+      "from_key": "activate::Active authorized Nitro and BoLD readiness#1",
+      "phase": "activate",
       "to": "Native sync and election before journal reconciliation",
-      "phase": "activate"
+      "to_key": "activate::Native sync and election before journal reconciliation#1"
     },
     {
-      "elapsed_seconds": 10.1,
-      "epoch": 1798042073.4495358,
+      "elapsed_seconds": 20.106,
+      "epoch": 1798045646.424951,
       "from": "Native sync and election before journal reconciliation",
+      "from_key": "activate::Native sync and election before journal reconciliation#1",
+      "phase": "activate",
       "to": "Recover durable journal",
-      "phase": "activate"
+      "to_key": "activate::Recover durable journal#1"
     },
     {
-      "elapsed_seconds": 0.018,
-      "epoch": 1798042073.4678035,
+      "elapsed_seconds": 0.004,
+      "epoch": 1798045646.429122,
       "from": "Recover durable journal",
+      "from_key": "activate::Recover durable journal#1",
+      "phase": "activate",
       "to": "Recover durable journal 0/91",
-      "phase": "activate"
+      "to_key": "activate::Recover durable journal#1"
     },
     {
-      "elapsed_seconds": 0.014,
-      "epoch": 1798042073.4817598,
+      "elapsed_seconds": 0.004,
+      "epoch": 1798045646.4329884,
       "from": "Recover durable journal 0/91",
+      "from_key": "activate::Recover durable journal#1",
+      "phase": "activate",
       "to": "Recover durable journal 1/91",
-      "phase": "activate"
+      "to_key": "activate::Recover durable journal#1"
     },
     {
       "elapsed_seconds": 0,
-      "epoch": 1798042073.4819708,
+      "epoch": 1798045646.433171,
       "from": "Recover durable journal 1/91",
+      "from_key": "activate::Recover durable journal#1",
+      "phase": "activate",
       "to": "Recover durable journal 2/91",
-      "phase": "activate"
+      "to_key": "activate::Recover durable journal#1"
     },
     {
       "elapsed_seconds": 0,
-      "epoch": 1798042073.4821005,
+      "epoch": 1798045646.4332793,
       "from": "Recover durable journal 2/91",
+      "from_key": "activate::Recover durable journal#1",
+      "phase": "activate",
       "to": "Recover durable journal 3/91",
-      "phase": "activate"
+      "to_key": "activate::Recover durable journal#1"
     },
     {
       "elapsed_seconds": 0,
-      "epoch": 1798042073.4822013,
+      "epoch": 1798045646.433383,
       "from": "Recover durable journal 3/91",
+      "from_key": "activate::Recover durable journal#1",
+      "phase": "activate",
       "to": "Recover durable journal 4/91",
-      "phase": "activate"
+      "to_key": "activate::Recover durable journal#1"
     },
     {
       "elapsed_seconds": 0,
-      "epoch": 1798042073.4822943,
+      "epoch": 1798045646.433462,
       "from": "Recover durable journal 4/91",
+      "from_key": "activate::Recover durable journal#1",
+      "phase": "activate",
       "to": "Recover durable journal 5/91",
-      "phase": "activate"
+      "to_key": "activate::Recover durable journal#1"
     },
     {
       "elapsed_seconds": 0,
-      "epoch": 1798042073.4823868,
+      "epoch": 1798045646.4335263,
       "from": "Recover durable journal 5/91",
+      "from_key": "activate::Recover durable journal#1",
+      "phase": "activate",
       "to": "Recover durable journal 6/91",
-      "phase": "activate"
+      "to_key": "activate::Recover durable journal#1"
     },
     {
       "elapsed_seconds": 0,
-      "epoch": 1798042073.4825215,
+      "epoch": 1798045646.4335864,
       "from": "Recover durable journal 6/91",
+      "from_key": "activate::Recover durable journal#1",
+      "phase": "activate",
       "to": "Recover durable journal 7/91",
-      "phase": "activate"
+      "to_key": "activate::Recover durable journal#1"
     },
     {
       "elapsed_seconds": 0,
-      "epoch": 1798042073.4826236,
+      "epoch": 1798045646.4336443,
       "from": "Recover durable journal 7/91",
+      "from_key": "activate::Recover durable journal#1",
+      "phase": "activate",
       "to": "Recover durable journal 8/91",
-      "phase": "activate"
+      "to_key": "activate::Recover durable journal#1"
     },
     {
       "elapsed_seconds": 0,
-      "epoch": 1798042073.4827135,
+      "epoch": 1798045646.4336998,
       "from": "Recover durable journal 8/91",
+      "from_key": "activate::Recover durable journal#1",
+      "phase": "activate",
       "to": "Recover durable journal 9/91",
-      "phase": "activate"
+      "to_key": "activate::Recover durable journal#1"
     },
     {
       "elapsed_seconds": 0,
-      "epoch": 1798042073.482805,
+      "epoch": 1798045646.4337566,
       "from": "Recover durable journal 9/91",
+      "from_key": "activate::Recover durable journal#1",
+      "phase": "activate",
       "to": "Recover durable journal 10/91",
-      "phase": "activate"
+      "to_key": "activate::Recover durable journal#1"
     },
     {
       "elapsed_seconds": 0,
-      "epoch": 1798042073.482908,
+      "epoch": 1798045646.4338126,
       "from": "Recover durable journal 10/91",
+      "from_key": "activate::Recover durable journal#1",
+      "phase": "activate",
       "to": "Recover durable journal 11/91",
-      "phase": "activate"
+      "to_key": "activate::Recover durable journal#1"
     },
     {
       "elapsed_seconds": 0,
-      "epoch": 1798042073.4830039,
+      "epoch": 1798045646.433869,
       "from": "Recover durable journal 11/91",
+      "from_key": "activate::Recover durable journal#1",
+      "phase": "activate",
       "to": "Recover durable journal 12/91",
-      "phase": "activate"
+      "to_key": "activate::Recover durable journal#1"
     },
     {
       "elapsed_seconds": 0,
-      "epoch": 1798042073.4830928,
+      "epoch": 1798045646.4339242,
       "from": "Recover durable journal 12/91",
+      "from_key": "activate::Recover durable journal#1",
+      "phase": "activate",
       "to": "Recover durable journal 13/91",
-      "phase": "activate"
+      "to_key": "activate::Recover durable journal#1"
     },
     {
       "elapsed_seconds": 0,
-      "epoch": 1798042073.4831817,
+      "epoch": 1798045646.4339788,
       "from": "Recover durable journal 13/91",
+      "from_key": "activate::Recover durable journal#1",
+      "phase": "activate",
       "to": "Recover durable journal 14/91",
-      "phase": "activate"
+      "to_key": "activate::Recover durable journal#1"
     },
     {
       "elapsed_seconds": 0,
-      "epoch": 1798042073.4832697,
+      "epoch": 1798045646.4340324,
       "from": "Recover durable journal 14/91",
+      "from_key": "activate::Recover durable journal#1",
+      "phase": "activate",
       "to": "Recover durable journal 15/91",
-      "phase": "activate"
+      "to_key": "activate::Recover durable journal#1"
     },
     {
       "elapsed_seconds": 0,
-      "epoch": 1798042073.4833567,
+      "epoch": 1798045646.4340858,
       "from": "Recover durable journal 15/91",
+      "from_key": "activate::Recover durable journal#1",
+      "phase": "activate",
       "to": "Recover durable journal 16/91",
-      "phase": "activate"
+      "to_key": "activate::Recover durable journal#1"
     },
     {
-      "elapsed_seconds": 0.043,
-      "epoch": 1798042073.5259798,
+      "elapsed_seconds": 0.006,
+      "epoch": 1798045646.4401073,
       "from": "Recover durable journal 16/91",
+      "from_key": "activate::Recover durable journal#1",
+      "phase": "activate",
       "to": "Recover durable journal 17/91",
-      "phase": "activate"
+      "to_key": "activate::Recover durable journal#1"
     },
     {
       "elapsed_seconds": 0,
-      "epoch": 1798042073.526186,
+      "epoch": 1798045646.440288,
       "from": "Recover durable journal 17/91",
+      "from_key": "activate::Recover durable journal#1",
+      "phase": "activate",
       "to": "Recover durable journal 18/91",
-      "phase": "activate"
+      "to_key": "activate::Recover durable journal#1"
     },
     {
       "elapsed_seconds": 0,
-      "epoch": 1798042073.5262973,
+      "epoch": 1798045646.4404137,
       "from": "Recover durable journal 18/91",
+      "from_key": "activate::Recover durable journal#1",
+      "phase": "activate",
       "to": "Recover durable journal 19/91",
-      "phase": "activate"
+      "to_key": "activate::Recover durable journal#1"
     },
     {
       "elapsed_seconds": 0,
-      "epoch": 1798042073.5263956,
+      "epoch": 1798045646.4405012,
       "from": "Recover durable journal 19/91",
+      "from_key": "activate::Recover durable journal#1",
+      "phase": "activate",
       "to": "Recover durable journal 20/91",
-      "phase": "activate"
+      "to_key": "activate::Recover durable journal#1"
     },
     {
       "elapsed_seconds": 0,
-      "epoch": 1798042073.526518,
+      "epoch": 1798045646.4405863,
       "from": "Recover durable journal 20/91",
+      "from_key": "activate::Recover durable journal#1",
+      "phase": "activate",
       "to": "Recover durable journal 21/91",
-      "phase": "activate"
+      "to_key": "activate::Recover durable journal#1"
     },
     {
       "elapsed_seconds": 0,
-      "epoch": 1798042073.5266154,
+      "epoch": 1798045646.4406574,
       "from": "Recover durable journal 21/91",
+      "from_key": "activate::Recover durable journal#1",
+      "phase": "activate",
       "to": "Recover durable journal 22/91",
-      "phase": "activate"
+      "to_key": "activate::Recover durable journal#1"
     },
     {
       "elapsed_seconds": 0,
-      "epoch": 1798042073.526706,
+      "epoch": 1798045646.4407241,
       "from": "Recover durable journal 22/91",
+      "from_key": "activate::Recover durable journal#1",
+      "phase": "activate",
       "to": "Recover durable journal 23/91",
-      "phase": "activate"
+      "to_key": "activate::Recover durable journal#1"
     },
     {
       "elapsed_seconds": 0,
-      "epoch": 1798042073.5268028,
+      "epoch": 1798045646.4407904,
       "from": "Recover durable journal 23/91",
+      "from_key": "activate::Recover durable journal#1",
+      "phase": "activate",
       "to": "Recover durable journal 24/91",
-      "phase": "activate"
+      "to_key": "activate::Recover durable journal#1"
     },
     {
       "elapsed_seconds": 0,
-      "epoch": 1798042073.526892,
+      "epoch": 1798045646.4408689,
       "from": "Recover durable journal 24/91",
+      "from_key": "activate::Recover durable journal#1",
+      "phase": "activate",
       "to": "Recover durable journal 25/91",
-      "phase": "activate"
+      "to_key": "activate::Recover durable journal#1"
     },
     {
       "elapsed_seconds": 0,
-      "epoch": 1798042073.526978,
+      "epoch": 1798045646.4409287,
       "from": "Recover durable journal 25/91",
+      "from_key": "activate::Recover durable journal#1",
+      "phase": "activate",
       "to": "Recover durable journal 26/91",
-      "phase": "activate"
+      "to_key": "activate::Recover durable journal#1"
     },
     {
       "elapsed_seconds": 0,
-      "epoch": 1798042073.5270658,
+      "epoch": 1798045646.4409862,
       "from": "Recover durable journal 26/91",
+      "from_key": "activate::Recover durable journal#1",
+      "phase": "activate",
       "to": "Recover durable journal 27/91",
-      "phase": "activate"
+      "to_key": "activate::Recover durable journal#1"
     },
     {
       "elapsed_seconds": 0,
-      "epoch": 1798042073.5271518,
+      "epoch": 1798045646.4410408,
       "from": "Recover durable journal 27/91",
+      "from_key": "activate::Recover durable journal#1",
+      "phase": "activate",
       "to": "Recover durable journal 28/91",
-      "phase": "activate"
+      "to_key": "activate::Recover durable journal#1"
     },
     {
       "elapsed_seconds": 0,
-      "epoch": 1798042073.5272424,
+      "epoch": 1798045646.4410923,
       "from": "Recover durable journal 28/91",
+      "from_key": "activate::Recover durable journal#1",
+      "phase": "activate",
       "to": "Recover durable journal 29/91",
-      "phase": "activate"
+      "to_key": "activate::Recover durable journal#1"
     },
     {
       "elapsed_seconds": 0,
-      "epoch": 1798042073.5273297,
+      "epoch": 1798045646.441139,
       "from": "Recover durable journal 29/91",
+      "from_key": "activate::Recover durable journal#1",
+      "phase": "activate",
       "to": "Recover durable journal 30/91",
-      "phase": "activate"
+      "to_key": "activate::Recover durable journal#1"
     },
     {
       "elapsed_seconds": 0,
-      "epoch": 1798042073.5274177,
+      "epoch": 1798045646.4411786,
       "from": "Recover durable journal 30/91",
+      "from_key": "activate::Recover durable journal#1",
+      "phase": "activate",
       "to": "Recover durable journal 31/91",
-      "phase": "activate"
+      "to_key": "activate::Recover durable journal#1"
     },
     {
       "elapsed_seconds": 0,
-      "epoch": 1798042073.5275295,
+      "epoch": 1798045646.4412167,
       "from": "Recover durable journal 31/91",
+      "from_key": "activate::Recover durable journal#1",
+      "phase": "activate",
       "to": "Recover durable journal 32/91",
-      "phase": "activate"
+      "to_key": "activate::Recover durable journal#1"
     },
     {
-      "elapsed_seconds": 0.013,
-      "epoch": 1798042073.5404027,
+      "elapsed_seconds": 0.003,
+      "epoch": 1798045646.4446657,
       "from": "Recover durable journal 32/91",
+      "from_key": "activate::Recover durable journal#1",
+      "phase": "activate",
       "to": "Recover durable journal 33/91",
-      "phase": "activate"
+      "to_key": "activate::Recover durable journal#1"
     },
     {
       "elapsed_seconds": 0,
-      "epoch": 1798042073.540598,
+      "epoch": 1798045646.4448082,
       "from": "Recover durable journal 33/91",
+      "from_key": "activate::Recover durable journal#1",
+      "phase": "activate",
       "to": "Recover durable journal 34/91",
-      "phase": "activate"
+      "to_key": "activate::Recover durable journal#1"
     },
     {
       "elapsed_seconds": 0,
-      "epoch": 1798042073.5407069,
+      "epoch": 1798045646.4448977,
       "from": "Recover durable journal 34/91",
+      "from_key": "activate::Recover durable journal#1",
+      "phase": "activate",
       "to": "Recover durable journal 35/91",
-      "phase": "activate"
+      "to_key": "activate::Recover durable journal#1"
     },
     {
       "elapsed_seconds": 0,
-      "epoch": 1798042073.5408106,
+      "epoch": 1798045646.4449728,
       "from": "Recover durable journal 35/91",
+      "from_key": "activate::Recover durable journal#1",
+      "phase": "activate",
       "to": "Recover durable journal 36/91",
-      "phase": "activate"
+      "to_key": "activate::Recover durable journal#1"
     },
     {
       "elapsed_seconds": 0,
-      "epoch": 1798042073.5409057,
+      "epoch": 1798045646.445042,
       "from": "Recover durable journal 36/91",
+      "from_key": "activate::Recover durable journal#1",
+      "phase": "activate",
       "to": "Recover durable journal 37/91",
-      "phase": "activate"
+      "to_key": "activate::Recover durable journal#1"
     },
     {
       "elapsed_seconds": 0,
-      "epoch": 1798042073.5409966,
+      "epoch": 1798045646.445115,
       "from": "Recover durable journal 37/91",
+      "from_key": "activate::Recover durable journal#1",
+      "phase": "activate",
       "to": "Recover durable journal 38/91",
-      "phase": "activate"
+      "to_key": "activate::Recover durable journal#1"
     },
     {
       "elapsed_seconds": 0,
-      "epoch": 1798042073.5410852,
+      "epoch": 1798045646.4451835,
       "from": "Recover durable journal 38/91",
+      "from_key": "activate::Recover durable journal#1",
+      "phase": "activate",
       "to": "Recover durable journal 39/91",
-      "phase": "activate"
+      "to_key": "activate::Recover durable journal#1"
     },
     {
       "elapsed_seconds": 0,
-      "epoch": 1798042073.541175,
+      "epoch": 1798045646.4452472,
       "from": "Recover durable journal 39/91",
+      "from_key": "activate::Recover durable journal#1",
+      "phase": "activate",
       "to": "Recover durable journal 40/91",
-      "phase": "activate"
+      "to_key": "activate::Recover durable journal#1"
     },
     {
       "elapsed_seconds": 0,
-      "epoch": 1798042073.5412645,
+      "epoch": 1798045646.4453099,
       "from": "Recover durable journal 40/91",
+      "from_key": "activate::Recover durable journal#1",
+      "phase": "activate",
       "to": "Recover durable journal 41/91",
-      "phase": "activate"
+      "to_key": "activate::Recover durable journal#1"
     },
     {
       "elapsed_seconds": 0,
-      "epoch": 1798042073.5413535,
+      "epoch": 1798045646.4454005,
       "from": "Recover durable journal 41/91",
+      "from_key": "activate::Recover durable journal#1",
+      "phase": "activate",
       "to": "Recover durable journal 42/91",
-      "phase": "activate"
+      "to_key": "activate::Recover durable journal#1"
     },
     {
       "elapsed_seconds": 0,
-      "epoch": 1798042073.5414414,
+      "epoch": 1798045646.4454746,
       "from": "Recover durable journal 42/91",
+      "from_key": "activate::Recover durable journal#1",
+      "phase": "activate",
       "to": "Recover durable journal 43/91",
-      "phase": "activate"
+      "to_key": "activate::Recover durable journal#1"
     },
     {
       "elapsed_seconds": 0,
-      "epoch": 1798042073.541559,
+      "epoch": 1798045646.4455388,
       "from": "Recover durable journal 43/91",
+      "from_key": "activate::Recover durable journal#1",
+      "phase": "activate",
       "to": "Recover durable journal 44/91",
-      "phase": "activate"
+      "to_key": "activate::Recover durable journal#1"
     },
     {
       "elapsed_seconds": 0,
-      "epoch": 1798042073.5416489,
+      "epoch": 1798045646.4456005,
       "from": "Recover durable journal 44/91",
+      "from_key": "activate::Recover durable journal#1",
+      "phase": "activate",
       "to": "Recover durable journal 45/91",
-      "phase": "activate"
+      "to_key": "activate::Recover durable journal#1"
     },
     {
       "elapsed_seconds": 0,
-      "epoch": 1798042073.5417368,
+      "epoch": 1798045646.445662,
       "from": "Recover durable journal 45/91",
+      "from_key": "activate::Recover durable journal#1",
+      "phase": "activate",
       "to": "Recover durable journal 46/91",
-      "phase": "activate"
+      "to_key": "activate::Recover durable journal#1"
     },
     {
       "elapsed_seconds": 0,
-      "epoch": 1798042073.5418227,
+      "epoch": 1798045646.445722,
       "from": "Recover durable journal 46/91",
+      "from_key": "activate::Recover durable journal#1",
+      "phase": "activate",
       "to": "Recover durable journal 47/91",
-      "phase": "activate"
+      "to_key": "activate::Recover durable journal#1"
     },
     {
       "elapsed_seconds": 0,
-      "epoch": 1798042073.5419102,
+      "epoch": 1798045646.4457839,
       "from": "Recover durable journal 47/91",
+      "from_key": "activate::Recover durable journal#1",
+      "phase": "activate",
       "to": "Recover durable journal 48/91",
-      "phase": "activate"
+      "to_key": "activate::Recover durable journal#1"
     },
     {
-      "elapsed_seconds": 0.016,
-      "epoch": 1798042073.5575492,
+      "elapsed_seconds": 0.003,
+      "epoch": 1798045646.4489567,
       "from": "Recover durable journal 48/91",
+      "from_key": "activate::Recover durable journal#1",
+      "phase": "activate",
       "to": "Recover durable journal 49/91",
-      "phase": "activate"
+      "to_key": "activate::Recover durable journal#1"
     },
     {
       "elapsed_seconds": 0,
-      "epoch": 1798042073.5578742,
+      "epoch": 1798045646.449081,
       "from": "Recover durable journal 49/91",
+      "from_key": "activate::Recover durable journal#1",
+      "phase": "activate",
       "to": "Recover durable journal 50/91",
-      "phase": "activate"
+      "to_key": "activate::Recover durable journal#1"
     },
     {
       "elapsed_seconds": 0,
-      "epoch": 1798042073.5579896,
+      "epoch": 1798045646.4491649,
       "from": "Recover durable journal 50/91",
+      "from_key": "activate::Recover durable journal#1",
+      "phase": "activate",
       "to": "Recover durable journal 51/91",
-      "phase": "activate"
+      "to_key": "activate::Recover durable journal#1"
     },
     {
       "elapsed_seconds": 0,
-      "epoch": 1798042073.5580873,
+      "epoch": 1798045646.449237,
       "from": "Recover durable journal 51/91",
+      "from_key": "activate::Recover durable journal#1",
+      "phase": "activate",
       "to": "Recover durable journal 52/91",
-      "phase": "activate"
+      "to_key": "activate::Recover durable journal#1"
     },
     {
       "elapsed_seconds": 0,
-      "epoch": 1798042073.5581813,
+      "epoch": 1798045646.4493034,
       "from": "Recover durable journal 52/91",
+      "from_key": "activate::Recover durable journal#1",
+      "phase": "activate",
       "to": "Recover durable journal 53/91",
-      "phase": "activate"
+      "to_key": "activate::Recover durable journal#1"
     },
     {
       "elapsed_seconds": 0,
-      "epoch": 1798042073.5582736,
+      "epoch": 1798045646.4493852,
       "from": "Recover durable journal 53/91",
+      "from_key": "activate::Recover durable journal#1",
+      "phase": "activate",
       "to": "Recover durable journal 54/91",
-      "phase": "activate"
+      "to_key": "activate::Recover durable journal#1"
     },
     {
       "elapsed_seconds": 0,
-      "epoch": 1798042073.558362,
+      "epoch": 1798045646.449462,
       "from": "Recover durable journal 54/91",
+      "from_key": "activate::Recover durable journal#1",
+      "phase": "activate",
       "to": "Recover durable journal 55/91",
-      "phase": "activate"
+      "to_key": "activate::Recover durable journal#1"
     },
     {
       "elapsed_seconds": 0,
-      "epoch": 1798042073.5584505,
+      "epoch": 1798045646.4495332,
       "from": "Recover durable journal 55/91",
+      "from_key": "activate::Recover durable journal#1",
+      "phase": "activate",
       "to": "Recover durable journal 56/91",
-      "phase": "activate"
+      "to_key": "activate::Recover durable journal#1"
     },
     {
       "elapsed_seconds": 0,
-      "epoch": 1798042073.5585692,
+      "epoch": 1798045646.4495966,
       "from": "Recover durable journal 56/91",
+      "from_key": "activate::Recover durable journal#1",
+      "phase": "activate",
       "to": "Recover durable journal 57/91",
-      "phase": "activate"
+      "to_key": "activate::Recover durable journal#1"
     },
     {
       "elapsed_seconds": 0,
-      "epoch": 1798042073.558658,
+      "epoch": 1798045646.449659,
       "from": "Recover durable journal 57/91",
+      "from_key": "activate::Recover durable journal#1",
+      "phase": "activate",
       "to": "Recover durable journal 58/91",
-      "phase": "activate"
+      "to_key": "activate::Recover durable journal#1"
     },
     {
       "elapsed_seconds": 0,
-      "epoch": 1798042073.5587456,
+      "epoch": 1798045646.4497218,
       "from": "Recover durable journal 58/91",
+      "from_key": "activate::Recover durable journal#1",
+      "phase": "activate",
       "to": "Recover durable journal 59/91",
-      "phase": "activate"
+      "to_key": "activate::Recover durable journal#1"
     },
     {
       "elapsed_seconds": 0,
-      "epoch": 1798042073.5588343,
+      "epoch": 1798045646.4497833,
       "from": "Recover durable journal 59/91",
+      "from_key": "activate::Recover durable journal#1",
+      "phase": "activate",
       "to": "Recover durable journal 60/91",
-      "phase": "activate"
+      "to_key": "activate::Recover durable journal#1"
     },
     {
       "elapsed_seconds": 0,
-      "epoch": 1798042073.5589209,
+      "epoch": 1798045646.4498441,
       "from": "Recover durable journal 60/91",
+      "from_key": "activate::Recover durable journal#1",
+      "phase": "activate",
       "to": "Recover durable journal 61/91",
-      "phase": "activate"
+      "to_key": "activate::Recover durable journal#1"
     },
     {
       "elapsed_seconds": 0,
-      "epoch": 1798042073.5590076,
+      "epoch": 1798045646.4499056,
       "from": "Recover durable journal 61/91",
+      "from_key": "activate::Recover durable journal#1",
+      "phase": "activate",
       "to": "Recover durable journal 62/91",
-      "phase": "activate"
+      "to_key": "activate::Recover durable journal#1"
     },
     {
       "elapsed_seconds": 0,
-      "epoch": 1798042073.5590937,
+      "epoch": 1798045646.4499679,
       "from": "Recover durable journal 62/91",
+      "from_key": "activate::Recover durable journal#1",
+      "phase": "activate",
       "to": "Recover durable journal 63/91",
-      "phase": "activate"
+      "to_key": "activate::Recover durable journal#1"
     },
     {
       "elapsed_seconds": 0,
-      "epoch": 1798042073.5591812,
+      "epoch": 1798045646.4500344,
       "from": "Recover durable journal 63/91",
+      "from_key": "activate::Recover durable journal#1",
+      "phase": "activate",
       "to": "Recover durable journal 64/91",
-      "phase": "activate"
+      "to_key": "activate::Recover durable journal#1"
     },
     {
-      "elapsed_seconds": 0.024,
-      "epoch": 1798042073.5833445,
+      "elapsed_seconds": 0.004,
+      "epoch": 1798045646.4542496,
       "from": "Recover durable journal 64/91",
+      "from_key": "activate::Recover durable journal#1",
+      "phase": "activate",
       "to": "Recover durable journal 65/91",
-      "phase": "activate"
+      "to_key": "activate::Recover durable journal#1"
     },
     {
       "elapsed_seconds": 0,
-      "epoch": 1798042073.58355,
+      "epoch": 1798045646.4544222,
       "from": "Recover durable journal 65/91",
+      "from_key": "activate::Recover durable journal#1",
+      "phase": "activate",
       "to": "Recover durable journal 66/91",
-      "phase": "activate"
+      "to_key": "activate::Recover durable journal#1"
     },
     {
       "elapsed_seconds": 0,
-      "epoch": 1798042073.5836642,
+      "epoch": 1798045646.4545047,
       "from": "Recover durable journal 66/91",
+      "from_key": "activate::Recover durable journal#1",
+      "phase": "activate",
       "to": "Recover durable journal 67/91",
-      "phase": "activate"
+      "to_key": "activate::Recover durable journal#1"
     },
     {
       "elapsed_seconds": 0,
-      "epoch": 1798042073.5837731,
+      "epoch": 1798045646.4545722,
       "from": "Recover durable journal 67/91",
+      "from_key": "activate::Recover durable journal#1",
+      "phase": "activate",
       "to": "Recover durable journal 68/91",
-      "phase": "activate"
+      "to_key": "activate::Recover durable journal#1"
     },
     {
       "elapsed_seconds": 0,
-      "epoch": 1798042073.5838704,
+      "epoch": 1798045646.4546292,
       "from": "Recover durable journal 68/91",
+      "from_key": "activate::Recover durable journal#1",
+      "phase": "activate",
       "to": "Recover durable journal 69/91",
-      "phase": "activate"
+      "to_key": "activate::Recover durable journal#1"
     },
     {
       "elapsed_seconds": 0,
-      "epoch": 1798042073.583962,
+      "epoch": 1798045646.4546833,
       "from": "Recover durable journal 69/91",
+      "from_key": "activate::Recover durable journal#1",
+      "phase": "activate",
       "to": "Recover durable journal 70/91",
-      "phase": "activate"
+      "to_key": "activate::Recover durable journal#1"
     },
     {
       "elapsed_seconds": 0,
-      "epoch": 1798042073.5840528,
+      "epoch": 1798045646.4547365,
       "from": "Recover durable journal 70/91",
+      "from_key": "activate::Recover durable journal#1",
+      "phase": "activate",
       "to": "Recover durable journal 71/91",
-      "phase": "activate"
+      "to_key": "activate::Recover durable journal#1"
     },
     {
       "elapsed_seconds": 0,
-      "epoch": 1798042073.5841434,
+      "epoch": 1798045646.454797,
       "from": "Recover durable journal 71/91",
+      "from_key": "activate::Recover durable journal#1",
+      "phase": "activate",
       "to": "Recover durable journal 72/91",
-      "phase": "activate"
+      "to_key": "activate::Recover durable journal#1"
     },
     {
       "elapsed_seconds": 0,
-      "epoch": 1798042073.5842323,
+      "epoch": 1798045646.4548512,
       "from": "Recover durable journal 72/91",
+      "from_key": "activate::Recover durable journal#1",
+      "phase": "activate",
       "to": "Recover durable journal 73/91",
-      "phase": "activate"
+      "to_key": "activate::Recover durable journal#1"
     },
     {
       "elapsed_seconds": 0,
-      "epoch": 1798042073.5843225,
+      "epoch": 1798045646.4549031,
       "from": "Recover durable journal 73/91",
+      "from_key": "activate::Recover durable journal#1",
+      "phase": "activate",
       "to": "Recover durable journal 74/91",
-      "phase": "activate"
+      "to_key": "activate::Recover durable journal#1"
     },
     {
       "elapsed_seconds": 0,
-      "epoch": 1798042073.5844173,
+      "epoch": 1798045646.4549544,
       "from": "Recover durable journal 74/91",
+      "from_key": "activate::Recover durable journal#1",
+      "phase": "activate",
       "to": "Recover durable journal 75/91",
-      "phase": "activate"
+      "to_key": "activate::Recover durable journal#1"
     },
     {
       "elapsed_seconds": 0,
-      "epoch": 1798042073.5845366,
+      "epoch": 1798045646.4550064,
       "from": "Recover durable journal 75/91",
+      "from_key": "activate::Recover durable journal#1",
+      "phase": "activate",
       "to": "Recover durable journal 76/91",
-      "phase": "activate"
+      "to_key": "activate::Recover durable journal#1"
     },
     {
       "elapsed_seconds": 0,
-      "epoch": 1798042073.5846267,
+      "epoch": 1798045646.455071,
       "from": "Recover durable journal 76/91",
+      "from_key": "activate::Recover durable journal#1",
+      "phase": "activate",
       "to": "Recover durable journal 77/91",
-      "phase": "activate"
+      "to_key": "activate::Recover durable journal#1"
     },
     {
       "elapsed_seconds": 0,
-      "epoch": 1798042073.5847158,
+      "epoch": 1798045646.455129,
       "from": "Recover durable journal 77/91",
+      "from_key": "activate::Recover durable journal#1",
+      "phase": "activate",
       "to": "Recover durable journal 78/91",
-      "phase": "activate"
+      "to_key": "activate::Recover durable journal#1"
     },
     {
       "elapsed_seconds": 0,
-      "epoch": 1798042073.5848033,
+      "epoch": 1798045646.4551945,
       "from": "Recover durable journal 78/91",
+      "from_key": "activate::Recover durable journal#1",
+      "phase": "activate",
       "to": "Recover durable journal 79/91",
-      "phase": "activate"
+      "to_key": "activate::Recover durable journal#1"
     },
     {
       "elapsed_seconds": 0,
-      "epoch": 1798042073.5848904,
+      "epoch": 1798045646.455268,
       "from": "Recover durable journal 79/91",
+      "from_key": "activate::Recover durable journal#1",
+      "phase": "activate",
       "to": "Recover durable journal 80/91",
-      "phase": "activate"
+      "to_key": "activate::Recover durable journal#1"
     },
     {
-      "elapsed_seconds": 0.025,
-      "epoch": 1798042073.6094828,
+      "elapsed_seconds": 0.004,
+      "epoch": 1798045646.4590282,
       "from": "Recover durable journal 80/91",
+      "from_key": "activate::Recover durable journal#1",
+      "phase": "activate",
       "to": "Recover durable journal 81/91",
-      "phase": "activate"
+      "to_key": "activate::Recover durable journal#1"
     },
     {
       "elapsed_seconds": 0,
-      "epoch": 1798042073.609676,
+      "epoch": 1798045646.459216,
       "from": "Recover durable journal 81/91",
+      "from_key": "activate::Recover durable journal#1",
+      "phase": "activate",
       "to": "Recover durable journal 82/91",
-      "phase": "activate"
+      "to_key": "activate::Recover durable journal#1"
     },
     {
       "elapsed_seconds": 0,
-      "epoch": 1798042073.6097858,
+      "epoch": 1798045646.4593022,
       "from": "Recover durable journal 82/91",
+      "from_key": "activate::Recover durable journal#1",
+      "phase": "activate",
       "to": "Recover durable journal 83/91",
-      "phase": "activate"
+      "to_key": "activate::Recover durable journal#1"
     },
     {
       "elapsed_seconds": 0,
-      "epoch": 1798042073.6099057,
+      "epoch": 1798045646.459393,
       "from": "Recover durable journal 83/91",
+      "from_key": "activate::Recover durable journal#1",
+      "phase": "activate",
       "to": "Recover durable journal 84/91",
-      "phase": "activate"
+      "to_key": "activate::Recover durable journal#1"
     },
     {
       "elapsed_seconds": 0,
-      "epoch": 1798042073.609998,
+      "epoch": 1798045646.4594767,
       "from": "Recover durable journal 84/91",
+      "from_key": "activate::Recover durable journal#1",
+      "phase": "activate",
       "to": "Recover durable journal 85/91",
-      "phase": "activate"
+      "to_key": "activate::Recover durable journal#1"
     },
     {
       "elapsed_seconds": 0,
-      "epoch": 1798042073.6100898,
+      "epoch": 1798045646.459546,
       "from": "Recover durable journal 85/91",
+      "from_key": "activate::Recover durable journal#1",
+      "phase": "activate",
       "to": "Recover durable journal 86/91",
-      "phase": "activate"
+      "to_key": "activate::Recover durable journal#1"
     },
     {
       "elapsed_seconds": 0,
-      "epoch": 1798042073.6101804,
+      "epoch": 1798045646.4596114,
       "from": "Recover durable journal 86/91",
+      "from_key": "activate::Recover durable journal#1",
+      "phase": "activate",
       "to": "Recover durable journal 87/91",
-      "phase": "activate"
+      "to_key": "activate::Recover durable journal#1"
     },
     {
       "elapsed_seconds": 0,
-      "epoch": 1798042073.6102705,
+      "epoch": 1798045646.4596765,
       "from": "Recover durable journal 87/91",
+      "from_key": "activate::Recover durable journal#1",
+      "phase": "activate",
       "to": "Recover durable journal 88/91",
-      "phase": "activate"
+      "to_key": "activate::Recover durable journal#1"
     },
     {
       "elapsed_seconds": 0,
-      "epoch": 1798042073.6103604,
+      "epoch": 1798045646.4597483,
       "from": "Recover durable journal 88/91",
+      "from_key": "activate::Recover durable journal#1",
+      "phase": "activate",
       "to": "Recover durable journal 89/91",
-      "phase": "activate"
+      "to_key": "activate::Recover durable journal#1"
     },
     {
       "elapsed_seconds": 0,
-      "epoch": 1798042073.61045,
+      "epoch": 1798045646.4598136,
       "from": "Recover durable journal 89/91",
+      "from_key": "activate::Recover durable journal#1",
+      "phase": "activate",
       "to": "Recover durable journal 90/91",
-      "phase": "activate"
+      "to_key": "activate::Recover durable journal#1"
     },
     {
       "elapsed_seconds": 0,
-      "epoch": 1798042073.610566,
+      "epoch": 1798045646.459871,
       "from": "Recover durable journal 90/91",
+      "from_key": "activate::Recover durable journal#1",
+      "phase": "activate",
       "to": "Recover durable journal 91/91",
-      "phase": "activate"
+      "to_key": "activate::Recover durable journal#1"
     },
     {
       "elapsed_seconds": 0,
-      "epoch": 1798042073.6106796,
+      "epoch": 1798045646.459958,
       "from": "Recover durable journal 91/91",
+      "from_key": "activate::Recover durable journal#1",
+      "phase": "activate",
       "to": "Journal reconciliation complete",
-      "phase": "activate"
+      "to_key": "activate::Journal reconciliation complete#1"
     },
     {
-      "elapsed_seconds": 4.6,
-      "epoch": 1798042078.2102993,
+      "elapsed_seconds": 2.351,
+      "epoch": 1798045648.8105001,
       "from": "Journal reconciliation complete",
+      "from_key": "activate::Journal reconciliation complete#1",
+      "phase": "activate",
       "to": "Start public RPC origin",
-      "phase": "activate"
+      "to_key": "activate::Start public RPC origin#1"
     },
     {
-      "elapsed_seconds": 0.036,
-      "epoch": 1798042078.2458138,
+      "elapsed_seconds": 0.028,
+      "epoch": 1798045648.8386047,
       "from": "Start public RPC origin",
-      "to": "Active local node health",
-      "phase": "activate"
+      "from_key": "activate::Start public RPC origin#1",
+      "phase": "activate",
+      "to": "Serving local health check",
+      "to_key": "activate::Serving local health check#1"
+    },
+    {
+      "elapsed_seconds": 0.02,
+      "epoch": 1798045648.8587666,
+      "from": "Serving local health check",
+      "from_key": "activate::Serving local health check#1",
+      "phase": "activate",
+      "to": "Verify public RPC origin",
+      "to_key": "activate::Verify public RPC origin#1"
+    },
+    {
+      "elapsed_seconds": 1.697,
+      "epoch": 1798045650.5557554,
+      "from": "Verify public RPC origin",
+      "from_key": "activate::Verify public RPC origin#1",
+      "phase": "activate",
+      "to": "Scheduled node serving interval",
+      "to_key": "activate::Scheduled node serving interval#1"
     }
   ],
   "phase_seconds": {
-    "init": 121.79072213172913,
-    "activate": 49.55016016960144
+    "init": 128.25088214874268,
+    "activate": 59.24187397956848
   },
   "provenance": {
-    "source": "durable successful initial phase and serving heartbeat; independently verified public eth_blockNumber 153, chain 7333",
-    "sourceInit": "mainnet-phase-init-success-51376657090.json",
-    "sourceHeartbeat": "mainnet-heartbeat-51376657090-activate-1798042388745036785.json"
+    "source": "Durable successful init and native serving heartbeat; independently verified public chain 7333/block 153 during handback",
+    "sourceInit": "mainnet-phase-init-success-51389290439.json",
+    "sourceHeartbeat": "mainnet-heartbeat-51389290439-activate-1798045711353954779.json"
   }
 }
