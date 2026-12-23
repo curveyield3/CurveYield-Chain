@@ -116,6 +116,23 @@ def quota_error(response):
     msg=str(err.get("message","")).lower()
     return any(x in msg for x in ("monthly free request limit","monthly request quota","monthly quota","monthly limit","quota exhausted","quota exceeded","credits exhausted","insufficient credits","request units exhausted"))
 
+def archive_error(response):
+    err=response.get("error") or {}
+    msg=str(err.get("message","")).lower()
+    return any(x in msg for x in ("archive","historical state","missing trie node","missing historical data","historical data"))
+
+def historical_call(request):
+    params=request.get("params") or []
+    return (request.get("method")=="eth_call" and len(params)>=2
+            and isinstance(params[1],str) and bool(re.fullmatch(r"0x[0-9a-fA-F]+",params[1])))
+
+def archive_candidates(eligible,request,deadline):
+    if not historical_call(request):return eligible
+    archives=[(p,cost) for p,cost in eligible
+              if (p.name=="tenderly-archive" or p.kind=="blockpi")
+              and max(p.cool,p.next_send)<deadline-1]
+    return sorted(archives,key=lambda pair:pair[0].name!="tenderly-archive") if archives else eligible
+
 def retryable(response):
     err=response.get("error") or {}
     msg=str(err.get("message","")).lower()
@@ -133,8 +150,9 @@ def size_multiplier(method, size):
     return max(1,(size+threshold-1)//threshold)
 
 class Endpoint:
-    def __init__(self,name,url,kind,primary=True):
+    def __init__(self,name,url,kind,primary=True,read_only=False):
         self.name,self.url,self.kind,self.primary=name,url,kind,primary
+        self.read_only=read_only
         self.calls,self.units,self.batch=(
             (8 if SLOT==1 else 7,1500,750) if kind=="blockpi" else
             (9,180,2) if kind=="drpc" else (2,2,1))
@@ -170,6 +188,7 @@ class Endpoint:
 
     def price(self,r):
         m=r["method"]
+        if self.read_only and m==WRITE:return None
         if m in self.unsupported: return None
         if self.kind=="drpc":
             # The Arbitrum dRPC reference documents the block-number form.
@@ -378,6 +397,18 @@ class Router:
             if identity in seen: continue
             seen.add(identity)
             self.endpoints.append(Endpoint(name,url,kind,primary))
+        # Independently tested public parent read endpoints. Tenderly alone
+        # passed the historical inbox state call in the nine-provider probe.
+        # They must never receive signed parent transaction envelopes.
+        for name,url in (
+            ("tenderly-archive","https://arbitrum.gateway.tenderly.co"),
+            ("drpc-public","https://arbitrum.drpc.org"),
+            ("1rpc","https://public.1rpc.io/arb"),
+            ("blockreq","https://arbitrum-one-rpc.blockreq.com/v1/rpc/public"),
+        ):
+            if url.rstrip("/") not in seen:
+                seen.add(url.rstrip("/"))
+                self.endpoints.append(Endpoint(name,url,"public",False,read_only=True))
         self.cursor=0
         self.last_summary=time.monotonic()
         self.pending=[]
@@ -567,7 +598,7 @@ class Router:
                     chosen=None
                     # Alternate reads across all eligible providers, including publicnode.
                     # Keep existing write ordering and exact signed-byte handling.
-                    candidates=sorted(eligible,key=lambda pair:not pair[0].primary) if t.request["method"]==WRITE else eligible
+                    candidates=sorted(eligible,key=lambda pair:not pair[0].primary) if t.request["method"]==WRITE else archive_candidates(eligible,t.request,t.until)
                     for p,cost in candidates:
                         if p.busy or now<max(p.cool,p.next_send): continue
                         calls,units=p.remaining(now)
@@ -673,7 +704,7 @@ class Router:
                 t.last=r or reply(t.original,-32002,"Parent upstream unavailable")
                 if r is None or (r.get("error") or {}).get("code") not in (-32601,-32602):
                     t.transient_seen=True
-                if r is not None and (r.get("error") or {}).get("code")==-32601:
+                if r is not None and (r.get("error") or {}).get("code")==-32601 and not archive_error(r):
                     p.unsupported.add(t.request["method"])
                 # A read gets at most one attempt at each provider per request.
                 # Preserve the existing same-bytes write retry policy.
