@@ -254,10 +254,18 @@ def paid_plan_read_error(method,response):
     return (method=="eth_call" and err.get("code") in (-16401,"-16401")
             and "paid plans only" in str(err.get("message","")).lower())
 
+def unsupported_eth_call(response):
+    # Provider -32000 capability response observed during live rollout.
+    # A contract revert (including its data) is not a provider capability fault.
+    err=(response or {}).get("error") or {}
+    msg=str(err.get("message","")).strip().lower()
+    return (err.get("code") in (-32000,"-32000") and not err.get("data")
+            and re.fullmatch(r"(?:the )?method eth_call (?:is )?not supported[.!]?",msg) is not None)
+
 def retryable(response):
     err=response.get("error") or {}
     msg=str(err.get("message","")).lower()
-    return rate_error(response) or err.get("code") in (-32601,-32602,-32603,-32002) or any(x in msg for x in (
+    return rate_error(response) or unsupported_eth_call(response) or err.get("code") in (-32601,-32602,-32603,-32002) or any(x in msg for x in (
         "method not supported","method not available","method disabled","methoddisabled",
         "archive","historical state","missing trie node","missing historical data",
         "block range","blockrange","logsargvlimit","response size","response too large",
@@ -968,7 +976,7 @@ class Router:
                 t.last=r or reply(t.original,-32002,"Parent upstream unavailable")
                 if r is None or (r.get("error") or {}).get("code") not in (-32601,-32602):
                     t.transient_seen=True
-                if r is not None and (r.get("error") or {}).get("code")==-32601 and not archive_error(r):
+                if r is not None and ((r.get("error") or {}).get("code")==-32601 or (t.request["method"]=="eth_call" and unsupported_eth_call(r))) and not archive_error(r):
                     if p.kind=="public" and t.request["method"]!=WRITE:p.unsupported_capabilities.add(read_capability(t.request))
                     else:p.unsupported.add(t.request["method"])
                 # A read gets at most one attempt at each provider per request.
@@ -1101,7 +1109,16 @@ def paid_plan_read_selftest():
     assert not paid_plan_read_error(WRITE,denied)
     assert not paid_plan_read_error("eth_call",{"error":{"code":3,"message":"paid plans only"}})
     assert not paid_plan_read_error("eth_call",{"error":{"code":-16401,"message":"other problem"}})
-    print("Paid-tier routing regression cases passed; no network calls.")
+    absent={"error":{"code":-32000,"message":"The method eth_call is not supported."}}
+    rejected=Task({"jsonrpc":"2.0","id":3,"method":"eth_call","params":[]})
+    p.exchange=lambda requests:({r["id"]:{**absent,"id":r["id"]} for r in requests},False,0)
+    router.complete(p,[(rejected,1)],[time.monotonic(),1,1],None)
+    assert not rejected.future.done() and rejected in router.pending
+    assert "eth_call:head" in p.unsupported_capabilities
+    assert retryable(absent)
+    assert not unsupported_eth_call({"error":{"code":-32000,"message":"execution reverted","data":"0x01"}})
+    assert not unsupported_eth_call({"error":{"code":-32000,"message":"The method eth_call is not supported.","data":"0x01"}})
+    print("Paid-tier and exact unsupported-call routing regression cases passed; no network calls.")
 
 if __name__=="__main__":
     import sys
