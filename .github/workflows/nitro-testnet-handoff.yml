@@ -1,5 +1,5 @@
 # v45 — bootstrap from latest compatible published snapshot
-# Controlled replacement target: run 46949922504.
+# Controlled replacement target: verified archive recovery after run 51256172677.
 name: CurveYield node handoff v45
 run-name: ${{ github.event_name == 'workflow_dispatch' && inputs.profile == 'mainnet-startup' && format('CurveYield mainnet successor {0}/{1}/{2}', inputs.campaign, inputs.predecessor, inputs.stage) || github.workflow }}
 on:
