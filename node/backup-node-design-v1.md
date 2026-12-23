@@ -27,3 +27,50 @@ Durable sanitized records include run and predecessor IDs, logical position, sta
 - Simulate primary timeout, network outage, stale snapshot, mismatched roots, partial multi-batch progress, duplicate promotion, uncertain receipt, and recovery without broadcast.
 - Only then review the exclusive promotion arrangement. A standby is not a second independent sequencer or signer.
 - Production activation is not part of this draft; no new transaction or credentials are required to test it.
+
+
+## Automatic failover and preferred-primary handback
+
+The standby must not require operator intervention for routine failures. Use one
+canonical authority controller shared by both repositories. A missed heartbeat
+is a trigger for diagnosis and fencing, not by itself a grant of authority.
+Only one active epoch may accept new writes or perform posting.
+
+**Failover:** Confirm primary health failure using bounded consecutive probes.
+Stop or fence the incumbent through the existing authoritative controller, and
+confirm the old authority cannot accept writes or publish. Verify canonical
+checkpoint, durable journal replay, pending publication watermark and ambiguous
+receipts. Once the backup is synchronized, move the active authority and RPC
+routing to it. If fencing or state verification cannot be established, keep
+read-only service rather than permit simultaneous active writers.
+
+**Handback:** The returning primary starts as a read-only observer, catches up
+to the backup, passes a stability window and verifies every journal entry and
+canonical checkpoint. Request a clean backup handoff; stop accepting new
+writes on the backup, persist the final checkpoint and any outstanding
+publication target, reconcile uncertain submissions, then revoke backup
+authority before granting primary authority and switching RPC routing. If
+the primary fails during catch-up, the backup continues serving uninterrupted.
+
+**Durability:** Persist the current active role, monotonic authority epoch,
+logical cycle position, outstanding target, last verified checkpoint and
+handoff outcome in the shared control plane. Error/deferral records survive
+both node rotation and account failure. An expired or stale role cannot be
+reused merely because its process recovers.
+
+**Important constraint:** Separate GitHub repositories do not share
+concurrency locks. A software heartbeat or a local lock is not a sufficient
+fence for a node retaining a production signing key. Existing active-job
+termination must be demonstrable, or a separately verified authority fence
+must prevent every stale write path. Until that is proven, automatic
+promotion remains a candidate, not production-enabled. The public code
+mirror can remain public; secrets and sensitive recovery material are
+managed separately.
+
+Required failure-injection acceptance evidence: primary crash, primary
+network partition with ambiguous health, watchdog retry, backup crash during
+promotion, returning primary stale or unstable, backup clean handoff,
+primary failure during handback, partial multi-batch publication,
+unconfirmed parent inclusion and stale epoch. Validate no double active
+authority, no discarded accepted work, no duplicate publication, and no
+unnecessary handback when the primary is unhealthy.
