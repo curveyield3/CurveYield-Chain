@@ -51,9 +51,8 @@ def err(r,code,message):
     return {"jsonrpc":"2.0","id":r.get("id"),"error":{"code":code,"message":message}}
 
 class Journal:
-    def __init__(self, child, temp, writer_authorized=None):
+    def __init__(self, child, temp):
         self.child=child
-        self.writer_authorized=writer_authorized
         self.work=pathlib.Path(temp)/"mainnet-journal"
         self.lock=threading.RLock()
         self.heavy_reads=threading.BoundedSemaphore(2)
@@ -82,18 +81,7 @@ class Journal:
         self.head=git(["rev-parse","HEAD"],self.work)
         print(f"Loaded {len(self.entries)} durable transaction intents",flush=True)
 
-    def require_writer_authority(self):
-        if self.writer_authorized is not None:
-            try: authorized=self.writer_authorized() is True
-            except Exception: authorized=False
-            if not authorized:
-                self.admitting=False
-                raise JournalError("Native writer authority unavailable")
-
     def rpc(self, payload):
-        requests=payload if isinstance(payload,list) else [payload]
-        if any(isinstance(r,dict) and r.get("method")=="eth_sendRawTransaction" for r in requests):
-            self.require_writer_authority()
         q=urllib.request.Request(self.child,data=json.dumps(payload,separators=(",",":")).encode(),
                                  headers={"Content-Type":"application/json"})
         timeout=25
@@ -125,7 +113,6 @@ class Journal:
     def flush(self):
         v=self.pending_update
         if v is None: return
-        self.require_writer_authority()
         path=ROOT/"entries"/f'{v["sequence"]:016d}.json'
         dest=self.work/path
         dest.parent.mkdir(parents=True,exist_ok=True)
@@ -137,7 +124,6 @@ class Journal:
         commit=git(["rev-parse","HEAD"],self.work)
         for attempt in range(3):
             try:
-                self.require_writer_authority()
                 git(["push","origin","HEAD:refs/heads/"+BRANCH],self.work)
                 break
             except (JournalError,subprocess.TimeoutExpired):
@@ -158,7 +144,6 @@ class Journal:
         self.pending_update=None
 
     def persist(self,v):
-        self.require_writer_authority()
         # No raw write can proceed until the intent/outcome is confirmed in Git.
         # Retain local unresolved commit state so transient GitHub failures can
         # be retried on the next request without requiring a node restart.
@@ -250,7 +235,6 @@ class Journal:
         print("Recovered signed transaction "+v["hash"],flush=True)
 
     def recover(self, progress=None, seconds=68, verify_only=False):
-        if not verify_only: self.require_writer_authority()
         # The local node already supports JSON-RPC batches. Reconcile receipts
         # for accepted entries in bounded read-only groups; the existing
         # per-entry path is unchanged for missing or non-accepted entries.
@@ -312,7 +296,6 @@ class Journal:
         with self.lock:
             if not self.admitting: return err(r,-32002,"Durable transaction journal unavailable")
             try:
-                self.require_writer_authority()
                 self.flush()
                 # Uncertain intents stay durable and are reconciled on boot.
                 # Do not scan or wait for earlier receipts on the normal write path.
@@ -328,32 +311,13 @@ class Journal:
                 print("Journal submission incomplete: "+type(e).__name__,flush=True)
                 return err(r,-32002,"Journal submission incomplete; check transaction receipt")
 
-    def ha_status(self):
-        # Served only on the existing authenticated origin. No secrets,
-        # journal contents, signer information or peer endpoints.
-        try: chosen=callable(self.writer_authorized) and self.writer_authorized() is True
-        except Exception: chosen=False
-        return {"chainId":CHAIN,"chosen":chosen,"journalReady":bool(self.admitting and chosen)}
-
     def start(self):
-        self.require_writer_authority()
         journal=self
         class Handler(BaseHTTPRequestHandler):
             def log_message(self,*args): pass
             def setup(self):
                 super().setup()
                 self.connection.settimeout(35)
-            def do_GET(self):
-                if self.path!="/ha-health":
-                    self.send_error(404)
-                    return
-                payload=json.dumps(journal.ha_status(),separators=(",",":")).encode()
-                self.send_response(200)
-                self.send_header("Content-Type","application/json")
-                self.send_header("Cache-Control","no-store")
-                self.send_header("Content-Length",str(len(payload)))
-                self.end_headers()
-                self.wfile.write(payload)
             def do_POST(self):
                 try:
                     n=int(self.headers.get("Content-Length","0"))

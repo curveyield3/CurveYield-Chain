@@ -81,8 +81,6 @@ def heartbeat_stage(label):
             events=(HEARTBEAT["stage_events"]+[event])[-256:]
             serving=HEARTBEAT["serving"] or label=="Active local node health"
             limit,source=watchdog_policy.budget(WATCHDOG_POLICY,HEARTBEAT["phase"],label,serving)
-            if HEARTBEAT["phase"]=="activate" and watchdog_policy.group(label)=="Recover durable journal" and os.environ.get("CURVEYIELD_NATIVE_HA_MODE")=="1":
-                limit,source=3.4,"2x last successful journal stage (1.699s)"
             HEARTBEAT.update(stage=label,stage_since=now,progress_since=now,serving=serving,
                 stage_events=events,watchdog_seconds=limit,watchdog_basis=source)
             if group_changed: HEARTBEAT["group_since"]=now
@@ -355,8 +353,6 @@ def stage_watchdog(stop):
         limit,basis=watchdog_policy.budget(WATCHDOG_POLICY,phase,label,observed["serving"])
         stamp=observed["group_since"] if watchdog_policy.group(label)=="Recover durable journal" else observed["progress_since"]
         age=time.time()-stamp
-        if phase=="activate" and watchdog_policy.group(label)=="Recover durable journal" and os.environ.get("CURVEYIELD_NATIVE_HA_MODE")=="1":
-            limit,basis=3.4,"2x last successful journal stage (1.699s)"
         if age>limit:
             WATCHDOG_TRIP.update(stage=label,elapsed_seconds=round(age,3),limit_seconds=limit,basis=basis)
             os.kill(os.getpid(),signal.SIGUSR1)
@@ -587,18 +583,6 @@ def runtime(active=False, flush=False, reuse_signers=False, publication_only=Fal
                 raise SystemExit("Invalid active signing credential: "+env) from None
             if actual!=expected: raise SystemExit("Active signer address mismatch: "+env)
             cfg["node"][section]["parent-chain-wallet"]={"private-key":raw.removeprefix("0x")}
-    if active and os.environ.get("CURVEYIELD_NATIVE_HA_MODE")=="1":
-        if publication_only: raise SystemExit("Legacy forced publication is not a native HA mode")
-        roles=load_module("native_ha_roles",HERE/"native-ha-roles-v1.py")
-        cfg=roles.candidate_role(cfg,"primary","https://mainnet-origin.curveyield.org",
-            "https://backup-origin.curveyield.org",os.environ.get("SEQUENCER_LIST",""),"127.0.0.1:8460")
-        if flush:
-            # Native batch posting follows coordinator state but does not
-            # become a competing sequencer. Do not register this identity.
-            cfg["node"]["sequencer"]=False
-            cfg["execution"]["sequencer"]["enable"]=False
-            cfg["node"]["delayed-sequencer"]["enable"]=False
-            cfg["node"]["seq-coordinator"]["my-url"]="https://mainnet-origin.curveyield.org/batch-poster"
     path=STATE/("active.json" if active else "observer.json")
     if path.exists(): path.chmod(0o600)
     path.write_text(json.dumps(cfg)); path.chmod(0o444)
@@ -1041,134 +1025,77 @@ def bootstrap_verified_readonly_snapshot():
            "snapshotSha256":manifest["sha256"]})
     return {"manifest":manifest,"release":{"block":published["block"],"batch":published["batch"]}}
 
-def observer_checkpoint_receipt_valid(receipt, manifest, parent_count):
-    """Only native, published-only observer checkpoints are bootstrap inputs."""
-    try:
-        cp=receipt["checkpoint"]
-        return (receipt["version"]==1 and receipt["kind"]=="published-readonly-observer"
-                and receipt["nativeSyncComplete"] is True and receipt["snapshot"]==manifest
-                and cp["block"]==manifest["block"] and cp["observedLatest"]==manifest["block"]["number"]
-                and type(cp["parentBatchCount"]) is int and cp["parentBatchCount"]==parent_count
-                and type(cp["batch"]) is int and 0<=cp["batch"]<parent_count)
-    except (KeyError,TypeError,ValueError):
-        return False
-
-def capture_observer_bootstrap():
-    # Called only while the existing read-only observer is running, before
-    # any unpublished predecessor state is restored or journal replay begins.
-    cp=canonical()
-    if not cp or cp["observedLatest"]!=cp["block"]["number"]:
-        print("No published-only observer checkpoint available",flush=True)
-        return
-    heartbeat_stage("Capture published-only observer checkpoint")
-    dest=T/"handoff-observer-snapshot"
-    if dest.exists(): raise SystemExit("Observer checkpoint already captured")
-    manifest=capture_cycle_snapshot()
-    h.SNAP.rename(dest)
-    # Re-establish native synchronization after the clean database stop.
-    # Do not emit qualification evidence or upload an unqualified archive.
-    runtime(False)
-    mainnet_wait("Observer checkpoint native restart",identity,timeout=60)
-    if manifest["block"]!=cp["block"]:
-        shutil.rmtree(dest)
-        print("Observer head moved during capture; no bootstrap artifact",flush=True)
-        return
-    mainnet_wait("Verify clean observer checkpoint after restart",lambda:match(cp),timeout=60,progress=True)
-    if h.batch_count()!=cp["parentBatchCount"]:
-        shutil.rmtree(dest)
-        print("Parent advanced during snapshot qualification; no bootstrap artifact",flush=True)
-        return
-    receipt={"version":1,"kind":"published-readonly-observer","nativeSyncComplete":True,
-             "snapshot":manifest,"checkpoint":cp}
-    if not observer_checkpoint_receipt_valid(receipt,manifest,cp["parentBatchCount"]):
-        raise SystemExit("Observer checkpoint qualification mismatch")
-    record("mainnet-observer-snapshot",receipt)
-    (dest/"qualification.json").write_text(json.dumps(receipt,indent=2)+"\n")
-
 def bootstrap_latest_snapshot():
-    # Cycle archives may be intentionally unpublished. They are restored only
-    # through the separately verified incumbent handoff, never as observers.
-    # Only read-only native-qualified snapshots at the current parent batch
-    # count are eligible. If none qualifies, retain the normal parent+journal
-    # reconciliation path; never select older state because of timestamp alone.
+    # Both normal and explicit publication startup may bootstrap a verified
+    # published snapshot. Explicit recovery still verifies its original
+    # canonical release and restores its separately preserved unpublished data.
     genesis=(d.get("rpcOrigin",{}).get("earlyTransition") or {}).get("incumbentGenesis")
     if not genesis: return None
-    heartbeat_stage("Discover current qualified observer checkpoint")
+    heartbeat_stage("Discover latest compatible published snapshot")
     compatibility={}
-    parent_count=h.batch_count()
     for page in range(1,11):
         try:
             listing=bootstrap_api("-X","GET",f"repos/{REPO}/actions/artifacts","-f","per_page=100","-f","page="+str(page))
             artifacts=listing["artifacts"]
         except (OSError,ValueError,KeyError,subprocess.SubprocessError):
-            print("Observer snapshot discovery unavailable; use parent and durable journal",flush=True)
+            print("Snapshot discovery unavailable; use parent and durable journal",flush=True)
             return None
         candidates=sorted((a for a in artifacts if not a["expired"] and
-            re.fullmatch(r"mainnet-observer-snapshot-[0-9]+",a["name"]) and
+            re.fullmatch(r"mainnet-cycle-snapshot-[0-9]+",a["name"]) and
             (a.get("workflow_run") or {}).get("head_branch")==os.environ["GITHUB_REF_NAME"]),
             key=lambda a:a["created_at"],reverse=True)
         for artifact in candidates:
             source=artifact["workflow_run"]
             source_run=str(source["id"])
             source_sha=source["head_sha"]
-            if source_run==RUN or artifact["name"]!="mainnet-observer-snapshot-"+source_run: continue
+            if source_run==RUN or artifact["name"]!="mainnet-cycle-snapshot-"+source_run: continue
             try:
                 run=bootstrap_api(f"repos/{REPO}/actions/runs/{source_run}")
-                if (str(run["id"])!=source_run or run["head_sha"]!=source_sha
-                    or run["head_branch"]!=os.environ["GITHUB_REF_NAME"]
-                    or run.get("path")!=".github/workflows/nitro-testnet-handoff.yml"):
+                if (run["status"]!="completed" or run["conclusion"]!="success"
+                    or run["head_sha"]!=source_sha or run["head_branch"]!=os.environ["GITHUB_REF_NAME"]):
                     continue
-                jobs=bootstrap_api(f"repos/{REPO}/actions/runs/{source_run}/jobs")["jobs"]
-                steps=[step for job in jobs if job["name"]=="mainnet-startup" for step in (job.get("steps") or [])]
-                required={"Verify real deployment and synchronize read-only observer","Preserve qualified published observer checkpoint"}
-                if not required.issubset({step["name"] for step in steps if step["conclusion"]=="success"}): continue
                 if source_sha not in compatibility:
                     compatibility[source_sha]=compatible_snapshot_source(source_sha)
                 if not compatibility[source_sha]: continue
-                campaign_match=re.fullmatch(r"CurveYield mainnet successor ([0-9]+)/[0-9]+/[12]",run.get("display_title",""))
-                campaign=campaign_match.group(1) if campaign_match else source_run
-                item=bootstrap_api("-X","GET",f"repos/{REPO}/contents/handoff-evidence/mainnet-observer-snapshot-{source_run}.json",
-                                   "-f","ref=handoff-evidence-"+campaign)
-                envelope=json.loads(base64.b64decode(item["content"]))
-                receipt=envelope["data"]
-                manifest=receipt["snapshot"]
-                if (envelope["repository"]!=REPO or str(envelope["campaign"])!=campaign
-                    or str(envelope["run"])!=source_run or receipt["run"]!=source_run
-                    or receipt["configSha"]!=source_sha or receipt["chainId"]!=7333
-                    or not observer_checkpoint_receipt_valid(receipt,manifest,parent_count)
-                    or manifest["version"]!=1 or manifest["run"]!=source_run
-                    or str(manifest["campaign"])!=campaign or manifest["chainId"]!=7333
-                    or manifest["parentChainId"]!=42161 or manifest["configSha"]!=source_sha
-                    or manifest["genesis"]!=genesis):
-                    continue
-                heartbeat_stage("Download qualified observer checkpoint")
+                heartbeat_stage("Download compatible published snapshot")
                 h.SNAP.mkdir(exist_ok=False)
                 subprocess.run(["gh","run","download",source_run,"--name",artifact["name"],
                                 "--dir",str(h.SNAP),"--repo",REPO],check=True,timeout=120,
                                 stdout=subprocess.DEVNULL,stderr=subprocess.PIPE)
+                manifest=json.loads((h.SNAP/"manifest.json").read_text())
                 archive=h.SNAP/"snapshot.tar.gz"
-                local=json.loads((h.SNAP/"qualification.json").read_text())
-                if (json.loads((h.SNAP/"manifest.json").read_text())!=manifest
-                    or not observer_checkpoint_receipt_valid(local,manifest,parent_count)
-                    or local["checkpoint"]!=receipt["checkpoint"]
-                    or archive.stat().st_size!=manifest["bytes"] or h.file_digest(archive)!=manifest["sha256"]
-                    or h.batch_count()!=parent_count):
-                    raise ValueError("Qualified observer archive or parent anchor changed")
+                campaign=str(manifest["campaign"])
+                if (manifest["version"]!=1 or manifest["run"]!=source_run
+                    or not campaign.isdecimal() or manifest["chainId"]!=7333 or manifest["parentChainId"]!=42161
+                    or manifest["configSha"]!=source_sha or manifest["genesis"]!=genesis
+                    or archive.stat().st_size!=manifest["bytes"] or h.file_digest(archive)!=manifest["sha256"]):
+                    raise ValueError("Snapshot manifest or archive differs")
+                item=bootstrap_api("-X","GET",f"repos/{REPO}/contents/handoff-evidence/mainnet-release-{source_run}.json",
+                                   "-f","ref=handoff-evidence-"+campaign)
+                envelope=json.loads(base64.b64decode(item["content"]))
+                release=envelope["data"]
+                if (envelope["repository"]!=REPO or str(envelope["campaign"])!=campaign
+                    or str(envelope["run"])!=source_run or release["run"]!=source_run
+                    or release["configSha"]!=source_sha or release["chainId"]!=7333):
+                    raise ValueError("Invalid durable release provenance")
+                release=confirmed_snapshot_release(source_run,manifest,release)
                 h.inspect_archive(archive,manifest["layout"])
-                (h.SNAP/"qualification.json").unlink()
             except (OSError,ValueError,KeyError,TypeError,RuntimeError,subprocess.SubprocessError,SystemExit) as exc:
                 if h.SNAP.exists(): shutil.rmtree(h.SNAP)
-                print("Observer snapshot rejected",source_run,type(exc).__name__,flush=True)
+                print("Snapshot candidate rejected",source_run,type(exc).__name__,flush=True)
                 continue
+            # Installation is deliberately outside the candidate fallback.
+            # Never start Nitro on a partially extracted database.
             (STATE/"genesis.json").write_text(json.dumps(genesis))
-            heartbeat_stage("Restore qualified current observer checkpoint")
+            heartbeat_stage("Restore latest compatible published snapshot")
             install_cycle_snapshot(manifest,stop_observer=False)
-            cp=receipt["checkpoint"]
-            record("mainnet-bootstrap-snapshot",{"sourceRun":source_run,"sourceCampaign":campaign,"sourceConfigSha":source_sha,
-                   "artifactId":artifact["id"],"block":manifest["block"],"batch":cp["batch"],"snapshotSha256":manifest["sha256"]})
-            return {"manifest":manifest,"release":{"block":cp["block"],"batch":cp["batch"]}}
+            record("mainnet-bootstrap-snapshot",{"sourceRun":source_run,"sourceCampaign":campaign,
+                    "sourceConfigSha":source_sha,"artifactId":artifact["id"],
+                    "block":manifest["block"],"batch":release["batch"],"snapshotSha256":manifest["sha256"]})
+            print("Restored compatible published snapshot",source_run,"block",manifest["block"]["number"],flush=True)
+            return {"manifest":manifest,"release":release}
         if len(artifacts)<100: break
-    print("No current qualified observer checkpoint; use parent and durable journal",flush=True)
+    print("No compatible published snapshot; use parent and durable journal",flush=True)
     return None
 
 def snapshot_matches(manifest):
@@ -1227,8 +1154,6 @@ def init():
     record("mainnet-genesis",{**ref,"slot":STAGE,"predecessor":PREDECESSOR})
     (STATE/"genesis.json").write_text(json.dumps(ref))
     source_run=os.environ.get("MAINNET_PUBLISH_SNAPSHOT_RUN","")
-    if PREDECESSOR=="0" and not source_run:
-        capture_observer_bootstrap()
     if source_run:
         # Explicit one-time publication. Normal restarts do not publish.
         if PREDECESSOR!="0" or not source_run.isdecimal() or source_run==RUN:
@@ -1281,7 +1206,6 @@ def init():
             raise SystemExit("Another successor already acquired active authority")
         if rel: mainnet_wait("Final incumbent canonical head",lambda:match(rel),progress=True)
         mainnet_wait("Successor canonical state and no pending operational nonces",lambda:canonical() if pending_clear() else None,progress=True)
-        capture_observer_bootstrap()
         if STAGE==2 and rel and rel.get("snapshot"):
             restore_cycle_snapshot(rel["snapshot"])
         elif STAGE==1 and rel and rel.get("snapshot"):
@@ -1320,24 +1244,12 @@ def activate():
     mainnet_wait("Publication observer readiness" if publish.exists() else "Active authorized Nitro and BoLD readiness",identity,timeout=60)
     if restored.exists():
         mainnet_wait("Restored unpublished child checkpoint",lambda:snapshot_matches(json.loads(restored.read_text())),timeout=60)
-    authority=None
-    if os.environ.get("CURVEYIELD_NATIVE_HA_MODE")=="1":
-        if publish.exists(): raise SystemExit("Legacy publication recovery cannot mix with native HA")
-        chosen=load_module("native_writer_authority",HERE/"native-writer-authority-v1.py").chosen_locally
-        mainnet_wait("Native primary elected before journal reconciliation",lambda:True if chosen() else None,timeout=90)
-        authority=chosen
-    journal=journal_module.Journal(CHILD,T,writer_authorized=authority)
+    journal=journal_module.Journal(CHILD,T)
     heartbeat_stage("Recover durable journal")
     try:
-        journal_limit=3.4 if os.environ.get("CURVEYIELD_NATIVE_HA_MODE")=="1" else 68
-        heartbeat_update(journal_recovery_limit_seconds=journal_limit)
-        journal.recover(lambda done,total: heartbeat_stage(f"Recover durable journal {done}/{total}"),seconds=journal_limit,verify_only=publish.exists())
-        heartbeat_stage("Journal reconciliation complete")
+        journal.recover(lambda done,total: heartbeat_stage(f"Recover durable journal {done}/{total}"),seconds=68,verify_only=publish.exists())
     except (journal_module.JournalError, OSError, TimeoutError) as error:
-        category=load_module("journal_failure_category",HERE/"journal-failure-category-v1.py").journal_category(error)
-        rpc_code=re.search(r"\(RPC (-?\d{1,10})\)",str(error))
-        heartbeat_update(journal_failure_category=category,journal_rpc_error_code=int(rpc_code.group(1)) if rpc_code else None)
-        reason=f"{journal_limit:g}-second journal recovery deadline reached" if "deadline" in str(error).lower() or isinstance(error,TimeoutError) else "Journal reconciliation failed: "+type(error).__name__+" ("+category+")"
+        reason="68-second journal recovery deadline reached" if "deadline" in str(error).lower() or isinstance(error,TimeoutError) else "Journal reconciliation failed: "+type(error).__name__
         fail_wait("Recover durable journal",reason)
     if publish.exists():
         # Reuse the normal slot-B flush before reopening public RPC.
@@ -1370,13 +1282,6 @@ def activate():
         mainnet_wait("Resume serving exact published recovery",lambda:snapshot_matches({"block":target}),timeout=60)
     stop_journal=journal.start()
     atexit.register(stop_journal)
-    if authority is not None:
-        import redis
-        enrollment=load_module("native_ha_enrollment",HERE/"native-ha-enrollment-v1.py")
-        client=redis.Redis.from_url(os.environ["SEQUENCER_LIST"],ssl_cert_reqs="required",socket_connect_timeout=5,socket_timeout=5)
-        enrollment.enroll_primary(client,json.loads((STATE/"genesis.json").read_text()),bootstrap_api,record,
-                                  authority,RUN,CAMPAIGN,os.environ["GITHUB_SHA"])
-        print("Durable native HA pair enrollment verified",flush=True)
     record("mainnet-active-"+str(STAGE),{"batchPoster":poster,"validator":validator,"elapsedSeconds":elapsed(),"journalBranch":journal_module.BRANCH,"journalEntries":len(journal.entries)})
     heartbeat_stage("Start public RPC origin")
     stop_origin=start_origin(tunnel_token)
