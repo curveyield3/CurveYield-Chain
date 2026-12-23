@@ -14,6 +14,12 @@ class Decision:
     due: bool
     fee_eligible: bool
 
+FEE_CAP_PERCENT=105
+
+def total_fee_cap(minimum_fee_wei: int | None) -> int | None:
+    if type(minimum_fee_wei) is not int or minimum_fee_wei<=0:return None
+    return minimum_fee_wei*FEE_CAP_PERCENT//100
+
 def decide(position: int, pending: bool, unpublished: bool,
            minimum_fee_wei: int | None, base_fee_wei: int | None,
            predecessor_reconciled: bool) -> Decision:
@@ -23,22 +29,22 @@ def decide(position: int, pending: bool, unpublished: bool,
     valid = (type(minimum_fee_wei) is int and minimum_fee_wei > 0
              and type(base_fee_wei) is int and base_fee_wei >= 0)
     return Decision(position % 4 + 1, due,
-                    bool(due and valid and base_fee_wei <= minimum_fee_wei
+                    bool(due and valid and base_fee_wei <= total_fee_cap(minimum_fee_wei)
                          and predecessor_reconciled))
 
 def fee_cap_policy(minimum_fee_wei: int | None, base_fee_wei: int | None,
                    max_fee_per_gas: int, max_priority_fee_per_gas: int) -> bool:
     """Pure numeric predicate only; no submission or signing.
     
-    A strict total fee cap at the on-chain minimum ensures the actual base
-    fee cannot exceed that floor at execution. A tip ceiling is independent,
+    The total fee cap is 105% of the verified on-chain minimum, rounded down
+    to integer wei. The actual base fee cannot exceed that cap at execution. A tip ceiling is independent,
     but effective tip is zero if the base fee equals the total fee cap.
     """
     values = (minimum_fee_wei, base_fee_wei, max_fee_per_gas, max_priority_fee_per_gas)
     if not all(type(x) is int and x >= 0 for x in values):
         return False
     return bool(minimum_fee_wei > 0
-                and 0 <= base_fee_wei <= max_fee_per_gas <= minimum_fee_wei
+                and 0 <= base_fee_wei <= max_fee_per_gas <= total_fee_cap(minimum_fee_wei)
                 and 0 <= max_priority_fee_per_gas <= min(100_000,max_fee_per_gas))
 
 def pending_after(due: bool, canonical_target_confirmed: bool) -> bool:
@@ -121,8 +127,16 @@ class PolicyTests(unittest.TestCase):
         self.assertFalse(decide(4,False,True,20_000_000,None,True).fee_eligible)
     def test_strict_total_fee_policy(self):
         self.assertTrue(fee_cap_policy(20_000_000,20_000_000,20_000_000,100_000))
-        self.assertFalse(fee_cap_policy(20_000_000,20_000_001,20_000_000,0))
-        self.assertFalse(fee_cap_policy(20_000_000,20_000_000,20_000_001,0))
+        self.assertTrue(fee_cap_policy(20_000_000,20_000_001,21_000_000,0))
+        self.assertTrue(fee_cap_policy(20_000_000,21_000_000,21_000_000,100_000))
+        self.assertFalse(fee_cap_policy(20_000_000,21_000_001,21_000_000,0))
+        self.assertFalse(fee_cap_policy(20_000_000,20_000_000,21_000_001,0))
+        self.assertEqual(total_fee_cap(20_000_000),21_000_000)
+        self.assertEqual(total_fee_cap(30_000_000),31_500_000)
+        self.assertEqual(total_fee_cap(101),106)
+        self.assertIsNone(total_fee_cap(None))
+        self.assertTrue(decide(4,False,True,20_000_000,21_000_000,True).fee_eligible)
+        self.assertFalse(decide(4,False,True,20_000_000,21_000_001,True).fee_eligible)
         self.assertFalse(fee_cap_policy(20_000_000,20_000_000,20_000_000,100_001))
         self.assertFalse(fee_cap_policy(None,20_000_000,20_000_000,0))
         self.assertFalse(fee_cap_policy(20_000_000,None,20_000_000,0))
