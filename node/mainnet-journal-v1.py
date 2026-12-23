@@ -249,7 +249,7 @@ class Journal:
         self.accept(v,r)
         print("Recovered signed transaction "+v["hash"],flush=True)
 
-    def recover(self, progress=None, seconds=68, verify_only=False):
+    def recover(self, progress=None, seconds=68, verify_only=False, checkpoint_observer=None):
         if not verify_only: self.require_writer_authority()
         # The local node already supports JSON-RPC batches. Reconcile receipts
         # for accepted entries in bounded read-only groups; the existing
@@ -296,6 +296,9 @@ class Journal:
                                 raise JournalError("Snapshot does not reconcile accepted receipt; publication refused")
                     elif receipt is not None: self.accept(v,receipt)
                     else: self.recover_entry(v)
+                    if checkpoint_observer is not None:
+                        # Evidence only; never changes the recovery decision.
+                        checkpoint_observer(v, receipt)
                     if progress is not None: progress(offset+i,total)
                     check_deadline()
             print("Journal recovery complete; accepted transaction receipts reconciled",flush=True)

@@ -1362,7 +1362,21 @@ def activate():
     try:
         journal_limit,_=watchdog_policy.budget(WATCHDOG_POLICY,"activate","Recover durable journal",False,HEARTBEAT.get("stage_key"))
         heartbeat_update(journal_recovery_limit_seconds=journal_limit)
-        journal.recover(lambda done,total: heartbeat_stage(f"Recover durable journal {done}/{total}"),seconds=journal_limit,verify_only=publish.exists())
+        checkpoint_prefix=None
+        # Only the independently verified published bootstrap marker can
+        # produce prefix evidence. An unpublished predecessor is ineligible.
+        checkpoint_marker=STATE/"bootstrap-snapshot.json"
+        if checkpoint_marker.is_file():
+            try:
+                checkpoint_manifest=json.loads(checkpoint_marker.read_text())
+                if snapshot_matches(checkpoint_manifest):
+                    checkpoint_module=load_module("journal_checkpoint",HERE/"journal-prefix-checkpoint-v1.py")
+                    checkpoint_prefix=checkpoint_module.PublishedPrefix(checkpoint_manifest)
+            except (OSError,ValueError,KeyError,TypeError,RuntimeError,SystemExit):
+                print("Published prefix observation unavailable; ordinary recovery unchanged",flush=True)
+        journal.recover(lambda done,total: heartbeat_stage(f"Recover durable journal {done}/{total}"),seconds=journal_limit,verify_only=publish.exists(),
+                        checkpoint_observer=checkpoint_prefix.observe if checkpoint_prefix else None)
+        checkpoint_observation=checkpoint_prefix.result(journal.head) if checkpoint_prefix else None
         heartbeat_stage("Journal reconciliation complete")
     except (journal_module.JournalError, OSError, TimeoutError) as error:
         category=load_module("journal_failure_category",HERE/"journal-failure-category-v1.py").journal_category(error)
@@ -1408,7 +1422,10 @@ def activate():
         enrollment.enroll_primary(client,json.loads((STATE/"genesis.json").read_text()),bootstrap_api,record,
                                   authority,RUN,CAMPAIGN,os.environ["GITHUB_SHA"])
         print("Durable native HA pair enrollment verified",flush=True)
-    record("mainnet-active-"+str(STAGE),{"batchPoster":poster,"validator":validator,"elapsedSeconds":elapsed(),"journalBranch":journal_module.BRANCH,"journalEntries":len(journal.entries)})
+    active_evidence={"batchPoster":poster,"validator":validator,"elapsedSeconds":elapsed(),"journalBranch":journal_module.BRANCH,"journalEntries":len(journal.entries)}
+    if checkpoint_observation is not None:
+        active_evidence["journalPublishedPrefixObservation"]=checkpoint_observation
+    record("mainnet-active-"+str(STAGE),active_evidence)
     heartbeat_stage("Start public RPC origin")
     stop_origin=start_origin(tunnel_token)
     del tunnel_token

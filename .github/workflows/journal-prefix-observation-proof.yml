@@ -1,0 +1,19 @@
+name: Published journal prefix evidence proof
+on:
+  push:
+    branches: [journal-checkpoint-candidate-20261223]
+    paths: ['node/journal-prefix-checkpoint-v1.py','node/test-journal-prefix-checkpoint-v1.py','.github/workflows/journal-prefix-observation-proof.yml']
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check candidate syntax and evidence-only behavior
+        run: |
+          python3 -m py_compile node/journal-prefix-checkpoint-v1.py node/mainnet-journal-v1.py node/mainnet-handoff-v3.py
+          python3 node/test-journal-prefix-checkpoint-v1.py -v
