@@ -1049,6 +1049,13 @@ def bootstrap_latest_snapshot():
             source_run=str(source["id"])
             source_sha=source["head_sha"]
             if source_run==RUN or artifact["name"]!="mainnet-cycle-snapshot-"+source_run: continue
+            # Two independent successor observer startups failed the native
+            # sync gate with this exact artifact (runs 51340082390/51341199845).
+            # Do not replay the known-bad bootstrap. A published block match
+            # alone does not prove the database is independently usable.
+            if source_run=="49776013514" and artifact["id"]==17018103275:
+                print("Snapshot candidate quarantined",source_run,"prior native synchronization failure",flush=True)
+                continue
             try:
                 run=bootstrap_api(f"repos/{REPO}/actions/runs/{source_run}")
                 if (run["status"]!="completed" or run["conclusion"]!="success"
