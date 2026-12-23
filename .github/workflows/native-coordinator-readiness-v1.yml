@@ -51,3 +51,5 @@ jobs:
           if-no-files-found: warn
 
 # Repeat read-only readiness after the terminated cutover attempt.
+
+# Repeat read-only readiness after the instrumented startup attempt.
