@@ -950,6 +950,81 @@ def confirmed_snapshot_release(source_run, manifest, release):
         raise ValueError("Explicit publication receipt does not bind snapshot")
     return {"block":published["block"],"batch":published["batch"]}
 
+def bootstrap_verified_readonly_snapshot():
+    """Restore the independently verified checkpoint, then use the ordinary native and journal gates."""
+    source_run="51277790147"
+    source_sha="6539832b43dd00c234e89b1e805a0a56bdf35e02"
+    if (os.environ.get("CURVEYIELD_VERIFIED_RECOVERY_RUN")!=source_run
+        or REPO!="curveyield3/CurveYield-Chain"
+        or os.environ.get("GITHUB_REF_NAME")!="mainnet-transaction-journal-v1"
+        or PREDECESSOR!="0" or STAGE!=1 or CAMPAIGN!=RUN
+        or os.environ.get("MAINNET_PUBLISH_SNAPSHOT_RUN")):
+        raise ValueError("Verified recovery is restricted to the designated normal startup")
+    genesis=(d.get("rpcOrigin",{}).get("earlyTransition") or {}).get("incumbentGenesis")
+    if not genesis: raise ValueError("Missing incumbent genesis provenance")
+    heartbeat_stage("Verify independently restored checkpoint provenance")
+    producer=bootstrap_api(f"repos/{REPO}/actions/runs/{source_run}")
+    if (str(producer["id"])!=source_run or producer["status"]!="completed"
+        or producer["conclusion"]!="success" or producer["head_sha"]!=source_sha
+        or producer["head_branch"]!="primary-readonly-restore-candidate"
+        or not compatible_snapshot_source(source_sha)):
+        raise ValueError("Verified recovery producer or configuration differs")
+    artifacts=bootstrap_api(f"repos/{REPO}/actions/runs/{source_run}/artifacts")["artifacts"]
+    expected_artifacts={
+        17640045244:"primary-readonly-verified-clean-state-"+source_run,
+        17638952476:"primary-readonly-receipt-"+source_run}
+    for artifact_id,name in expected_artifacts.items():
+        matches=[a for a in artifacts if a["id"]==artifact_id and a["name"]==name and not a["expired"]]
+        if len(matches)!=1: raise ValueError("Verified recovery artifact unavailable")
+        source=matches[0]["workflow_run"]
+        if str(source["id"])!=source_run or source["head_sha"]!=source_sha or source["head_branch"]!=producer["head_branch"]:
+            raise ValueError("Verified recovery artifact source differs")
+    receipt_dir=h.SNAP.parent/"verified-recovery-receipt"
+    receipt_dir.mkdir(exist_ok=False)
+    subprocess.run(["gh","run","download",source_run,"--name",expected_artifacts[17638952476],
+                    "--dir",str(receipt_dir),"--repo",REPO],check=True,timeout=120,
+                    stdout=subprocess.DEVNULL,stderr=subprocess.PIPE)
+    receipt=json.loads((receipt_dir/"backup-observer-receipt.json").read_text())
+    if (receipt["status"]!="PRIMARY_READ_ONLY_READY" or receipt["chainId"]!=7333
+        or receipt["writeAuthority"] is not False or receipt["publicRpc"] is not False
+        or receipt["journalEntries"]!=91 or receipt["journalHead"]!="433a06ccacb102f699ed7dfa3a3a800407d89941"
+        or receipt["parentBatchCount"]!=28):
+        raise ValueError("Independent observer receipt differs")
+    h.SNAP.mkdir(exist_ok=False)
+    subprocess.run(["gh","run","download",source_run,"--name",expected_artifacts[17640045244],
+                    "--dir",str(h.SNAP),"--repo",REPO],check=True,timeout=120,
+                    stdout=subprocess.DEVNULL,stderr=subprocess.PIPE)
+    manifest=json.loads((h.SNAP/"manifest.json").read_text())
+    archive=h.SNAP/"snapshot.tar.gz"
+    expected={"block":receipt["checkpoint"],"sha256":"bb920d39b9fa83f8ac27e3652421177d47c071c287c32c5fabe156eed4a6937e",
+              "bytes":1896606,"configSha":source_sha}
+    if (receipt["snapshot"]!=expected or manifest["version"]!=1 or manifest["run"]!=source_run
+        or not str(manifest["campaign"]).isdecimal() or manifest["chainId"]!=7333 or manifest["parentChainId"]!=42161
+        or manifest["genesis"]!=genesis or any(manifest[k]!=v for k,v in expected.items())
+        or archive.stat().st_size!=expected["bytes"] or h.file_digest(archive)!=expected["sha256"]):
+        raise ValueError("Independent snapshot manifest or archive differs")
+    publication_run="51250536727"
+    pub=bootstrap_api(f"repos/{REPO}/actions/runs/{publication_run}")
+    item=bootstrap_api("-X","GET",f"repos/{REPO}/contents/handoff-evidence/mainnet-forced-publication-{publication_run}.json",
+                       "-f","ref=handoff-evidence-"+publication_run)
+    envelope=json.loads(base64.b64decode(item["content"]))
+    proof=envelope["data"]
+    published=proof["published"]
+    if (str(pub["id"])!=publication_run or pub["status"]!="completed" or pub["head_branch"]!=os.environ["GITHUB_REF_NAME"]
+        or envelope["repository"]!=REPO or str(envelope["campaign"])!=publication_run or str(envelope["run"])!=publication_run
+        or str(proof["run"])!=publication_run or proof["configSha"]!=pub["head_sha"] or proof["chainId"]!=7333
+        or str(proof["source"])!="49776013514" or proof["target"]!=manifest["block"] or published["block"]!=manifest["block"]
+        or published["observedLatest"]!=manifest["block"]["number"] or published["batch"]!=27 or published["parentBatchCount"]!=28):
+        raise ValueError("Original parent publication does not bind the checkpoint")
+    h.inspect_archive(archive,manifest["layout"])
+    (STATE/"genesis.json").write_text(json.dumps(genesis))
+    heartbeat_stage("Restore independently verified clean checkpoint")
+    install_cycle_snapshot(manifest,stop_observer=False)
+    record("mainnet-bootstrap-snapshot",{"sourceRun":source_run,"sourceCampaign":manifest["campaign"],
+           "sourceConfigSha":source_sha,"artifactId":17640045244,"block":manifest["block"],"batch":27,
+           "snapshotSha256":manifest["sha256"]})
+    return {"manifest":manifest,"release":{"block":published["block"],"batch":published["batch"]}}
+
 def bootstrap_latest_snapshot():
     # Both normal and explicit publication startup may bootstrap a verified
     # published snapshot. Explicit recovery still verifies its original
@@ -1044,7 +1119,8 @@ def init():
                 raise SystemExit("Another mainnet startup job is already active or queued")
     start_parent()
     verify_parent()
-    bootstrap=bootstrap_latest_snapshot()
+    bootstrap=(bootstrap_verified_readonly_snapshot() if os.environ.get("CURVEYIELD_VERIFIED_RECOVERY_RUN")
+               else bootstrap_latest_snapshot())
     runtime(False)
     g=mainnet_wait("Receipt-derived mainnet observer readiness",identity,timeout=60)
     ref={"hash":g["hash"],"stateRoot":g["stateRoot"]}
