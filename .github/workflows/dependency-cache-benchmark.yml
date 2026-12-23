@@ -1,0 +1,88 @@
+name: Public runtime dependency cache benchmark
+on:
+  push:
+    branches: [dependency-cache-candidate-20261223]
+    paths: ['.github/workflows/dependency-cache-benchmark.yml', 'node/runtime-cache/**']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  cold:
+    if: github.ref_name == 'dependency-cache-candidate-20261223'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      lock-hash: ${{ steps.lock.outputs.digest }}
+      freeze-hash: ${{ steps.install.outputs.digest }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Fetch only public pinned dependencies
+        run: |
+          set -euo pipefail
+          mkdir -p wheelhouse evidence
+          start=$(date +%s%N)
+          python3 -m pip download --index-url https://pypi.org/simple --no-cache-dir --only-binary=:all: -r node/runtime-cache/requirements.in -d wheelhouse
+          echo "download_ms=$((($(date +%s%N)-start)/1000000))" | tee evidence/cold-timing.txt
+      - name: Generate observed exact-wheel lock
+        id: lock
+        run: |
+          set -euo pipefail
+          python3 node/runtime-cache/wheel-lock.py wheelhouse > evidence/wheels.lock
+          echo "digest=$(sha256sum evidence/wheels.lock | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
+      - name: Install and verify on fresh environment
+        id: install
+        run: |
+          set -euo pipefail
+          start=$(date +%s%N)
+          python3 -m venv "$RUNNER_TEMP/cache-bench-venv"
+          "$RUNNER_TEMP/cache-bench-venv/bin/python" -m pip install --no-index --find-links wheelhouse --require-hashes -r evidence/wheels.lock
+          "$RUNNER_TEMP/cache-bench-venv/bin/python" -m pip check
+          "$RUNNER_TEMP/cache-bench-venv/bin/python" -c 'import eth_account,yaml,redis'
+          "$RUNNER_TEMP/cache-bench-venv/bin/python" -m pip freeze | sort > evidence/cold-freeze.txt
+          echo "digest=$(sha256sum evidence/cold-freeze.txt | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
+          echo "install_ms=$((($(date +%s%N)-start)/1000000))" | tee -a evidence/cold-timing.txt
+      - uses: actions/cache/save@v4
+        with:
+          path: wheelhouse
+          key: test-public-wheelhouse-${{ runner.os }}-${{ runner.arch }}-${{ github.run_id }}-${{ github.run_attempt }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cold-dependency-evidence
+          path: evidence/
+  warm:
+    needs: cold
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/cache/restore@v4
+        id: wheels
+        with:
+          path: wheelhouse
+          key: test-public-wheelhouse-${{ runner.os }}-${{ runner.arch }}-${{ github.run_id }}-${{ github.run_attempt }}
+          fail-on-cache-miss: true
+      - name: Verify exact cached inputs and time offline installation
+        env:
+          EXPECTED_LOCK: ${{ needs.cold.outputs.lock-hash }}
+          EXPECTED_FREEZE: ${{ needs.cold.outputs.freeze-hash }}
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          python3 node/runtime-cache/wheel-lock.py wheelhouse > evidence/wheels.lock
+          test "$(sha256sum evidence/wheels.lock | cut -d ' ' -f 1)" = "$EXPECTED_LOCK"
+          start=$(date +%s%N)
+          python3 -m venv "$RUNNER_TEMP/cache-bench-venv"
+          "$RUNNER_TEMP/cache-bench-venv/bin/python" -m pip install --no-index --find-links wheelhouse --require-hashes -r evidence/wheels.lock
+          "$RUNNER_TEMP/cache-bench-venv/bin/python" -m pip check
+          "$RUNNER_TEMP/cache-bench-venv/bin/python" -c 'import eth_account,yaml,redis'
+          "$RUNNER_TEMP/cache-bench-venv/bin/python" -m pip freeze | sort > evidence/warm-freeze.txt
+          test "$(sha256sum evidence/warm-freeze.txt | cut -d ' ' -f 1)" = "$EXPECTED_FREEZE"
+          echo "install_ms=$((($(date +%s%N)-start)/1000000))" | tee evidence/warm-timing.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: warm-dependency-evidence
+          path: evidence/
