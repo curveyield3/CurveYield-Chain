@@ -287,6 +287,7 @@ class Endpoint:
         self.public_failures={}
         self.public_unavailable=0
         self.method_counts={}
+        self.method_error_counts={}
         self.reported=set()
         self.send_rate=HTTP_RATE_PER_SLOT
         self.rate_limit_events=0
@@ -392,7 +393,12 @@ class Endpoint:
                 "configured_calls_per_second":self.calls,
                 "effective_calls_per_second":max(1,int(self.calls*self.send_rate/HTTP_RATE_PER_SLOT)),
                 "configured_units_per_second":self.units,
-                "unsupported_methods":sorted(self.unsupported)}
+                "unsupported_methods":sorted(self.unsupported),
+                "unsupported_capabilities":sorted(self.unsupported_capabilities),
+                "public_failure_streaks":dict(self.public_failures),
+                "public_unavailable_streak":self.public_unavailable,
+                "method_counts":dict(self.method_counts),
+                "method_error_counts":dict(self.method_error_counts)}
 
     def exchange(self,requests):
         body=json.dumps(requests if len(requests)>1 else requests[0],separators=(",",":")).encode()
@@ -816,6 +822,12 @@ class Router:
                 p.method_counts[label]=p.method_counts.get(label,0)+1
             p.total_units+=use[2]
             p.total_errors+=sum(1 for req in requests if "result" not in results.get(req["id"],{}))
+            for req in requests:
+                result=results.get(req["id"],{})
+                if "result" not in result:
+                    code=(result.get("error") or {}).get("code")
+                    label=read_capability(req)+":"+str(code if type(code) is int else "transport")
+                    p.method_error_counts[label]=p.method_error_counts.get(label,0)+1
             quota_exhausted=any(quota_error(r) or (p.kind=="drpc" and (r.get("error") or {}).get("code") in (37,"37")) for r in results.values())
             access_unavailable=any((r.get("error") or {}).get("message") in ("HTTP 401 provider access unavailable","HTTP 402 provider access unavailable","HTTP 403 provider access unavailable") for r in results.values())
             batch_rejected=len(group)>1 and bool(results) and all((q.get("error") or {}).get("message")=="Provider batch envelope rejected" for q in results.values())
