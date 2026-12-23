@@ -1,0 +1,39 @@
+{
+  "schema": "curve-native-upgrade-rollout-plan-v1",
+  "status": "STAGED_NOT_LIVE",
+  "asOf": "2026-12-23T17:19:31Z",
+  "current": {
+    "primaryRun": 51389290439,
+    "primaryCommit": "fd6056b64e5fac2f301dfccb11160d9a32b1b751",
+    "backupRun": 51388239931,
+    "backupCommit": "f6397a27afa16b7972729fd3a7b8d2e1f72aed48",
+    "chainId": 7333,
+    "childHeight": 153,
+    "primaryNextHandoffApprox": "2026-12-23T22:18:54Z"
+  },
+  "qualifiedCandidates": {
+    "primaryCache": {
+      "commit": "6adecdd3cc0dc206701be19e4c8c084a49b13c88",
+      "proofRun": 51391277319
+    },
+    "backupCache": {
+      "commit": "17c977a986f6e437be7d6a87c8eb9b849b773798",
+      "proof": "Identical artifact-pinned installer; independent live backup integration remains unverified"
+    },
+    "primaryJournalEvidence": {
+      "commit": "1f95e04fea05c152e2f762ad14879a679bf07ac7",
+      "proofRun": 51392315966,
+      "evidenceOnly": true
+    }
+  },
+  "rolloutConstraints": [
+    "Do not advance the active branch during a running campaign: successor workflow requires the same exact immutable source revision.",
+    "Use a separately approved controlled native restart at a planned transition; confirm current backup readiness and public RPC first.",
+    "Apply only the reviewed public-wheel cache and evidence-only prefix recording; no signer, fee, authority or journal recovery semantics change.",
+    "Confirm exact artifact digest and package lock, and preserve original pinned-install fallback; never cache state or credentials.",
+    "Verify new live activation, current authority, journal full recovery, native synchronization, and public RPC after rotation. Preserve existing error logging/watchdog.",
+    "Only after a real, durable independently verified published snapshot prefix observation is available, design and separately validate a conservative suffix-only optimization. Unavailable or inconsistent proof means full reconciliation."
+  ],
+  "latestRecoveryMeasuredSeconds": 0.035007,
+  "note": "No suffix-only optimization deployed. No actual transaction writes tested in this HA observation; no duplicate restarts."
+}
