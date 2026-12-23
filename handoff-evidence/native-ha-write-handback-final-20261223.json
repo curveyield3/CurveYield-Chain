@@ -1,0 +1,58 @@
+{
+  "schema": "native-ha-immediate-write-handback-v1",
+  "result": "PASS_L3_WRITE_CONTINUITY_WITH_REPAIRED_HAND_BACK",
+  "chainId": 7333,
+  "primaryRun": 51401850846,
+  "backupRun": 51399259441,
+  "activeConfig": "2c72e9e740f6ce70999920497b309cced94e5250",
+  "primaryActiveReceipt": "handoff-evidence-51401850846/handoff-evidence/mainnet-active-1-51401850846.json",
+  "primaryHeartbeat": "handoff-evidence-51401850846/handoff-evidence/mainnet-heartbeat-51401850846-activate-1798049231515460067.json",
+  "head": 156,
+  "coordinatorMessageCount": 157,
+  "childMessageCount": 157,
+  "primaryTunnelConnected": true,
+  "backupTunnelConnected": true,
+  "journalEntries": 94,
+  "publishedPrefixObservationCount": 91,
+  "transactions": [
+    {
+      "hash": "0x8518f946dfbed85dda210e1237c5f981dc9ac10674b266234e53eb97d4e762b7",
+      "status": "0x1",
+      "block": "0x9a",
+      "blockHash": "0xde5e2f694d12b76565d67d428c35e49e1b97a515ba72964864790e17caa88b5b",
+      "confirmations": 3
+    },
+    {
+      "hash": "0x603220c63fc0ff50fcc3f40810189d20106acf9eec52f18ffa6027873789dd7d",
+      "status": "0x1",
+      "block": "0x9b",
+      "blockHash": "0x15a4602a510545aabdb6a42323deef7b7c401ef78a3005456830d88f6685f418",
+      "confirmations": 2
+    },
+    {
+      "hash": "0x366389c1e0fe057033d6969be0fd0d54a65db32c53ed2a534a99b5fd35cd26d7",
+      "status": "0x1",
+      "block": "0x9c",
+      "blockHash": "0x2cc37e235018256d38971cf72909222e91f2b9a17b4b0fda2e3e1277f270cc3e",
+      "confirmations": 1
+    }
+  ],
+  "safe": "0xd4ccba698f6a668419c50e04827d26ddd1d67da0",
+  "safeWei": "3000000000000000000",
+  "previousAttempts": [
+    {
+      "run": 51400095241,
+      "failure": "receipt-write workload exceeded prior 1s read-only recovery bound",
+      "allReceiptsDurable": true
+    },
+    {
+      "run": 51400898737,
+      "failure": "provider returned exact unsupported eth_call message not classified as provider capability failure"
+    }
+  ],
+  "repairs": [
+    "Separate potential receipt write workload from read-only reconciliation with bounded fallback",
+    "Recognize exact unsupported eth_call response as a provider failure; rotate eligible reads"
+  ],
+  "note": "All three receipts verified on recovered L3 public RPC; no claim of parent-chain finality."
+}
