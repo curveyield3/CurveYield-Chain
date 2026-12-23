@@ -1,0 +1,118 @@
+name: Independent primary read-only verification of recovered snapshot
+on:
+  workflow_dispatch:
+  push:
+    branches: [primary-readonly-restore-candidate]
+    paths: ['.github/workflows/primary-backup-snapshot-readonly-v1.yml']
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: primary-backup-snapshot-readonly
+  cancel-in-progress: false
+jobs:
+  observer:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      GH_TOKEN: ${{ github.token }}
+      BACKUP_OBSERVER_MODE: '1'
+      CURVEYIELD_PARENT_STATE_RESTORE: '1'
+      CURVEYIELD_SPARSE_PARENT_RANGE: '1'
+      MAINNET_CONFIG: bridge/config-v104.json
+      MAINNET_DEPLOYMENT: node/mainnet-launch-v1.json
+      STAGE: '1'
+      PREDECESSOR: '0'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install existing non-signing observer dependencies
+        timeout-minutes: 2
+        run: |
+          mkdir -p evidence
+          python3 -m pip install --quiet eth-account==0.13.7 PyYAML==6.0.2
+          python3 -m py_compile node/primary-readonly-observer-v1.py node/mainnet-handoff-v3.py node/mainnet-journal-v1.py
+          python3 node/mainnet-parent-rpc-v1.py --self-test-tip
+      - name: Materialize exact verified primary binary and checkpoint
+        timeout-minutes: 3
+        run: |
+          python3 - <<'PY'
+          import hashlib,json,os,subprocess,zipfile,shutil
+          from pathlib import Path
+          primary="curveyield3/CurveYield-Chain"
+          root=Path(os.environ["RUNNER_TEMP"])
+          state=root/"mainnet-runtime";state.mkdir(mode=0o700,exist_ok=True)
+          snap=root/"handoff-snapshot";snap.mkdir(exist_ok=False)
+          c=json.loads(Path(os.environ["MAINNET_CONFIG"]).read_text())
+          fix=c["infrastructure"]["hosting"]["productionRuntime"]["validatorGenesisFix"]
+          a=fix["artifact"]
+          def download(id,path,repo=primary):
+              with path.open("wb") as f:
+                  subprocess.run(["gh","api",f"repos/{repo}/actions/artifacts/{id}/zip"],stdout=f,stderr=subprocess.DEVNULL,check=True,timeout=90)
+          archive=root/"backup-nitro.zip"
+          download(int(a["artifactId"]),archive)
+          with archive.open("rb") as f:
+              assert hashlib.file_digest(f,"sha256").hexdigest()==a["artifactSha256"]
+          with zipfile.ZipFile(archive) as z:
+              m=json.loads(z.read("manifest.json"))
+              assert m["upstreamCommit"]==fix["upstreamCommit"] and m["binarySha256"]==a["binarySha256"]
+              binary=state/"nitro-genesis-fixed"
+              with z.open("nitro-genesis-fixed") as src,binary.open("wb") as dst:shutil.copyfileobj(src,dst)
+              with binary.open("rb") as f:assert hashlib.file_digest(f,"sha256").hexdigest()==a["binarySha256"]
+              binary.chmod(0o555)
+          archive.unlink()
+          # Bind the portable snapshot to the exact successful non-signing
+          # backup workflow, not a mutable branch or an unverified artifact.
+          backup="JamesNexus/CurveYield-Chain"
+          run=json.loads(subprocess.check_output(["gh","api",f"repos/{backup}/actions/runs/51276600782"],text=True,timeout=30))
+          assert run["status"]=="completed" and run["conclusion"]=="success" and run["head_sha"]=="8a9480d91d1297433750aa29978ed4bd25c7aa7d"
+          for artifact_id,name in ((17639415832,"backup-verified-clean-state-51276600782"),(17639306044,"backup-observer-receipt-51276600782")):
+              meta=json.loads(subprocess.check_output(["gh","api",f"repos/{backup}/actions/artifacts/{artifact_id}"],text=True,timeout=30))
+              assert meta["name"]==name and not meta["expired"] and meta["workflow_run"]["id"]==51276600782
+          receipt_zip=root/"backup-observer-receipt.zip"
+          download(17639306044,receipt_zip,backup)
+          with zipfile.ZipFile(receipt_zip) as z:
+              receipt=json.loads(z.read("backup-observer-receipt.json"))
+              assert receipt["status"]=="READ_ONLY_READY" and receipt["writeAuthority"] is False and receipt["publicRpc"] is False
+              assert receipt["chainId"]==7333 and receipt["checkpoint"]["number"]==152 and receipt["parentBatchCount"]==28
+              assert receipt["journalHead"]=="433a06ccacb102f699ed7dfa3a3a800407d89941" and receipt["journalEntries"]==91
+              assert receipt["snapshot"]["sha256"]=="8f37e8bdcdd6d020d3ba4d48fa2f2eb416f102aa0898664cef45b91917716215" and receipt["snapshot"]["bytes"]==1904757
+          receipt_zip.unlink()
+          archive=root/"backup-snapshot.zip"
+          download(17639415832,archive,backup)
+          with zipfile.ZipFile(archive) as z:
+              for name in ("manifest.json","snapshot.tar.gz"):
+                  with z.open(name) as src,(snap/name).open("wb") as dst:shutil.copyfileobj(src,dst)
+              m=json.loads((snap/"manifest.json").read_text())
+              assert m["run"]=="51276600782" and m["configSha"]=="8a9480d91d1297433750aa29978ed4bd25c7aa7d" and m["block"]==receipt["checkpoint"] and m["bytes"]==receipt["snapshot"]["bytes"]
+              with (snap/"snapshot.tar.gz").open("rb") as f:
+                  assert hashlib.file_digest(f,"sha256").hexdigest()==m["sha256"]=="8f37e8bdcdd6d020d3ba4d48fa2f2eb416f102aa0898664cef45b91917716215"
+          archive.unlink()
+          print("Exact accepted binary and canonical snapshot verified.")
+          PY
+      # Capability-gated public-only reads; classified errors captured before cleanup.
+      # Bounded diagnostic: distinct successful broad range coverage only, no extra private reads.
+      - name: Boot a disposable read-only backup and verify journal
+        timeout-minutes: 9
+        run: python3 node/primary-readonly-observer-v1.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: primary-readonly-receipt-${{ github.run_id }}
+          path: |
+            evidence/backup-observer-receipt.json
+            evidence/backup-observer-diagnostic-receipt.json
+            evidence/mainnet-rpc-diagnostics-summary.json
+            evidence/mainnet-stage-timings.jsonl
+          if-no-files-found: warn
+          retention-days: 30
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: primary-readonly-verified-clean-state-${{ github.run_id }}
+          path: |
+            evidence/backup-verified-snapshot/manifest.json
+            evidence/backup-verified-snapshot/snapshot.tar.gz
+          if-no-files-found: error
+          retention-days: 30
