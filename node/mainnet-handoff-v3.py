@@ -583,6 +583,18 @@ def runtime(active=False, flush=False, reuse_signers=False, publication_only=Fal
                 raise SystemExit("Invalid active signing credential: "+env) from None
             if actual!=expected: raise SystemExit("Active signer address mismatch: "+env)
             cfg["node"][section]["parent-chain-wallet"]={"private-key":raw.removeprefix("0x")}
+    if active and os.environ.get("CURVEYIELD_NATIVE_HA_MODE")=="1":
+        if publication_only: raise SystemExit("Legacy forced publication is not a native HA mode")
+        roles=load_module("native_ha_roles",HERE/"native-ha-roles-v1.py")
+        cfg=roles.candidate_role(cfg,"primary","https://mainnet-origin.curveyield.org",
+            "https://backup-origin.curveyield.org",os.environ.get("SEQUENCER_LIST",""),"127.0.0.1:8460")
+        if flush:
+            # Native batch posting follows coordinator state but does not
+            # become a competing sequencer. Do not register this identity.
+            cfg["node"]["sequencer"]=False
+            cfg["execution"]["sequencer"]["enable"]=False
+            cfg["node"]["delayed-sequencer"]["enable"]=False
+            cfg["node"]["seq-coordinator"]["my-url"]="https://mainnet-origin.curveyield.org/batch-poster"
     path=STATE/("active.json" if active else "observer.json")
     if path.exists(): path.chmod(0o600)
     path.write_text(json.dumps(cfg)); path.chmod(0o444)
@@ -1304,7 +1316,13 @@ def activate():
     mainnet_wait("Publication observer readiness" if publish.exists() else "Active authorized Nitro and BoLD readiness",identity,timeout=60)
     if restored.exists():
         mainnet_wait("Restored unpublished child checkpoint",lambda:snapshot_matches(json.loads(restored.read_text())),timeout=60)
-    journal=journal_module.Journal(CHILD,T)
+    authority=None
+    if os.environ.get("CURVEYIELD_NATIVE_HA_MODE")=="1":
+        if publish.exists(): raise SystemExit("Legacy publication recovery cannot mix with native HA")
+        chosen=load_module("native_writer_authority",HERE/"native-writer-authority-v1.py").chosen_locally
+        mainnet_wait("Native primary elected before journal reconciliation",lambda:True if chosen() else None,timeout=90)
+        authority=chosen
+    journal=journal_module.Journal(CHILD,T,writer_authorized=authority)
     heartbeat_stage("Recover durable journal")
     try:
         journal.recover(lambda done,total: heartbeat_stage(f"Recover durable journal {done}/{total}"),seconds=68,verify_only=publish.exists())

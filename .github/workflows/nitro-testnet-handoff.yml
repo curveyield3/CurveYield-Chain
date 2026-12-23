@@ -294,6 +294,8 @@ jobs:
           NODE_PRODUCTION_SIGNER: ${{ secrets.NODE_PRODUCTION_SIGNER }}
           MAINNET_VALIDATOR_KEY: ${{ secrets.VALIDATOR_SIGNER }}
           MAINNET_TUNNEL_TOKEN: ${{ secrets.MAINNET_TUNNEL_TOKEN }}
+          SEQUENCER_LIST: ${{ secrets.SEQUENCER_LIST }}
+          CURVEYIELD_NATIVE_HA_MODE: ${{ vars.CURVEYIELD_NATIVE_HA_MODE }}
         run: |
           if [ -n "$MAINNET_TUNNEL_TOKEN" ]; then
             curl --fail --location --silent --show-error https://github.com/cloudflare/cloudflared/releases/download/2026.11.1/cloudflared-linux-amd64 -o "$RUNNER_TEMP/cloudflared-mainnet"
@@ -312,6 +314,9 @@ jobs:
           retention-days: 14
       - name: Finish alternating handoff and publish only at end of slot B
         id: finish
+        env:
+          SEQUENCER_LIST: ${{ secrets.SEQUENCER_LIST }}
+          CURVEYIELD_NATIVE_HA_MODE: ${{ vars.CURVEYIELD_NATIVE_HA_MODE }}
         run: python3 node/mainnet-handoff-v3.py finish
       - name: Replace failed pre-activation successor after durable release
         if: failure() && env.PREDECESSOR != '0'
