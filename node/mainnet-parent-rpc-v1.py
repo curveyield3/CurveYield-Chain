@@ -162,11 +162,19 @@ def historical_call(request):
             and isinstance(params[1],str) and bool(re.fullmatch(r"0x[0-9a-fA-F]+",params[1])))
 
 def archive_candidates(eligible,request,deadline):
-    if not historical_call(request):return eligible
-    archives=[(p,cost) for p,cost in eligible
-              if (p.name=="tenderly-archive" or p.kind=="blockpi")
-              and max(p.cool,p.next_send)<deadline-1]
-    return sorted(archives,key=lambda pair:pair[0].name!="tenderly-archive") if archives else eligible
+    # Public reads first. A healthy public endpoint that is briefly busy
+    # remains preferred; never spend private quota just because a public
+    # request is already in flight. Exhausted/disabled/per-request failed
+    # endpoints were removed by the scheduler before this function.
+    public=[(p,cost) for p,cost in eligible
+            if p.kind=="public" and max(p.cool,p.next_send)<deadline-1]
+    pool=public or eligible
+    if not historical_call(request):return pool
+    # Stable ordering retains rotation between qualified archive providers.
+    # Other public endpoints remain fallbacks for a particular block.
+    return sorted(pool,key=lambda pair:not (
+        pair[0].name in ("tenderly-archive","nodies-archive")
+        or pair[0].kind=="blockpi"))
 
 def retryable(response):
     err=response.get("error") or {}
@@ -433,10 +441,12 @@ class Router:
             seen.add(identity)
             self.endpoints.append(Endpoint(name,url,kind,primary))
         # Independently tested public parent read endpoints. Tenderly alone
-        # passed the historical inbox state call in the nine-provider probe.
+        # passed the historical inbox state call in the initial probe; Nodies also
+        # passed the bounded public archive/read qualification (exact node probe pending).
         # They must never receive signed parent transaction envelopes.
         for name,url in (
             ("tenderly-archive","https://arbitrum.gateway.tenderly.co"),
+            ("nodies-archive","https://arb-pokt.nodies.app"),
             ("drpc-public","https://arbitrum.drpc.org"),
             ("1rpc","https://public.1rpc.io/arb"),
             ("blockreq","https://arbitrum-one-rpc.blockreq.com/v1/rpc/public"),
