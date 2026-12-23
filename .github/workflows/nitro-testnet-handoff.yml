@@ -188,7 +188,7 @@ jobs:
       MAINNET_CONFIG: ${{ inputs.mainnet_config || 'bridge/config-v104.json' }}
       MAINNET_DEPLOYMENT: ${{ inputs.mainnet_deployment || 'node/mainnet-launch-v1.json' }}
       WATCHDOG_SOURCE_SNAPSHOT: ${{ inputs.watchdog_source_snapshot || '' }}
-      CURVEYIELD_VERIFIED_RECOVERY_RUN: ${{ github.event_name == 'push' && github.ref_name == 'mainnet-transaction-journal-v1' && github.event.head_commit.message == 'Restart journal-enabled mainnet run 51406094259' && '51277790147' || '' }}
+      CURVEYIELD_VERIFIED_RECOVERY_RUN: ${{ github.event_name == 'push' && github.ref_name == 'mainnet-transaction-journal-v1' && github.event.head_commit.message == 'Restart journal-enabled mainnet run 51407124370' && '51277790147' || '' }}
     steps:
       - uses: actions/checkout@v4
         id: checkout
