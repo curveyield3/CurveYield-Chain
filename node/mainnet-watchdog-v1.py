@@ -2,14 +2,16 @@
 import math,re
 def group(label):
     return re.sub(r"^(Recover durable journal) \d+/\d+$",r"\1",label)
-def budget(policy,phase,label,serving=False):
+def budget(policy,phase,label,serving=False,stage_key=None):
     name=group(label)
     if policy["mode"] not in ("testing","production"): raise ValueError("invalid watchdog mode")
     multiplier=policy[policy["mode"]+"_multiplier"]
     if name=="Scheduled node serving interval":
         return 10*multiplier,"2x/4x configured 10-second service interval"
+    if stage_key and stage_key in policy["stage_seconds"]:
+        return policy["stage_seconds"][stage_key]*multiplier,"measured phase/occurrence hard stage upper bound"
     if name in policy["stage_seconds"]:
-        return policy["stage_seconds"][name]*multiplier,"measured hard stage upper bound"
+        return policy["stage_seconds"][name]*multiplier,"existing measured stage upper bound"
     if name=="Serving local health check":
         return 3*multiplier,"operator observed 3-second check; pending new measured duration"
     if name in policy["legacy_bounds_seconds"]:
@@ -37,14 +39,26 @@ def calibrated(policy,profile):
     if not isinstance(run,str) or not run.isdecimal(): raise ValueError("invalid timing run")
     out={**policy,"stage_seconds":dict(policy["stage_seconds"]),"phase_seconds":dict(policy["phase_seconds"])}
     measured={}
+    occurrence={}
+    previous={}
     for rec in profile.get("events",[]):
         name=group(rec["from"])
+        phase=rec.get("phase")
         seconds=rec["elapsed_seconds"]
         if not isinstance(seconds,(int,float)) or not math.isfinite(seconds) or seconds<0 or len(name)>150: raise ValueError("invalid measured interval")
-        # Journal labels are per-entry; aggregate their contiguous work.
-        if name=="Recover durable journal": measured[name]=measured.get(name,0)+seconds
-        else: measured[name]=seconds if seconds>0 else measured.get(name,0)
-    out["stage_seconds"].update({k:v for k,v in measured.items() if v>0 and k not in ("startup","init","activate","Scheduled node serving interval")})
+        if phase not in ("init","activate","finish"): continue
+        prefix=phase+"::"+name
+        key=rec.get("from_key")
+        if not isinstance(key,str) or not key.startswith(prefix+"#") or not key[len(prefix)+1:].isdecimal():
+            if previous.get(phase)!=name:
+                occurrence[prefix]=occurrence.get(prefix,0)+1
+            key=prefix+"#"+str(occurrence.get(prefix,1))
+        else:
+            occurrence[prefix]=int(key[len(prefix)+1:])
+        previous[phase]=name
+        if name not in ("startup","init","activate","Scheduled node serving interval"):
+            measured[key]=measured.get(key,0)+seconds
+    out["stage_seconds"].update({key:seconds for key,seconds in measured.items() if seconds>0})
     for k,v in profile.get("phase_seconds",{}).items():
         if k not in ("init","activate","finish") or not isinstance(v,(int,float)) or not math.isfinite(v) or v<=0: raise ValueError("invalid measured phase")
         out["phase_seconds"][k]=max(1,math.ceil(v))

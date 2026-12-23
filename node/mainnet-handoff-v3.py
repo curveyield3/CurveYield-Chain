@@ -77,12 +77,19 @@ def heartbeat_stage(label):
             now=time.time()
             prior=HEARTBEAT["stage"]
             group_changed=watchdog_policy.group(prior)!=watchdog_policy.group(label)
-            event={"from":prior,"to":label,"elapsed_seconds":round(now-HEARTBEAT["stage_since"],3),"epoch":now}
+            phase=HEARTBEAT["phase"]
+            counts=dict(HEARTBEAT.get("stage_occurrences",{}))
+            prefix=phase+"::"+watchdog_policy.group(label)
+            stage_key=HEARTBEAT.get("stage_key")
+            if group_changed or not stage_key or not stage_key.startswith(prefix+"#"):
+                counts[prefix]=counts.get(prefix,0)+1
+                stage_key=prefix+"#"+str(counts[prefix])
+            event={"from":prior,"to":label,"phase":phase,"from_key":HEARTBEAT.get("stage_key"),"to_key":stage_key,"elapsed_seconds":round(now-HEARTBEAT["stage_since"],3),"epoch":now}
             events=(HEARTBEAT["stage_events"]+[event])[-256:]
             serving=HEARTBEAT["serving"] or label in ("Active local node health","Serving local health check")
-            limit,source=watchdog_policy.budget(WATCHDOG_POLICY,HEARTBEAT["phase"],label,serving)
+            limit,source=watchdog_policy.budget(WATCHDOG_POLICY,phase,label,serving,stage_key)
             HEARTBEAT.update(stage=label,stage_since=now,progress_since=now,serving=serving,
-                stage_events=events,watchdog_seconds=limit,watchdog_basis=source)
+                stage_events=events,stage_key=stage_key,stage_occurrences=counts,watchdog_seconds=limit,watchdog_basis=source)
             if group_changed: HEARTBEAT["group_since"]=now
     if event is not None:
         print("Stage",event["to"],"previous seconds",event["elapsed_seconds"],"watchdog",limit,source,flush=True)
@@ -358,8 +365,8 @@ def record_live_watchdog_profile():
     if not init_path.exists(): return
     init=json.loads(init_path.read_text())
     with HEARTBEAT_LOCK: observed=dict(HEARTBEAT)
-    activate_events=observed["stage_events"]+[{"from":observed["stage"],"elapsed_seconds":time.time()-observed["stage_since"]}]
-    init_events=init["stage_events"]+[{"from":init["stage"],"elapsed_seconds":init["current_stage_elapsed_seconds"]}]
+    activate_events=[{**event,"phase":"activate"} for event in observed["stage_events"]]+[{"from":observed["stage"],"phase":"activate","from_key":observed.get("stage_key"),"elapsed_seconds":time.time()-observed["stage_since"]}]
+    init_events=[{**event,"phase":"init"} for event in init["stage_events"]]+[{"from":init["stage"],"phase":"init","from_key":init.get("stage_key"),"elapsed_seconds":init["current_stage_elapsed_seconds"]}]
     profile={"repository":REPO,"chainId":7333,"run":RUN,"configSha":os.environ["GITHUB_SHA"],"publicVerified":True,
              "events":init_events+activate_events,"phase_seconds":{"init":init["phase_duration_seconds"],"activate":time.time()-observed["phase_started"]}}
     save_live_watchdog_profile(profile)
@@ -371,7 +378,7 @@ def stage_watchdog(stop):
     while not stop.wait(0.1):
         with HEARTBEAT_LOCK: observed=dict(HEARTBEAT)
         phase,label=observed["phase"],observed["stage"]
-        limit,basis=watchdog_policy.budget(WATCHDOG_POLICY,phase,label,observed["serving"])
+        limit,basis=watchdog_policy.budget(WATCHDOG_POLICY,phase,label,observed["serving"],observed.get("stage_key"))
         stamp=watchdog_policy.hard_stage_started(observed)
         age=time.time()-stamp
         if age>limit:
@@ -435,7 +442,7 @@ def mainnet_wait(label,check,tick=lambda:None,pause=5,ports=(4000,8450),progress
     start=time.monotonic()
     job_deadline=start+max(1,350*60-elapsed())
     with HEARTBEAT_LOCK: observed=dict(HEARTBEAT)
-    stage_limit,_=watchdog_policy.budget(WATCHDOG_POLICY,observed["phase"],label,observed["serving"])
+    stage_limit,_=watchdog_policy.budget(WATCHDOG_POLICY,observed["phase"],label,observed["serving"],observed.get("stage_key"))
     deadline=min(job_deadline,start+timeout,start+stage_limit)
     local_failed_since=None
     failures=0
@@ -1353,7 +1360,7 @@ def activate():
         mainnet_wait("Native sync and election before journal reconciliation",native_ready,pause=1,timeout=40)
     heartbeat_stage("Recover durable journal")
     try:
-        journal_limit,_=watchdog_policy.budget(WATCHDOG_POLICY,"activate","Recover durable journal",False)
+        journal_limit,_=watchdog_policy.budget(WATCHDOG_POLICY,"activate","Recover durable journal",False,HEARTBEAT.get("stage_key"))
         heartbeat_update(journal_recovery_limit_seconds=journal_limit)
         journal.recover(lambda done,total: heartbeat_stage(f"Recover durable journal {done}/{total}"),seconds=journal_limit,verify_only=publish.exists())
         heartbeat_stage("Journal reconciliation complete")
