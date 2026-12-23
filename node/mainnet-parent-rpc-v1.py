@@ -64,8 +64,24 @@ def reply(request, code, message):
 # SequencerInbox destination and does not cap the independently priced base fee.
 BATCH_INBOX=bytes.fromhex("d5ad6ca18c956772bf98d20b46d662d0b410d765")
 BATCH_TIP_MAX_WEI=100000
+# Arbitrum One native fee floor getter (ArbGasInfo). No transaction data
+# is included in these read-only queries.
+ARB_GAS_INFO="0x000000000000000000000000000000000000006c"
+def read_batch_fee_snapshot(router):
+    query={"jsonrpc":"2.0","id":1}
+    header=router.one(query,"eth_getBlockByNumber",["latest",False]).get("result")
+    if not isinstance(header,dict):raise ValueError("parent header unavailable")
+    block=header.get("number");base=header.get("baseFeePerGas")
+    if not isinstance(block,str) or not re.fullmatch(r"0x[0-9a-fA-F]+",block):
+        raise ValueError("parent block unavailable")
+    if not isinstance(base,str) or not re.fullmatch(r"0x[0-9a-fA-F]+",base):
+        raise ValueError("parent base fee unavailable")
+    floor=router.one(query,"eth_call",[{"to":ARB_GAS_INFO,"data":"0xf918379a"},block]).get("result")
+    if not isinstance(floor,str) or not re.fullmatch(r"0x[0-9a-fA-F]{64}",floor) or int(floor,16)<=0:
+        raise ValueError("parent minimum unavailable")
+    return int(floor,16),int(base,16)
 
-def reject_excess_batch_tip(request):
+def reject_excess_batch_tip(request,read_fee=None):
     if request.get("method")!=WRITE:
         return None
     try:
@@ -82,6 +98,17 @@ def reject_excess_batch_tip(request):
         # their separate priority fee is not explicitly bounded.
         if not typed or "maxPriorityFeePerGas" not in decoded or int(decoded["maxPriorityFeePerGas"])>BATCH_TIP_MAX_WEI:
             return reply(request,-32602,"Batch priority fee exceeds configured 100000 wei maximum")
+        if read_fee is not None:
+            try:
+                floor,base=read_fee()
+                cap=floor*105//100
+                fee=int(decoded["maxFeePerGas"])
+                if type(floor) is not int or type(base) is not int or floor<=0 or base<0:
+                    raise ValueError("fee policy unavailable")
+            except Exception:
+                return reply(request,-32002,"Batch deferred: verified parent fee data unavailable")
+            if base>cap or fee>cap or fee<base:
+                return reply(request,-32002,"Batch deferred: dynamic parent fee ceiling")
         return None
     except Exception:
         # Never include signed bytes, calldata, or a traceback in a log or response.
@@ -90,8 +117,8 @@ def reject_excess_batch_tip(request):
 def tip_policy_selftest():
     import rlp
     # Synthetic envelopes only; no private/operational signing material or network access.
-    def envelope(tip,to=BATCH_INBOX):
-        fields=[42161,0,tip,1000000000,200000,to,0,b"",[],0,1,1]
+    def envelope(tip,to=BATCH_INBOX,maxfee=1000000000):
+        fields=[42161,0,tip,maxfee,200000,to,0,b"",[],0,1,1]
         return {"id":1,"method":WRITE,"params":["0x02"+rlp.encode(fields).hex()]}
     assert reject_excess_batch_tip(envelope(0)) is None
     assert reject_excess_batch_tip(envelope(100000)) is None
@@ -102,7 +129,15 @@ def tip_policy_selftest():
     assert reject_excess_batch_tip({"method":WRITE,"params":["0x"+rlp.encode(legacy).hex()]}) is not None
     assert reject_excess_batch_tip({"method":WRITE,"params":["0x1234"]}) is not None
     assert reject_excess_batch_tip({"method":"eth_blockNumber","params":[]}) is None
-    print("8 batch tip policy cases passed; no network calls or production signatures.")
+    floor=lambda:(20_000_000,20_500_000)
+    assert reject_excess_batch_tip(envelope(100000,maxfee=21_000_000),floor) is None
+    assert reject_excess_batch_tip(envelope(100000,maxfee=21_000_001),floor) is not None
+    assert reject_excess_batch_tip(envelope(0,maxfee=20_499_999),floor) is not None
+    assert reject_excess_batch_tip(envelope(0,maxfee=21_000_000),lambda:(20_000_000,21_000_001)) is not None
+    assert reject_excess_batch_tip(envelope(0,maxfee=31_500_000),lambda:(30_000_000,31_500_000)) is None
+    assert reject_excess_batch_tip(envelope(0,maxfee=20_000_000),lambda:(0,20_000_000)) is not None
+    assert reject_excess_batch_tip(envelope(0,to=b"\\x11"*20,maxfee=50_000_000),lambda:(_ for _ in ()).throw(ValueError())) is None
+    print("15 batch fee policy cases passed; no network calls or production signatures.")
 
 def rate_error(response):
     err=response.get("error") or {}
@@ -715,7 +750,8 @@ class Handler(BaseHTTPRequestHandler):
                 return None
             work=[]
             for r in requests:
-                rejected=reject_excess_batch_tip(r)
+                fee_reader=(lambda:read_batch_fee_snapshot(router)) if os.environ.get("CURVEYIELD_DYNAMIC_FEE_CAP")=="1" else None
+                rejected=reject_excess_batch_tip(r,read_fee=fee_reader)
                 handler=(lambda _r, result=rejected: result) if rejected is not None else special(r)
                 work.append((r,handler,None if handler else router.submit(split_logs(r))))
             out=[]
