@@ -30,7 +30,51 @@ def pending_after(due: bool, canonical_target_confirmed: bool) -> bool:
     """Only positively reconciled canonical completion clears an obligation."""
     return due and not canonical_target_confirmed
 
+@dataclass(frozen=True)
+class PublicationTarget:
+    number: int
+    block_hash: str
+
+def carry_target(position: int, previous: PublicationTarget | None,
+                 scheduled_head: PublicationTarget | None,
+                 canonical_number: int,
+                 exact_target_confirmed: bool) -> PublicationTarget | None:
+    """Retain the complete publication watermark, not a batch count.
+
+    The caller must independently verify whether the canonical chain contains
+    the target's exact hash. A partial publication may advance canonical_number
+    but cannot clear the prior target. A later scheduled cycle may extend it.
+    This function never determines authority or broadcasts.
+    """
+    if not 1 <= position <= 4:
+        raise ValueError("invalid position")
+    target = previous
+    if position == 4 and scheduled_head is not None:
+        if target is None or scheduled_head.number > target.number:
+            target = scheduled_head
+            # Confirmation applies to the old target, never a new extension.
+            exact_target_confirmed = False
+        elif (scheduled_head.number == target.number
+              and scheduled_head.block_hash != target.block_hash):
+            raise ValueError("conflicting target hashes")
+    if target is not None and exact_target_confirmed and canonical_number >= target.number:
+        return None
+    return target
+
 class PolicyTests(unittest.TestCase):
+    def test_multiple_batches(self):
+        target=PublicationTarget(250,"target250")
+        self.assertEqual(carry_target(4,None,target,150,False),target)
+        self.assertEqual(carry_target(1,target,None,200,False),target)
+        self.assertEqual(carry_target(2,target,None,249,False),target)
+        self.assertEqual(carry_target(2,target,None,250,False),target)
+        self.assertIsNone(carry_target(2,target,None,250,True))
+        self.assertIsNone(carry_target(3,target,None,300,True))
+        higher=PublicationTarget(300,"target300")
+        self.assertEqual(carry_target(4,target,higher,250,True),higher)
+        with self.assertRaises(ValueError):
+            carry_target(4,target,PublicationTarget(250,"wrong"),250,True)
+
     def test_matrix(self):
         for pos, pending, unposted, high, known, reconciled in product(
                 range(1,5), *[(False,True)]*5):
