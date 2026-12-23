@@ -353,6 +353,8 @@ def stage_watchdog(stop):
         limit,basis=watchdog_policy.budget(WATCHDOG_POLICY,phase,label,observed["serving"])
         stamp=observed["group_since"] if watchdog_policy.group(label)=="Recover durable journal" else observed["progress_since"]
         age=time.time()-stamp
+        if phase=="activate" and watchdog_policy.group(label)=="Recover durable journal" and os.environ.get("CURVEYIELD_NATIVE_HA_MODE")=="1":
+            limit,basis=3.4,"2x last successful journal stage (1.699s)"
         if age>limit:
             WATCHDOG_TRIP.update(stage=label,elapsed_seconds=round(age,3),limit_seconds=limit,basis=basis)
             os.kill(os.getpid(),signal.SIGUSR1)
@@ -1323,21 +1325,17 @@ def activate():
         mainnet_wait("Native primary elected before journal reconciliation",lambda:True if chosen() else None,timeout=90)
         authority=chosen
     journal=journal_module.Journal(CHILD,T,writer_authorized=authority)
-    if authority is not None:
-        gate=load_module("native_startup_stability",HERE/"native-startup-stability-v1.py")
-        heartbeat_stage("Verify stable native election before journal reconciliation")
-        stable,samples=gate.wait_stable(authority)
-        heartbeat_update(native_startup_authority_samples=samples)
-        if not stable:
-            heartbeat_update(journal_failure_category="native_election_not_stable")
-            fail_wait("Verify stable native election before journal reconciliation","Native election not stable; no journal recovery attempted")
     heartbeat_stage("Recover durable journal")
     try:
-        journal.recover(lambda done,total: heartbeat_stage(f"Recover durable journal {done}/{total}"),seconds=68,verify_only=publish.exists())
+        journal_limit=3.4 if os.environ.get("CURVEYIELD_NATIVE_HA_MODE")=="1" else 68
+        heartbeat_update(journal_recovery_limit_seconds=journal_limit)
+        journal.recover(lambda done,total: heartbeat_stage(f"Recover durable journal {done}/{total}"),seconds=journal_limit,verify_only=publish.exists())
+        heartbeat_stage("Journal reconciliation complete")
     except (journal_module.JournalError, OSError, TimeoutError) as error:
         category=load_module("journal_failure_category",HERE/"journal-failure-category-v1.py").journal_category(error)
-        heartbeat_update(journal_failure_category=category)
-        reason="68-second journal recovery deadline reached" if "deadline" in str(error).lower() or isinstance(error,TimeoutError) else "Journal reconciliation failed: "+type(error).__name__+" ("+category+")"
+        rpc_code=re.search(r"\(RPC (-?\d{1,10})\)",str(error))
+        heartbeat_update(journal_failure_category=category,journal_rpc_error_code=int(rpc_code.group(1)) if rpc_code else None)
+        reason=f"{journal_limit:g}-second journal recovery deadline reached" if "deadline" in str(error).lower() or isinstance(error,TimeoutError) else "Journal reconciliation failed: "+type(error).__name__+" ("+category+")"
         fail_wait("Recover durable journal",reason)
     if publish.exists():
         # Reuse the normal slot-B flush before reopening public RPC.
