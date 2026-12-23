@@ -1,0 +1,124 @@
+name: Qualify parent RPC read capabilities
+on:
+  push:
+    branches: [mainnet-four-run-cycle-candidate]
+    paths: [.github/workflows/parent-rpc-capability-receipt-v1.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  read-only:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      DRPC_ARBITRUM: ${{ secrets.DRPC_ARBITRUM }}
+      BLOCKPI_RPC_ARBITRUM: ${{ secrets.BLOCKPI_RPC_ARBITRUM }}
+      BLOCKPI_RPC_ARBITRUM2: ${{ secrets.BLOCKPI_RPC_ARBITRUM2 }}
+      BLOCKPI_ARBITRUM_ONE_RPC: ${{ secrets.BLOCKPI_ARBITRUM_ONE_RPC }}
+    steps:
+      - name: Bounded read-only capability qualification
+        shell: bash
+        run: |
+          mkdir -p evidence
+          python - <<'PY'
+          import os, re, json, time, urllib.request, urllib.error, urllib.parse
+          from concurrent.futures import ThreadPoolExecutor
+          public={
+            "official":"https://arb1.arbitrum.io/rpc",
+            "publicnode":"https://arbitrum-one-rpc.publicnode.com",
+            "tenderly":"https://arbitrum.gateway.tenderly.co",
+            "drpc-public":"https://arbitrum.drpc.org",
+            "1rpc":"https://public.1rpc.io/arb",
+            "blockreq":"https://arbitrum-one-rpc.blockreq.com/v1/rpc/public",
+            "nodies":"https://arb-pokt.nodies.app",
+          }
+          private={}
+          absent=[]
+          for name,kind in (("DRPC_ARBITRUM","drpc"),("BLOCKPI_RPC_ARBITRUM","blockpi"),("BLOCKPI_RPC_ARBITRUM2","blockpi"),("BLOCKPI_ARBITRUM_ONE_RPC","blockpi")):
+              value=os.environ.get(name,"").strip()
+              if not value:
+                  absent.append({"name":name,"status":"not configured"});continue
+              if re.fullmatch(r"[A-Za-z0-9_-]+",value):
+                  value=("https://lb.drpc.live/arbitrum/" if kind=="drpc" else "https://arbitrum.blockpi.network/v1/rpc/")+value
+              if value.startswith("wss://"):
+                  value="https://"+value[6:]
+                  if kind=="blockpi":value=value.replace("/v1/ws/","/v1/rpc/",1)
+              parsed=urllib.parse.urlsplit(value)
+              allowed={"lb.drpc.live"} if kind=="drpc" else {"arbitrum.blockpi.network"}
+              if parsed.scheme!="https" or parsed.hostname not in allowed or parsed.username or parsed.password:
+                  absent.append({"name":name,"status":"unsupported configured URL shape; not contacted"});continue
+              if value.rstrip("/") in [u.rstrip("/") for u in private.values()]:
+                  absent.append({"name":name,"status":"duplicate URL; not counted independently"});continue
+              private[name]=value
+          # Fixed historical public reference block; standard WETH view only.
+          block=hex(535880623)
+          weth="0x82aF49447D8a07e3bd95BD0d56f35241523fBab1"
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self,*a,**kw):return None
+          opener=urllib.request.build_opener(NoRedirect())
+          def probe(item):
+              name,url=item; out={"provider":name,"scope":"private" if name in private else "public","checks":{}}
+              halted=False
+              def rpc(label,method,params,check):
+                  nonlocal halted
+                  if halted:
+                      out["checks"][label]={"result":"not tested after rate-limit/auth failure"};return None
+                  time.sleep(.65)
+                  start=time.monotonic()
+                  try:
+                      q=urllib.request.Request(url,data=json.dumps({"jsonrpc":"2.0","id":1,"method":method,"params":params}).encode(),headers={"Content-Type":"application/json"})
+                      with opener.open(q,timeout=8) as r:
+                          body=json.loads(r.read(8*1024*1024))
+                      if "error" in body:
+                          e=body["error"]; code=e.get("code")
+                          out["checks"][label]={"result":"rpc_error","code":code}
+                          if code in (429,-32005):halted=True
+                          return None
+                      value=body.get("result")
+                      ok=check(value)
+                      out["checks"][label]={"result":"pass" if ok else "invalid response","ms":round((time.monotonic()-start)*1000)}
+                      return value if ok else None
+                  except urllib.error.HTTPError as e:
+                      out["checks"][label]={"result":"http_error","code":e.code}
+                      if e.code in (401,403,429):halted=True
+                  except Exception as e:
+                      out["checks"][label]={"result":"transport_or_format_error","type":type(e).__name__}
+                  return None
+              if rpc("chain_id","eth_chainId",[],lambda v:v=="0xa4b1") is None:return out
+              rpc("head","eth_blockNumber",[],lambda v:isinstance(v,str) and int(v,16)>=535880623)
+              head=rpc("historical_header","eth_getBlockByNumber",[block,False],lambda v:isinstance(v,dict) and v.get("number")==block and bool(v.get("hash")))
+              supply=rpc("historical_state","eth_call",[{"to":weth,"data":"0x18160ddd"},block],lambda v:isinstance(v,str) and len(v)==66 and int(v,16)>0)
+              rpc("latest_state","eth_call",[{"to":weth,"data":"0x18160ddd"},"latest"],lambda v:isinstance(v,str) and len(v)==66 and int(v,16)>0)
+              rpc("historical_logs","eth_getLogs",[{"fromBlock":block,"toBlock":block,"address":weth}],lambda v:isinstance(v,list) and all(x.get("blockNumber")==block for x in v))
+              if head:
+                  out["header_hash"]=head["hash"]
+                  txs=head.get("transactions",[])
+                  if txs:
+                      rpc("historical_receipt","eth_getTransactionReceipt",[txs[0]],lambda v:isinstance(v,dict) and v.get("blockHash")==head["hash"])
+              if supply:out["reference_supply"]=supply
+              return out
+          with ThreadPoolExecutor(max_workers=3) as pool:
+              result=list(pool.map(probe,public.items()))
+          # A separate diagnostic of configured private endpoints, not production
+          # traffic: no secret values, raw request URLs, transaction data or keys recorded.
+          with ThreadPoolExecutor(max_workers=2) as pool:
+              result+=list(pool.map(probe,private.items()))
+          # Retain only pass/fail and public block identifier; number of equal
+          # historical answers is useful for qualification, without retaining payloads.
+          counts={}
+          for row in result:
+              if "reference_supply" in row:
+                  pair=(row.get("header_hash"),row["reference_supply"]);counts[pair]=counts.get(pair,0)+1
+          for row in result:
+              val=row.pop("reference_supply",None)
+              row["matching_reference_count"]=counts.get((row.get("header_hash"),val),0) if val else 0
+          receipt={"mode":"read-only; no signing or production changes","reference_block":535880623,"providers":result,"private_config":absent}
+          with open("evidence/parent-rpc-capabilities.json","w") as f:json.dump(receipt,f,indent=2)
+          print(json.dumps(receipt,indent=2))
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: parent-rpc-capability-receipt
+          path: evidence/parent-rpc-capabilities.json
+          retention-days: 14
