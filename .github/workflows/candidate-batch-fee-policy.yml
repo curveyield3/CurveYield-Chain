@@ -1,0 +1,20 @@
+name: Candidate batch fee policy (synthetic only)
+on:
+  workflow_dispatch:
+  push:
+    branches: [mainnet-four-run-cycle-candidate]
+    paths: ['.github/workflows/candidate-batch-fee-policy.yml','node/mainnet-parent-rpc-v1.py','node/mainnet-cycle-policy-v1.py']
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install pinned decoder and run isolated synthetic policy tests
+        run: |
+          python3 -m pip install --quiet eth-account==0.13.7
+          python3 -m py_compile node/mainnet-parent-rpc-v1.py node/mainnet-cycle-policy-v1.py
+          python3 node/mainnet-cycle-policy-v1.py -v
+          python3 node/mainnet-parent-rpc-v1.py --self-test-tip
