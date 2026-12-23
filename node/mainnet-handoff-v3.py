@@ -1385,14 +1385,17 @@ def activate():
         if publish.exists(): raise SystemExit("Legacy publication recovery cannot mix with native HA")
         chosen=load_module("native_writer_authority",HERE/"native-writer-authority-v1.py").chosen_locally
         authority=chosen
-    journal=journal_module.Journal(CHILD,T,writer_authorized=authority)
     if authority is not None:
-        # Chain identity is not execution/consensus sync readiness. Verify the
-        # existing actual sync predicate after durable journal loading, before
-        # requesting recovery. Current authority is still checked for each write.
+        # Obtain native election BEFORE loading the canonical journal. A
+        # previous valid writer may commit during election; loading earlier
+        # would pin this runner to an obsolete journal head.
         def native_ready():
             return True if synchronized() and authority() else None
         mainnet_wait("Native sync and election before journal reconciliation",native_ready,pause=1,timeout=40)
+    heartbeat_stage("Load canonical journal after native election")
+    journal=journal_module.Journal(CHILD,T,writer_authorized=authority)
+    if authority is not None:
+        journal.require_writer_authority()
     heartbeat_stage("Prepare published journal prefix observation")
     checkpoint_prefix=None
     checkpoint_marker=STATE/"bootstrap-snapshot.json"
