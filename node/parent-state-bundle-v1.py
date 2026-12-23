@@ -22,8 +22,16 @@ def call_identity(request,number,block_hash,allowlist):
     params=request.get("params")
     if not isinstance(params,list) or len(params)!=2:return None
     call,ref=params
-    if not isinstance(call,dict) or set(call)!={"to","data"}:return None
-    to,data=call["to"],call["data"]
+    if not isinstance(call,dict) or not {"to"}<=set(call)<= {"to","data","input","from","value"}:return None
+    # Geth-style input field and explicit default sender/value are equivalent
+    # for this strictly allowlisted set of read-only ABI getters. Other call
+    # contexts, gas fields and state overrides remain ineligible.
+    if "from" in call and str(call["from"]).lower()!="0x"+"0"*40:return None
+    if "value" in call:
+        value=call["value"]
+        if not (type(value) is int and value==0 or isinstance(value,str) and re.fullmatch(r"0x0+",value)):return None
+    if "data" in call and "input" in call and call["data"]!=call["input"]:return None
+    to,data=call["to"],call.get("data",call.get("input"))
     if not isinstance(to,str) or not ADDRESS.fullmatch(to) or not isinstance(data,str):return None
     if not re.fullmatch(r"0x[0-9a-fA-F]+",data):return None
     to,data=to.lower(),data.lower()
