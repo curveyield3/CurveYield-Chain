@@ -1,0 +1,60 @@
+name: Native cutover parent anchor preflight
+on:
+  push:
+    branches: [successor-snapshot-repair-candidate-20261223]
+    paths: ['.github/workflows/native-ha-parent-anchor-preflight-v1.yml']
+permissions:
+  contents: read
+jobs:
+  anchor:
+    if: github.repository == 'curveyield3/CurveYield-Chain'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install existing pinned router dependencies
+        run: python3 -m pip install --quiet eth-account==0.13.7
+      - name: Read current parent batch count via existing public-only router
+        run: |
+          python3 - <<'PY'
+          import json,os,pathlib,socket,subprocess,time,urllib.request
+          receipt={"scope":"single read-only parent chain identity and batch count via existing public providers; no configured private endpoints"}
+          # Explicitly suppress private-provider configuration in this candidate.
+          env={k:v for k,v in os.environ.items() if k not in ("DRPC_ARBITRUM","BLOCKPI_RPC_ARBITRUM","BLOCKPI_RPC_ARBITRUM2","BLOCKPI_ARBITRUM_ONE_RPC")}
+          proc=subprocess.Popen(["python3","node/mainnet-parent-rpc-v1.py"],env=env,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+          try:
+              end=time.monotonic()+12
+              while time.monotonic()<end:
+                  try:
+                      with socket.create_connection(("127.0.0.1",4000),timeout=.3):break
+                  except OSError:time.sleep(.3)
+              def query(method,params):
+                  req=urllib.request.Request("http://127.0.0.1:4000",data=json.dumps({"jsonrpc":"2.0","id":1,"method":method,"params":params}).encode(),headers={"Content-Type":"application/json"})
+                  with urllib.request.urlopen(req,timeout=28) as response:
+                      data=json.load(response)
+                  if "result" not in data:raise ValueError("router returned no result "+str(data.get("error",{}).get("code","unknown")))
+                  return data["result"]
+              receipt["parent_chain_id"]=int(query("eth_chainId",[]),16)
+              if receipt["parent_chain_id"]!=42161:raise ValueError("parent chain identity mismatch")
+              receipt["parent_batch_count"]=int(query("eth_call",[{"to":"0xd5ad6ca18c956772bf98d20b46d662d0b410d765","data":"0x06f13056"},"latest"]),16)
+              receipt["status"]="anchor_verified"
+          except Exception as exc:
+              receipt["status"]="anchor_unavailable"
+              receipt["error_class"]=type(exc).__name__
+          finally:
+              proc.terminate()
+              try:proc.wait(timeout=5)
+              except subprocess.TimeoutExpired:proc.kill();proc.wait(timeout=5)
+              pathlib.Path("evidence").mkdir(exist_ok=True)
+              pathlib.Path("evidence/native-ha-parent-anchor.json").write_text(json.dumps(receipt,indent=2)+"\n")
+              print(json.dumps(receipt,sort_keys=True))
+          if receipt["status"]!="anchor_verified":raise SystemExit(1)
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: native-ha-parent-anchor-${{ github.run_id }}
+          path: evidence/native-ha-parent-anchor.json
+          if-no-files-found: warn
