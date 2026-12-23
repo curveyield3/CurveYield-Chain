@@ -1,0 +1,82 @@
+{
+  "version": 1,
+  "result": "PASS_WITH_RECOVERED_RPC_ERRORS",
+  "run": 51408869312,
+  "configuration": "e7e4ac5bd29ae1d2e82abc3137215c44f41bc45a",
+  "observedAt": "2026-12-23T18:42:25.571Z",
+  "primaryTransfer": {
+    "hash": "0xd7e58617bcbc4cc247d956c03e77ba789f90a95c9a41212f6db08db254cd0fa9",
+    "block": 159,
+    "journal": 97,
+    "restartTriggerAfterConfirmationSeconds": 2.138
+  },
+  "backupTransfer": {
+    "hash": "0xe9218470844c321dc3b11b14d0a6d54705aabb4fe2605a30bedb3bea10fd2d8d",
+    "block": 160,
+    "journal": 98,
+    "soleServingTunnelVerified": true
+  },
+  "primaryRestored": {
+    "serving": true,
+    "childHeight": 160,
+    "coordinatorMessages": 161,
+    "journalEntries": 98,
+    "publicBlock": 160,
+    "tunnelConnections": {
+      "primary": 1,
+      "backup": 1
+    },
+    "init": "success",
+    "startupJob": "serving; no failed workflow step at observation",
+    "activationSeconds": 60.87782573699951
+  },
+  "receipts": [
+    {
+      "hash": "0x8518f946dfbed85dda210e1237c5f981dc9ac10674b266234e53eb97d4e762b7",
+      "status": "0x1",
+      "blockNumber": "0x9a",
+      "canonicalBlockHash": "0xde5e2f694d12b76565d67d428c35e49e1b97a515ba72964864790e17caa88b5b"
+    },
+    {
+      "hash": "0x603220c63fc0ff50fcc3f40810189d20106acf9eec52f18ffa6027873789dd7d",
+      "status": "0x1",
+      "blockNumber": "0x9b",
+      "canonicalBlockHash": "0x15a4602a510545aabdb6a42323deef7b7c401ef78a3005456830d88f6685f418"
+    },
+    {
+      "hash": "0x366389c1e0fe057033d6969be0fd0d54a65db32c53ed2a534a99b5fd35cd26d7",
+      "status": "0x1",
+      "blockNumber": "0x9c",
+      "canonicalBlockHash": "0x2cc37e235018256d38971cf72909222e91f2b9a17b4b0fda2e3e1277f270cc3e"
+    },
+    {
+      "hash": "0x55ec3d8cffbc54d94a8039055348a8832cb168d49b5295beb3f0fac230c7b374",
+      "status": "0x1",
+      "blockNumber": "0x9d",
+      "canonicalBlockHash": "0x359f186694e1688107312bca9d63d155824f4234b96cee454da1c1eb369a9475"
+    },
+    {
+      "hash": "0x5c561d4b6024f13cf3715d5a3a879e564a0c5ea254a71711dd52e6b362d969b1",
+      "status": "0x1",
+      "blockNumber": "0x9e",
+      "canonicalBlockHash": "0x7f9a37b752700dcd31d6e8dd2dd092165bfacfd70475710046cdf27163273f85"
+    },
+    {
+      "hash": "0xd7e58617bcbc4cc247d956c03e77ba789f90a95c9a41212f6db08db254cd0fa9",
+      "status": "0x1",
+      "blockNumber": "0x9f",
+      "canonicalBlockHash": "0xb71bfb1b0d67b68da39a5191e187968dc883cbad6ad3689084961f32ab7445f9"
+    },
+    {
+      "hash": "0xe9218470844c321dc3b11b14d0a6d54705aabb4fe2605a30bedb3bea10fd2d8d",
+      "status": "0x1",
+      "blockNumber": "0xa0",
+      "canonicalBlockHash": "0xee0896b3d343b62e9c25d09fb23315bdae931de6db8498349e8caddb8a934c11"
+    }
+  ],
+  "safeBalanceWei": "7000000000000000000",
+  "recoveredErrors": [
+    "Transient RPC provider errors; public origin HTTP 403 recovered before scheduled serving interval"
+  ],
+  "scope": "L3 canonical inclusion verified; not parent-chain finality."
+}
