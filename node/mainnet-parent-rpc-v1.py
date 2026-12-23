@@ -64,8 +64,24 @@ def reply(request, code, message):
 # SequencerInbox destination and does not cap the independently priced base fee.
 BATCH_INBOX=bytes.fromhex("d5ad6ca18c956772bf98d20b46d662d0b410d765")
 BATCH_TIP_MAX_WEI=100000
+# Arbitrum One native fee floor getter (ArbGasInfo). No transaction data
+# is included in these read-only queries.
+ARB_GAS_INFO="0x000000000000000000000000000000000000006c"
+def read_batch_fee_snapshot(router):
+    query={"jsonrpc":"2.0","id":1}
+    header=router.one(query,"eth_getBlockByNumber",["latest",False]).get("result")
+    if not isinstance(header,dict):raise ValueError("parent header unavailable")
+    block=header.get("number");base=header.get("baseFeePerGas")
+    if not isinstance(block,str) or not re.fullmatch(r"0x[0-9a-fA-F]+",block):
+        raise ValueError("parent block unavailable")
+    if not isinstance(base,str) or not re.fullmatch(r"0x[0-9a-fA-F]+",base):
+        raise ValueError("parent base fee unavailable")
+    floor=router.one(query,"eth_call",[{"to":ARB_GAS_INFO,"data":"0xf918379a"},block]).get("result")
+    if not isinstance(floor,str) or not re.fullmatch(r"0x[0-9a-fA-F]{64}",floor) or int(floor,16)<=0:
+        raise ValueError("parent minimum unavailable")
+    return int(floor,16),int(base,16)
 
-def reject_excess_batch_tip(request):
+def reject_excess_batch_tip(request,read_fee=None):
     if request.get("method")!=WRITE:
         return None
     try:
@@ -82,6 +98,17 @@ def reject_excess_batch_tip(request):
         # their separate priority fee is not explicitly bounded.
         if not typed or "maxPriorityFeePerGas" not in decoded or int(decoded["maxPriorityFeePerGas"])>BATCH_TIP_MAX_WEI:
             return reply(request,-32602,"Batch priority fee exceeds configured 100000 wei maximum")
+        if read_fee is not None:
+            try:
+                floor,base=read_fee()
+                cap=floor*105//100
+                fee=int(decoded["maxFeePerGas"])
+                if type(floor) is not int or type(base) is not int or floor<=0 or base<0:
+                    raise ValueError("fee policy unavailable")
+            except Exception:
+                return reply(request,-32002,"Batch deferred: verified parent fee data unavailable")
+            if base>cap or fee>cap or fee<base:
+                return reply(request,-32002,"Batch deferred: dynamic parent fee ceiling")
         return None
     except Exception:
         # Never include signed bytes, calldata, or a traceback in a log or response.
@@ -90,8 +117,8 @@ def reject_excess_batch_tip(request):
 def tip_policy_selftest():
     import rlp
     # Synthetic envelopes only; no private/operational signing material or network access.
-    def envelope(tip,to=BATCH_INBOX):
-        fields=[42161,0,tip,1000000000,200000,to,0,b"",[],0,1,1]
+    def envelope(tip,to=BATCH_INBOX,maxfee=1000000000):
+        fields=[42161,0,tip,maxfee,200000,to,0,b"",[],0,1,1]
         return {"id":1,"method":WRITE,"params":["0x02"+rlp.encode(fields).hex()]}
     assert reject_excess_batch_tip(envelope(0)) is None
     assert reject_excess_batch_tip(envelope(100000)) is None
@@ -102,7 +129,15 @@ def tip_policy_selftest():
     assert reject_excess_batch_tip({"method":WRITE,"params":["0x"+rlp.encode(legacy).hex()]}) is not None
     assert reject_excess_batch_tip({"method":WRITE,"params":["0x1234"]}) is not None
     assert reject_excess_batch_tip({"method":"eth_blockNumber","params":[]}) is None
-    print("8 batch tip policy cases passed; no network calls or production signatures.")
+    floor=lambda:(20_000_000,20_500_000)
+    assert reject_excess_batch_tip(envelope(100000,maxfee=21_000_000),floor) is None
+    assert reject_excess_batch_tip(envelope(100000,maxfee=21_000_001),floor) is not None
+    assert reject_excess_batch_tip(envelope(0,maxfee=20_499_999),floor) is not None
+    assert reject_excess_batch_tip(envelope(0,maxfee=21_000_000),lambda:(20_000_000,21_000_001)) is not None
+    assert reject_excess_batch_tip(envelope(0,maxfee=31_500_000),lambda:(30_000_000,31_500_000)) is None
+    assert reject_excess_batch_tip(envelope(0,maxfee=20_000_000),lambda:(0,20_000_000)) is not None
+    assert reject_excess_batch_tip(envelope(0,to=bytes([17])*20,maxfee=50_000_000),lambda:(_ for _ in ()).throw(ValueError())) is None
+    print("15 batch fee policy cases passed; no network calls or production signatures.")
 
 def rate_error(response):
     err=response.get("error") or {}
@@ -126,12 +161,92 @@ def historical_call(request):
     return (request.get("method")=="eth_call" and len(params)>=2
             and isinstance(params[1],str) and bool(re.fullmatch(r"0x[0-9a-fA-F]+",params[1])))
 
+def read_capability(request):
+    method=request.get("method")
+    params=request.get("params") or []
+    if method=="eth_call":
+        return method+(":historical" if historical_call(request) or (len(params)>1 and isinstance(params[1],dict)) else ":head")
+    if method=="eth_getLogs":
+        f=params[0] if params and isinstance(params[0],dict) else {}
+        a,b=f.get("fromBlock"),f.get("toBlock")
+        return method+(":hash" if "blockHash" in f else ":single" if a==b and a is not None else ":range")
+    return method
+
+def qualified_public_read(name,request):
+    # Exact capability receipts justify these limits. Do not spend a request
+    # on a provider already shown to reject this category. Ordinary head/basic
+    # reads stay eligible and all per-provider throttling stays in force.
+    cap=read_capability(request)
+    if cap=="eth_call:historical":
+        return name in ("tenderly-archive","nodies-archive","alchemy-public","thirdweb-public")
+    if cap=="eth_getLogs:hash":
+        return name in ("tenderly-archive","nodies-archive","alchemy-public","drpc-public","1rpc")
+    if cap=="eth_getLogs:range":
+        params=request.get("params") or []
+        f=params[0] if params and isinstance(params[0],dict) else {}
+        a,b=f.get("fromBlock"),f.get("toBlock")
+        if name=="tenderly-archive":return True
+        if name=="thirdweb-public" and isinstance(a,str) and isinstance(b,str) and a.startswith("0x") and b.startswith("0x"):
+            try:return 1<=int(b,16)-int(a,16)+1<=128
+            except ValueError:return False
+        return False
+    return True
+
+def gated_read_candidates(ordered,task,now,allow_private=False):
+    # Every capable public provider needs two consecutive genuine failures
+    # before a private read may be considered. A busy provider is not a failure.
+    cap=read_capability(task.request)
+    qualified=[]
+    for p in ordered:
+        cost=p.price(task.request)
+        if not p.disabled and cost is not None and cost<=p.units:
+            qualified.append((p,cost))
+    public=[(p,cost) for p,cost in qualified if p.kind=="public"]
+    in_time=[(p,cost) for p,cost in public if max(p.cool,p.next_send)<task.until-1
+             and task.public_attempts.get(p.name,0)<2]
+    if in_time:
+        return archive_candidates(in_time,task.request,task.until)
+    all_failed=bool(public) and all(max(p.public_failures.get(cap,0),p.public_unavailable)>=2 for p,_ in public)
+    if allow_private and all_failed:
+        return [(p,cost) for p,cost in qualified if p.kind!="public" and p.name not in task.tried]
+    return []
+
+def record_public_outcome(p,task,response,failed):
+    if p.kind!="public":return
+    cap=read_capability(task.request)
+    if failed:
+        p.public_failures[cap]=min(2,p.public_failures.get(cap,0)+1)
+        task.public_attempts[p.name]=task.public_attempts.get(p.name,0)+1
+    else:
+        p.public_failures[cap]=0
+        p.public_unavailable=0
+
 def archive_candidates(eligible,request,deadline):
-    if not historical_call(request):return eligible
-    archives=[(p,cost) for p,cost in eligible
-              if (p.name=="tenderly-archive" or p.kind=="blockpi")
-              and max(p.cool,p.next_send)<deadline-1]
-    return sorted(archives,key=lambda pair:pair[0].name!="tenderly-archive") if archives else eligible
+    # Public reads first. A healthy public endpoint that is briefly busy
+    # remains preferred; never spend private quota just because a public
+    # request is already in flight. Exhausted/disabled/per-request failed
+    # endpoints were removed by the scheduler before this function.
+    public=[(p,cost) for p,cost in eligible
+            if p.kind=="public" and max(p.cool,p.next_send)<deadline-1]
+    pool=public or eligible
+    if request.get("method")=="eth_getLogs":
+        params=request.get("params") or []
+        f=params[0] if params and isinstance(params[0],dict) else {}
+        a,b=f.get("fromBlock"),f.get("toBlock")
+        if isinstance(a,str) and isinstance(b,str) and a.startswith("0x") and b.startswith("0x"):
+            try: broad=int(b,16)>int(a,16)
+            except ValueError: broad=False
+            if broad:
+                # Only Tenderly proved filtered 128, 1024 and 5000 block
+                # queries. Prefer it; other eligible public providers remain
+                # fallbacks subject to their own limits.
+                return sorted(pool,key=lambda pair:pair[0].name!="tenderly-archive")
+    if not historical_call(request):return pool
+    # Stable ordering retains rotation between qualified archive providers.
+    # Other public endpoints remain fallbacks for a particular block.
+    return sorted(pool,key=lambda pair:not (
+        pair[0].name in ("tenderly-archive","nodies-archive","alchemy-public","thirdweb-public")
+        or pair[0].kind=="blockpi"))
 
 def retryable(response):
     err=response.get("error") or {}
@@ -168,6 +283,11 @@ class Endpoint:
         self.verified=False
         self.busy=False
         self.unsupported=set()
+        self.unsupported_capabilities=set()
+        self.public_failures={}
+        self.public_unavailable=0
+        self.method_counts={}
+        self.method_error_counts={}
         self.reported=set()
         self.send_rate=HTTP_RATE_PER_SLOT
         self.rate_limit_events=0
@@ -189,7 +309,15 @@ class Endpoint:
     def price(self,r):
         m=r["method"]
         if self.read_only and m==WRITE:return None
-        if m in self.unsupported: return None
+        if m in self.unsupported or (self.kind=="public" and (read_capability(r) in self.unsupported_capabilities or not qualified_public_read(self.name,r))): return None
+        if self.name=="nodies-archive" and m=="eth_getLogs":
+            params=r.get("params") or []
+            f=params[0] if params and isinstance(params[0],dict) else {}
+            a,b=f.get("fromBlock"),f.get("toBlock")
+            if "blockHash" not in f and a!=b:
+                # Single-block forms verified. Range requests >=128 blocks
+                # explicitly rejected; don't fan out into hundreds of calls.
+                return None
         if self.kind=="drpc":
             # The Arbitrum dRPC reference documents the block-number form.
             if m=="eth_getBlockReceipts" and r.get("params") and len(str(r["params"][0]))==66:
@@ -265,7 +393,12 @@ class Endpoint:
                 "configured_calls_per_second":self.calls,
                 "effective_calls_per_second":max(1,int(self.calls*self.send_rate/HTTP_RATE_PER_SLOT)),
                 "configured_units_per_second":self.units,
-                "unsupported_methods":sorted(self.unsupported)}
+                "unsupported_methods":sorted(self.unsupported),
+                "unsupported_capabilities":sorted(self.unsupported_capabilities),
+                "public_failure_streaks":dict(self.public_failures),
+                "public_unavailable_streak":self.public_unavailable,
+                "method_counts":dict(self.method_counts),
+                "method_error_counts":dict(self.method_error_counts)}
 
     def exchange(self,requests):
         body=json.dumps(requests if len(requests)>1 else requests[0],separators=(",",":")).encode()
@@ -337,7 +470,17 @@ def read_cache_policy(request):
     elif method=="eth_getBlockByHash" and len(params)==2 and isinstance(params[0],str) and re.fullmatch(r"0x[0-9a-fA-F]{64}",params[0]): ttl=60
     elif method=="eth_getBlockReceipts" and len(params)==1 and isinstance(params[0],str) and re.fullmatch(r"0x[0-9a-fA-F]{64}",params[0]): ttl=60
     elif method=="eth_getLogs" and len(params)==1 and isinstance(params[0],dict) and isinstance(params[0].get("blockHash"),str) and re.fullmatch(r"0x[0-9a-fA-F]{64}",params[0]["blockHash"]): ttl=60
-    if not ttl: return None,0
+    if not ttl:
+        # Coalesce concurrent identical fixed-reference read requests without
+        # retaining results across time or reorgs. Never cache mutable nonces,
+        # balance/fee estimates, latest eth_call, pending or signed writes.
+        fixed=lambda v:isinstance(v,str) and bool(re.fullmatch(r"0x[0-9a-fA-F]+",v))
+        coalesce_only=(
+            (method=="eth_call" and historical_call(request)) or
+            (method=="eth_getBlockByNumber" and len(params)==2 and fixed(params[0])) or
+            (method in ("eth_getTransactionReceipt","eth_getTransactionByHash") and len(params)==1 and isinstance(params[0],str) and bool(re.fullmatch(r"0x[0-9a-fA-F]{64}",params[0]))) or
+            (method=="eth_getLogs" and len(params)==1 and isinstance(params[0],dict) and fixed(params[0].get("fromBlock")) and fixed(params[0].get("toBlock"))))
+        if not coalesce_only:return None,0
     return (method,json.dumps(params,sort_keys=True,separators=(",",":"))),ttl
 
 def cacheable_result(request,response):
@@ -362,11 +505,39 @@ class Task:
         self.future=cf.Future()
         self.until=time.monotonic()+22
         self.tried=set()
+        self.public_attempts={}
         self.last=None
         self.transient_seen=False
         self.retried_after_cooldown=False
     def finish(self,response):
         if not self.future.done(): self.future.set_result({**response,"id":self.original.get("id")})
+
+def load_verified_parent_checkpoint():
+    # Explicit candidate opt-in. The accepted source and digest are pinned
+    # here, not supplied by an untrusted RPC response or a mutable receipt.
+    if os.environ.get("CURVEYIELD_PARENT_STATE_RESTORE")!="1":return None
+    import pathlib,importlib.util
+    root=pathlib.Path(__file__).resolve().parent
+    digest="ea0b145886af947c0b1df08697e31eb5896ed645286e1503d484ea2819a69366"
+    source="40ae7ca0c7cadf20115d2e1251562c7598671756"
+    segment=root/"parent-state"/"checkpoints"/("42161-535880623-"+digest+".json")
+    try:
+        if segment.stat().st_size>2*1024*1024:raise ValueError("checkpoint size")
+        data=json.loads(segment.read_text())
+        spec=importlib.util.spec_from_file_location("parent_checkpoint_qualification",root/"parent-state-bundle-qualification-v1.py")
+        q=importlib.util.module_from_spec(spec);spec.loader.exec_module(q)
+        # Two independent public header observations; never a paid read.
+        # This runs once per process before accepting immutable responses.
+        with cf.ThreadPoolExecutor(max_workers=2) as pool:
+            anchors=list(pool.map(lambda kv:q.observe(kv[0],kv[1],False),q.providers.items()))
+        loaded=q.b.restore(data,digest,source,anchors,q.allowlist)
+        print("PARENT_STATE_RESTORE "+json.dumps({"status":"verified","records":len(data["records"]),"anchor_calls":q.stats["anchor_calls"],"state_calls":q.stats["state_calls"]}),flush=True)
+        return loaded
+    except (Exception,SystemExit) as exc:
+        # Optional optimization: a failure is a cache miss, never a bypass
+        # of the native parent/inbox/proof safety checks.
+        print("PARENT_STATE_RESTORE "+json.dumps({"status":"not_used","reason":type(exc).__name__}),flush=True)
+        return None
 
 class Router:
     def __init__(self):
@@ -398,10 +569,14 @@ class Router:
             seen.add(identity)
             self.endpoints.append(Endpoint(name,url,kind,primary))
         # Independently tested public parent read endpoints. Tenderly alone
-        # passed the historical inbox state call in the nine-provider probe.
+        # passed the historical inbox state call in the initial probe; Nodies also
+        # passed the bounded public archive/read qualification (exact node probe pending).
         # They must never receive signed parent transaction envelopes.
         for name,url in (
             ("tenderly-archive","https://arbitrum.gateway.tenderly.co"),
+            ("nodies-archive","https://arb-pokt.nodies.app"),
+            ("alchemy-public","https://arb-mainnet.g.alchemy.com/public"),
+            ("thirdweb-public","https://42161.rpc.thirdweb.com"),
             ("drpc-public","https://arbitrum.drpc.org"),
             ("1rpc","https://public.1rpc.io/arb"),
             ("blockreq","https://arbitrum-one-rpc.blockreq.com/v1/rpc/public"),
@@ -416,16 +591,68 @@ class Router:
         self.inflight_reads={}
         self.cache_hits=0
         self.coalesced_reads=0
+        self.parent_state_hits=0
+        self.log_range_completed=0
+        self.log_range_duplicates=0
+        self.log_range_fingerprints=set()
+        self.log_range_first=None
+        self.log_range_high=None
+        self.log_range_last=None
+        self.log_range_result_count=0
+        self.log_broad_coverage={}
+        self.parent_state=load_verified_parent_checkpoint()
         self.cv=threading.Condition()
         self.pool=cf.ThreadPoolExecutor(max_workers=len(self.endpoints))
         print("Parent RPC slot",SLOT,"endpoints",
               ", ".join(f"{p.name}:HTTP<={HTTP_RATE_PER_SLOT}/s,items<={p.calls}/s,batch<={min(p.batch,p.calls)}" for p in self.endpoints),flush=True)
         threading.Thread(target=self.schedule,daemon=True).start()
 
+    def record_log_progress(self,request,result):
+        # Only numeric range coverage and duplicate counts, never log data.
+        if request.get("method")!="eth_getLogs" or not isinstance(result,list):return
+        params=request.get("params") or []
+        f=params[0] if params and isinstance(params[0],dict) else {}
+        try:
+            a,b=int(f.get("fromBlock",""),16),int(f.get("toBlock",""),16)
+        except (TypeError,ValueError):return
+        if b<a:return
+        import hashlib
+        fingerprint=hashlib.sha256(json.dumps(f,sort_keys=True,separators=(",",":")).encode()).digest()
+        self.log_range_completed+=1
+        self.log_range_result_count+=len(result)
+        if fingerprint in self.log_range_fingerprints:self.log_range_duplicates+=1
+        elif len(self.log_range_fingerprints)<4096:self.log_range_fingerprints.add(fingerprint)
+        self.log_range_first=a if self.log_range_first is None else min(a,self.log_range_first)
+        self.log_range_high=b if self.log_range_high is None else max(b,self.log_range_high)
+        self.log_range_last=[a,b]
+        if b>a:
+            # Aggregate actual successful coverage separately for each
+            # hashed filter; identical or overlapping windows cannot inflate
+            # progress. No filter or response payload is persisted.
+            base={k:v for k,v in f.items() if k not in ("fromBlock","toBlock")}
+            key=hashlib.sha256(json.dumps(base,sort_keys=True,separators=(",",":")).encode()).hexdigest()
+            if key in self.log_broad_coverage or len(self.log_broad_coverage)<32:
+                metric=self.log_broad_coverage.setdefault(key,{"spans":[],"successful":0,"duplicates":0})
+                spans=metric["spans"]
+                old_covered=sum(y-x+1 for x,y in spans)
+                merged=[]
+                for x,y in sorted(spans+[(a,b)]):
+                    if merged and x<=merged[-1][1]+1:merged[-1]=(merged[-1][0],max(merged[-1][1],y))
+                    else:merged.append((x,y))
+                metric["successful"]+=1
+                if sum(y-x+1 for x,y in merged)==old_covered:metric["duplicates"]+=1
+                if len(merged)<=4096:metric["spans"]=merged
+
     def submit(self,requests):
         tasks=[Task(r) for r in requests]
         with self.cv:
             for t in tasks:
+                if self.parent_state is not None and t.original.get('method')=='eth_call':
+                    value=self.parent_state.lookup(t.original)
+                    if value is not None:
+                        self.parent_state_hits+=1
+                        t.finish({'jsonrpc':'2.0','result':value})
+                        continue
                 key,ttl=read_cache_policy(t.original)
                 if key is None:
                     self.pending.append(t)
@@ -452,7 +679,7 @@ class Router:
         with self.cv:
             if self.inflight_reads.get(key) is t: self.inflight_reads.pop(key,None)
             response=future.result()
-            if cacheable_result(t.original,response):
+            if ttl>0 and cacheable_result(t.original,response):
                 value=response["result"]
                 if len(json.dumps(value,separators=(",",":")).encode())<=CACHE_MAX_RESULT_BYTES:
                     self.cache[key]=(time.monotonic()+ttl,value)
@@ -552,7 +779,7 @@ class Router:
                 now=time.monotonic()
                 if now-self.last_summary>=60:
                     print("RPC_USAGE "+json.dumps([p.summary(now) for p in self.endpoints],separators=(",",":")),flush=True)
-                    print("RPC_OPTIMIZATION "+json.dumps({"cache_hits":self.cache_hits,"coalesced_reads":self.coalesced_reads,"queue":len(self.pending)},separators=(",",":")),flush=True)
+                    print("RPC_OPTIMIZATION "+json.dumps({"cache_hits":self.cache_hits,"coalesced_reads":self.coalesced_reads,"parent_state_hits":self.parent_state_hits,"log_range_completed":self.log_range_completed,"log_range_duplicates":self.log_range_duplicates,"log_range_distinct_bounded":len(self.log_range_fingerprints),"log_range_first":self.log_range_first,"log_range_high":self.log_range_high,"log_range_last":self.log_range_last,"log_range_result_count":self.log_range_result_count,"broad_coverage":[{"successful":v["successful"],"duplicates":v["duplicates"],"first":v["spans"][0][0],"high":v["spans"][-1][1],"covered":sum(y-x+1 for x,y in v["spans"]),"spans":len(v["spans"])} for v in self.log_broad_coverage.values() if v["spans"]],"queue":len(self.pending)},separators=(",",":")),flush=True)
                     self.last_summary=now
                 if not self.pending: continue
                 self.cv.wait(BATCH_WINDOW) # coalesce concurrent Nitro requests
@@ -575,11 +802,19 @@ class Router:
                             continue
                     ordered=self.endpoints[self.cursor:]+self.endpoints[:self.cursor]
                     eligible=[]
-                    for p in ordered:
-                        if p.disabled or p.name in t.tried: continue
-                        cost=p.price(t.request)
-                        if cost is None or cost>p.units: continue
-                        eligible.append((p,cost))
+                    if t.request["method"]!=WRITE:
+                        # User confirmed private allowances exhausted. Leave disabled
+                        # until a durable per-account budget is connected/authorized.
+                        eligible=gated_read_candidates(ordered,t,now,allow_private=False)
+                        if not eligible:
+                            t.finish(reply(t.original,-32002,"Public capability unavailable; private reads suspended"))
+                            continue
+                    else:
+                        for p in ordered:
+                            if p.disabled or p.name in t.tried: continue
+                            cost=p.price(t.request)
+                            if cost is None or cost>p.units: continue
+                            eligible.append((p,cost))
                     if not eligible:
                         # Permit one delayed read retry only after alternatives
                         # have failed, without extending the request deadline.
@@ -661,8 +896,17 @@ class Router:
                     return max(cost,13*BLOCKPI[m]*size_multiplier(m,response_size))
                 use[2]=sum(billed(t,cost) for t,cost in group)
             p.total_calls+=use[1]
+            for request in requests:
+                label=read_capability(request)
+                p.method_counts[label]=p.method_counts.get(label,0)+1
             p.total_units+=use[2]
             p.total_errors+=sum(1 for req in requests if "result" not in results.get(req["id"],{}))
+            for req in requests:
+                result=results.get(req["id"],{})
+                if "result" not in result:
+                    code=(result.get("error") or {}).get("code")
+                    label=read_capability(req)+":"+str(code if type(code) is int else "transport")
+                    p.method_error_counts[label]=p.method_error_counts.get(label,0)+1
             quota_exhausted=any(quota_error(r) or (p.kind=="drpc" and (r.get("error") or {}).get("code") in (37,"37")) for r in results.values())
             access_unavailable=any((r.get("error") or {}).get("message") in ("HTTP 401 provider access unavailable","HTTP 402 provider access unavailable","HTTP 403 provider access unavailable") for r in results.values())
             batch_rejected=len(group)>1 and bool(results) and all((q.get("error") or {}).get("message")=="Provider batch envelope rejected" for q in results.values())
@@ -674,6 +918,11 @@ class Router:
                 self.cv.notify_all()
                 return
             if quota_exhausted: p.disable("monthly request quota exhausted")
+            elif access_unavailable and p.kind=="public" and (probe or all(t.request["method"]!=WRITE for t,_ in group)):
+                # Requalification is demand-driven after a bounded cooldown;
+                # no constant polling and no retry against explicit quota exhaustion.
+                p.verified=False
+                p.cool=max(p.cool,now+120,retry_after+now)
             elif access_unavailable: p.disable("provider access unavailable")
             elif limited: p.limited(now,retry_after)
             elif not results:
@@ -685,27 +934,34 @@ class Router:
                 value=results.get(probe["id"],{}).get("result")
                 if value=="0xa4b1":
                     p.verified=True
+                    if p.kind=="public":p.public_unavailable=0
                     key,ttl=read_cache_policy({"method":"eth_chainId","params":[]})
                     self.cache[key]=(now+ttl,value)
                     print(p.name,"Arbitrum One ready",flush=True)
                 elif value is not None:
                     p.disable("wrong chain ID")
-                elif not limited and not p.disabled: p.cool=max(p.cool,now+2)
+                else:
+                    if p.kind=="public":p.public_unavailable=min(2,p.public_unavailable+1)
+                    if not limited and not p.disabled:p.cool=max(p.cool,now+2)
             for t,_ in group:
                 r=results.get(t.request["id"])
                 limited_item=r is not None and (rate_error(r) or (p.kind=="drpc" and
                              (r.get("error") or {}).get("code") in (15,31)))
                 # dRPC range/result caps and free-tier timeouts are
                 # provider-specific, not terminal errors for the caller.
-                provider_rejected=p.kind=="drpc" and r is not None and (r.get("error") or {}).get("code") in (35,37,"37",38,40,46,48,51,29,13,1,2)
+                provider_rejected=(p.kind=="drpc" or (p.name=="drpc-public" and t.request["method"]!=WRITE)) and r is not None and (r.get("error") or {}).get("code") in (35,37,"37",38,40,46,48,51,29,13,1,2)
                 if r is not None and not quota_error(r) and not access_unavailable and not limited_item and not provider_rejected and not retryable(r):
+                    if p.kind=="public" and t.request["method"]!=WRITE:record_public_outcome(p,t,r,False)
+                    if "result" in r:self.record_log_progress(t.request,r["result"])
                     t.finish(r)
                     continue
+                if p.kind=="public" and t.request["method"]!=WRITE:record_public_outcome(p,t,r,True)
                 t.last=r or reply(t.original,-32002,"Parent upstream unavailable")
                 if r is None or (r.get("error") or {}).get("code") not in (-32601,-32602):
                     t.transient_seen=True
                 if r is not None and (r.get("error") or {}).get("code")==-32601 and not archive_error(r):
-                    p.unsupported.add(t.request["method"])
+                    if p.kind=="public" and t.request["method"]!=WRITE:p.unsupported_capabilities.add(read_capability(t.request))
+                    else:p.unsupported.add(t.request["method"])
                 # A read gets at most one attempt at each provider per request.
                 # Preserve the existing same-bytes write retry policy.
                 if t.request["method"]!=WRITE or not limited or (r is not None and not limited_item):
@@ -713,6 +969,47 @@ class Router:
                 self.pending.append(t)
             p.busy=False
             self.cv.notify_all()
+
+def sparse_parent_range(r):
+    # Opt-in only for the two verified sparse CurveYield parent deployments.
+    if os.environ.get("CURVEYIELD_SPARSE_PARENT_RANGE")!="1" or r.get("method")!="eth_getLogs":return False
+    params=r.get("params")
+    if not isinstance(params,list) or len(params)!=1 or not isinstance(params[0],dict):return False
+    f=params[0]
+    if "blockHash" in f:return False
+    addresses=f.get("address")
+    if isinstance(addresses,str):addresses=[addresses]
+    if not isinstance(addresses,list) or not addresses or any(not isinstance(a,str) for a in addresses):return False
+    allowed={"0xd5ad6ca18c956772bf98d20b46d662d0b410d765","0xc1066f2cd8d340456450224c5d46921b3fbe3cad"}
+    # Benchmark covered one address at a time, not an arbitrary multi-address query.
+    if len(addresses)!=1 or addresses[0].lower() not in allowed:return False
+    a,b=f.get("fromBlock"),f.get("toBlock")
+    if not all(isinstance(x,str) and re.fullmatch(r"0x[0-9a-fA-F]+",x) for x in (a,b)):return False
+    return 5000<int(b,16)-int(a,16)+1<=50000
+
+def explicit_range_rejection(response):
+    if not isinstance(response,dict):return False
+    err=response.get("error") or {}
+    msg=str(err.get("message","")).lower()
+    if rate_error(response) or quota_error(response):return False
+    return err.get("code")==-32602 and any(x in msg for x in ("block range","blockrange","blocks","range limit","too many results","more than 3000","query returned"))
+
+def wide_sparse_parent_logs(router,r):
+    # Use the already qualified 50k provider path. On an explicit range
+    # rejection only, a single bounded fallback reconstructs all subranges.
+    # Never return partial or invented empty results.
+    deadline=time.monotonic()+24
+    task=router.submit([r])[0]
+    result=task.future.result(timeout=max(.1,deadline-time.monotonic()))
+    if isinstance(result.get("result"),list):return result
+    if deadline-time.monotonic()<12 or not explicit_range_rejection(task.last or result):return result
+    sub=split_logs(r)
+    if len(sub)<=1 or len(sub)>10:return result
+    tasks=router.submit(sub)
+    responses=[t.future.result(timeout=max(.1,deadline-time.monotonic())) for t in tasks]
+    for x in responses:
+        if not isinstance(x.get("result"),list):return x
+    return {"jsonrpc":"2.0","id":r.get("id"),"result":[log for x in responses for log in x["result"]]}
 
 def split_logs(r):
     if r.get("method")!="eth_getLogs": return [r]
@@ -740,13 +1037,15 @@ class Handler(BaseHTTPRequestHandler):
                 raise ValueError("Invalid RPC request")
             router=self.server.router
             def special(r):
+                if sparse_parent_range(r):return lambda req:wide_sparse_parent_logs(router,req)
                 if r["method"]=="eth_getBlockReceipts": return router.block_receipts
                 if r["method"]=="eth_getLogs" and r.get("params") and isinstance(r["params"][0],dict) and "blockHash" in r["params"][0]:
                     return router.hash_logs
                 return None
             work=[]
             for r in requests:
-                rejected=reject_excess_batch_tip(r)
+                fee_reader=(lambda:read_batch_fee_snapshot(router)) if os.environ.get("CURVEYIELD_DYNAMIC_FEE_CAP")=="1" else None
+                rejected=reject_excess_batch_tip(r,read_fee=fee_reader)
                 handler=(lambda _r, result=rejected: result) if rejected is not None else special(r)
                 work.append((r,handler,None if handler else router.submit(split_logs(r))))
             out=[]
@@ -793,3 +1092,4 @@ if __name__=="__main__":
 # Restore ordinary service after bounded publication shutdown failure; no new posting request.
 
 # Owner-approved funded batch publication; observer-only receipt preflight and original fee policy.
+
