@@ -169,6 +169,18 @@ def archive_candidates(eligible,request,deadline):
     public=[(p,cost) for p,cost in eligible
             if p.kind=="public" and max(p.cool,p.next_send)<deadline-1]
     pool=public or eligible
+    if request.get("method")=="eth_getLogs":
+        params=request.get("params") or []
+        f=params[0] if params and isinstance(params[0],dict) else {}
+        a,b=f.get("fromBlock"),f.get("toBlock")
+        if isinstance(a,str) and isinstance(b,str) and a.startswith("0x") and b.startswith("0x"):
+            try: broad=int(b,16)>int(a,16)
+            except ValueError: broad=False
+            if broad:
+                # Only Tenderly proved filtered 128, 1024 and 5000 block
+                # queries. Prefer it; other eligible public providers remain
+                # fallbacks subject to their own limits.
+                return sorted(pool,key=lambda pair:pair[0].name!="tenderly-archive")
     if not historical_call(request):return pool
     # Stable ordering retains rotation between qualified archive providers.
     # Other public endpoints remain fallbacks for a particular block.
@@ -233,6 +245,14 @@ class Endpoint:
         m=r["method"]
         if self.read_only and m==WRITE:return None
         if m in self.unsupported: return None
+        if self.name=="nodies-archive" and m=="eth_getLogs":
+            params=r.get("params") or []
+            f=params[0] if params and isinstance(params[0],dict) else {}
+            a,b=f.get("fromBlock"),f.get("toBlock")
+            if "blockHash" not in f and a!=b:
+                # Single-block forms verified. Range requests >=128 blocks
+                # explicitly rejected; don't fan out into hundreds of calls.
+                return None
         if self.kind=="drpc":
             # The Arbitrum dRPC reference documents the block-number form.
             if m=="eth_getBlockReceipts" and r.get("params") and len(str(r["params"][0]))==66:
@@ -742,7 +762,7 @@ class Router:
                              (r.get("error") or {}).get("code") in (15,31)))
                 # dRPC range/result caps and free-tier timeouts are
                 # provider-specific, not terminal errors for the caller.
-                provider_rejected=p.kind=="drpc" and r is not None and (r.get("error") or {}).get("code") in (35,37,"37",38,40,46,48,51,29,13,1,2)
+                provider_rejected=(p.kind=="drpc" or (p.name=="drpc-public" and t.request["method"]!=WRITE)) and r is not None and (r.get("error") or {}).get("code") in (35,37,"37",38,40,46,48,51,29,13,1,2)
                 if r is not None and not quota_error(r) and not access_unavailable and not limited_item and not provider_rejected and not retryable(r):
                     t.finish(r)
                     continue
