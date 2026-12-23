@@ -108,7 +108,7 @@ def observed_rpc(url,method,params=()):
             status=result if isinstance(result,bool) else {
                 k:(int(result[k],16) if isinstance(result[k],str) else result[k])
                 for k in ("startingBlock","currentBlock","highestBlock","batchProcessed","batchSeen","blockNum",
-                          "consensusMaxMessageCount","consensusSyncTargetMsgCount","executionSyncTarget",
+                          "consensusMaxMessageCount","consensusSyncTargetMsgCount","executionSyncTarget","coordinatorMessageCount",
                           "feedPendingMessageCount","lastL1BlockNum","maxMessageCount","messageOfLastBlock",
                           "messageOfProcessedBatch","msgCount")
                 if isinstance(result,dict) and (type(result.get(k)) is int or
@@ -185,9 +185,14 @@ def diagnostic_state(label,save=True):
         p=subprocess.run(["docker","logs","--tail","200",h.NODE],capture_output=True,text=True,timeout=8)
         categories=("fatal","panic","error","crit","oom","out of memory","disk","no space","permission denied","connection refused","timeout","rate limit","sync","database","parent chain","parent-chain","rpc")
         events=[]
+        sync_samples=[]
         for line in (p.stdout+"\n"+p.stderr).splitlines():
             line=re.sub(r"\x1b\[[0-9;]*m","",line)
             low=line.lower()
+            # Numeric fields from pinned Nitro FullSyncProgressMap only; no raw log fields.
+            if "sequencer is not synced" in low:
+                fields=load_module("native_sync_metrics",HERE/"native-sync-metrics-v1.py").extract_sync_metrics(line)
+                if fields: sync_samples.append(fields)
             found=[x for x in categories if x in low]
             if not found: continue
             # Do not store raw structured fields or lines containing sensitive markers.
@@ -198,6 +203,7 @@ def diagnostic_state(label,save=True):
             msg=re.sub(r"(?:0x)?[A-Fa-f0-9]{32,}|[A-Za-z0-9_+/=-]{32,}","[redacted]",msg)
             events.append({"categories":found,"message":msg[:240]})
         state["nitro_events"]=events[-40:]
+        state["native_sync_samples"]=sync_samples[-8:]
     except (OSError,subprocess.SubprocessError): pass
     E.mkdir(parents=True,exist_ok=True)
     if save:
@@ -1324,9 +1330,15 @@ def activate():
     if os.environ.get("CURVEYIELD_NATIVE_HA_MODE")=="1":
         if publish.exists(): raise SystemExit("Legacy publication recovery cannot mix with native HA")
         chosen=load_module("native_writer_authority",HERE/"native-writer-authority-v1.py").chosen_locally
-        mainnet_wait("Native primary elected before journal reconciliation",lambda:True if chosen() else None,timeout=90)
         authority=chosen
     journal=journal_module.Journal(CHILD,T,writer_authorized=authority)
+    if authority is not None:
+        # Chain identity is not execution/consensus sync readiness. Verify the
+        # existing actual sync predicate after durable journal loading, before
+        # requesting recovery. Current authority is still checked for each write.
+        def native_ready():
+            return True if synchronized() and authority() else None
+        mainnet_wait("Native sync and election before journal reconciliation",native_ready,pause=1,timeout=40)
     heartbeat_stage("Recover durable journal")
     try:
         journal_limit=3.4 if os.environ.get("CURVEYIELD_NATIVE_HA_MODE")=="1" else 68
