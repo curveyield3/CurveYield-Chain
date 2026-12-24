@@ -537,3 +537,5 @@ commands={"snapshot":create_snapshot,"wallet":wallet_init,"fund":fund,"init":ini
 if __name__=="__main__": commands[sys.argv[1]]()
 
 # Restart trigger: activate journal RPC listener priority upgrade.
+
+# Controlled workflow trigger: bounded native handback reliability repair, 2026-12-24.
