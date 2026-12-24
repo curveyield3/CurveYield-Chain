@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "run": "51535560135",
+  "configSha": "45e9c8474ef5d74db0e95bea8fca5f88cfcf4da7",
+  "priorRun": "51517021474",
+  "backupRun": "51514639713",
+  "rootCause": "Non-sequencing publication-only Nitro instance rejected empty forwarding target.",
+  "repair": "Explicit null forwarding target in HA flush mode and 60-second fallback for restored publication target.",
+  "state": "primary recovered; publication stage unverified",
+  "verified": {
+    "init_seconds": 112.57118487358093,
+    "serving": true,
+    "child_height": 160,
+    "public_rpc_head": 160,
+    "public_rpc_observed_at": "2026-12-24T07:30:13.865Z",
+    "journal_entries": 98,
+    "profile_commit": "c946f5efc0bdcafc93245fdc36251dc5edab6918"
+  },
+  "next": "Verify natural slot B publication or normal fee deferral; no ad hoc broadcast."
+}
