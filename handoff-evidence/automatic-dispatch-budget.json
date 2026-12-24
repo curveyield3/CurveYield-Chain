@@ -1,1 +1,1 @@
-{"chainId": 7333, "reservations": [{"epoch": 1798137423.4158316, "predecessor": "51593747483", "run": "51593747483", "stage": 2}], "schema": 1}
+{"chainId": 7333, "reservations": [{"epoch": 1798137423.4158316, "predecessor": "51593747483", "run": "51593747483", "stage": 2}, {"epoch": 1798137793.2451656, "predecessor": "51593747483", "run": "51593747483", "stage": 2}], "schema": 1}
