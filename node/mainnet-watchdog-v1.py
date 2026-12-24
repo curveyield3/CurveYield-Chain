@@ -15,7 +15,7 @@ def budget(policy,phase,label,serving=False,stage_key=None):
     name=group(label)
     if policy["mode"] not in ("testing","production"): raise ValueError("invalid watchdog mode")
     multiplier=policy[policy["mode"]+"_multiplier"]
-    if name=="Scheduled node serving interval":
+    if name in ("Scheduled node serving interval","Scheduled successor polling interval"):
         return 10*multiplier,"2x/4x configured 10-second service interval"
     if stage_key and stage_key in policy["stage_seconds"]:
         return measured_budget(policy["stage_seconds"][stage_key],multiplier,"measured phase/occurrence hard stage upper bound")

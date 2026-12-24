@@ -827,12 +827,27 @@ def dispatch(predecessor=RUN,stage=3-STAGE):
     save_dispatch(path,state)
     print(f"Dispatched successor {rid}; monitoring that exact run",flush=True)
 
+HANDOFF_TIMING_STAGES={
+    "Incumbent local node health","Track exact successor workflow",
+    "Dispatch authorized successor","Read successor sync evidence",
+    "Scheduled successor polling interval"
+}
+HANDOFF_COMPLETED_KEYS=set()
+
+def completed_handoff_stage():
+    with HEARTBEAT_LOCK:
+        if HEARTBEAT["stage"] in HANDOFF_TIMING_STAGES:
+            HANDOFF_COMPLETED_KEYS.add(HEARTBEAT["stage_key"])
+
 def await_successor(cp):
     reported=set()
     while elapsed()<SNAPSHOT_MINUTE*60:
         mainnet_wait("Incumbent local node health",identity,ports=(8450,),timeout=max(1,min(90,SNAPSHOT_MINUTE*60-elapsed())))
+        completed_handoff_stage()
         try:
+            heartbeat_stage("Track exact successor workflow")
             run=tracked_successor()
+            completed_handoff_stage()
             if run:
                 rid=str(run["id"])
                 if run["status"]=="completed":
@@ -840,9 +855,13 @@ def await_successor(cp):
                         print(f"Successor {rid} completed: {run['conclusion']}",flush=True)
                         reported.add(rid)
                     if run["conclusion"]!="success":
+                        heartbeat_stage("Dispatch authorized successor")
                         dispatch()
+                        completed_handoff_stage()
                 else:
+                    heartbeat_stage("Read successor sync evidence")
                     v=evidence("mainnet-synced",rid)
+                    completed_handoff_stage()
                     if v:
                         producer,sync=v
                         if producer!=rid or sync["predecessor"]!=RUN or sync["block"]!=cp["block"] or sync["batch"]!=cp["batch"]:
@@ -850,10 +869,14 @@ def await_successor(cp):
                         if elapsed()>=HANDOFF_MINUTE*60:
                             return rid
             elif not dispatch_path(RUN,3-STAGE).exists():
+                heartbeat_stage("Dispatch authorized successor")
                 dispatch()
+                completed_handoff_stage()
         except (OSError,KeyError,ValueError,RuntimeError,subprocess.CalledProcessError) as e:
             print("Successor monitoring retry: "+str(e)[:160],flush=True)
-        time.sleep(10)
+        heartbeat_stage("Scheduled successor polling interval")
+        time.sleep(min(10,max(0,SNAPSHOT_MINUTE*60-elapsed())))
+        completed_handoff_stage()
     print("Successor not ready by snapshot deadline; preserving local chain state",flush=True)
     return None
 
@@ -1388,16 +1411,34 @@ def activate():
         chosen=load_module("native_writer_authority",HERE/"native-writer-authority-v1.py").chosen_locally
         authority=chosen
     if authority is not None:
-        # Obtain native election BEFORE loading the canonical journal. A
-        # previous valid writer may commit during election; loading earlier
-        # would pin this runner to an obsolete journal head.
+        admission=load_module("native_journal_admission",HERE/"native-journal-admission-v1.py")
         def native_ready():
             return True if synchronized() and authority() else None
-        mainnet_wait("Native sync and election before journal reconciliation",native_ready,pause=1,timeout=40)
-    heartbeat_stage("Load canonical journal after native election")
-    journal=journal_module.Journal(CHILD,T,writer_authorized=authority)
-    if authority is not None:
-        journal.require_writer_authority()
+        def wait_ready(seconds):
+            mainnet_wait("Native sync and election before journal reconciliation",native_ready,pause=1,timeout=seconds)
+        def load_fresh(attempt):
+            temp=T/("native-journal-attempt-"+str(attempt))
+            temp.mkdir(mode=0o700)
+            return journal_module.Journal(CHILD,temp,writer_authorized=authority)
+        def authority_ok(journal):
+            try:
+                journal.require_writer_authority()
+                return True
+            except journal_module.JournalError:
+                return False
+        def current_head(journal,remaining):
+            ref="refs/heads/"+journal_module.BRANCH
+            value=journal_module.git(["ls-remote","--exit-code","origin",ref],journal.work,timeout=min(10,remaining)).split()
+            if len(value)!=2 or value[1]!=ref or not re.fullmatch(r"[0-9a-f]{40}",value[0]):
+                raise journal_module.JournalError("Canonical journal head unavailable")
+            return value[0]
+        def discard(journal,remaining):
+            # Only this detached, unadmitted local checkout is discarded.
+            journal_module.git(["worktree","remove","--force",str(journal.work)],timeout=min(8,remaining))
+        journal=admission.select_journal(wait_ready,load_fresh,authority_ok,current_head,discard,heartbeat_stage)
+    else:
+        heartbeat_stage("Load canonical journal after native election")
+        journal=journal_module.Journal(CHILD,T)
     heartbeat_stage("Prepare published journal prefix observation")
     checkpoint_prefix=None
     checkpoint_marker=STATE/"bootstrap-snapshot.json"
@@ -1532,6 +1573,7 @@ def activate():
     if cp:
         record("mainnet-checkpoint",{"block":cp["block"],"batch":cp["batch"],"dispatchEpoch":dispatch_at,"elapsedSeconds":elapsed()})
         rid=await_successor(cp)
+    heartbeat_stage("Close incumbent RPC after successor wait")
     if stop_origin: stop_origin()
     atexit.unregister(stop_journal)
     stop_journal()
@@ -1539,6 +1581,17 @@ def activate():
     # This also retains unpublished state if the B batch poster cannot finish.
     snapshot=capture_cycle_snapshot()
     (STATE/"cycle-handoff.json").write_text(json.dumps({"successor":rid,"checkpoint":cp,"snapshot":snapshot,"dispatchEpoch":dispatch_at}))
+    # Existing verified timing profile is extended only after normal release.
+    # Keep completed operation keys separate; failed/retried API timings do
+    # not calibrate subsequent successful stage deadlines.
+    if rid and verified_profile:
+        try:
+            events=[json.loads(line) for line in (E/"mainnet-stage-timings.jsonl").read_text().splitlines()]
+            accepted=[event for event in events if event.get("from_key") in HANDOFF_COMPLETED_KEYS
+                      and event.get("from") in HANDOFF_TIMING_STAGES and event.get("phase")=="activate"]
+            (E/"mainnet-handoff-completed-timings.json").write_text(json.dumps({"run":RUN,"configSha":os.environ["GITHUB_SHA"],"successor":rid,"events":accepted}))
+        except (OSError,ValueError,TypeError,KeyError):
+            print("Individual handoff timing extension unavailable",flush=True)
 
 def finish():
     # The workflow uploads the snapshot before entering this step. No publication
@@ -1580,6 +1633,27 @@ def finish():
         record("mainnet-release",{"successor":assigned,"block":f["block"],"batch":f["batch"],
               **({"snapshot":snapshot} if STAGE==1 else {}),
               "elapsedSeconds":elapsed(),"dispatchToReleaseSeconds":time.time()-state["dispatchEpoch"]})
+    if assigned and assigned==state.get("successor"):
+        try:
+            pending=E/"mainnet-handoff-completed-timings.json"
+            profile_path=E/"mainnet-live-watchdog-profile.json"
+            if pending.is_file() and profile_path.is_file():
+                receipt=json.loads(pending.read_text())
+                profile=json.loads(profile_path.read_text())
+                if (receipt["run"]==profile["run"]==RUN and receipt["successor"]==assigned
+                    and receipt["configSha"]==profile["configSha"]==os.environ["GITHUB_SHA"]
+                    and profile.get("publicVerified") is True and receipt["events"]):
+                    # Don't replace the startup phase duration with five hours
+                    # of deliberate serving. Append only completed finite stages,
+                    # and avoid duplicate occurrence keys on repeat invocation.
+                    existing={event.get("from_key") for event in profile["events"]}
+                    additions=[e for e in receipt["events"] if e["from_key"] not in existing]
+                    if additions:
+                        heartbeat_stage("Persist verified handoff stage timings")
+                        profile["events"]+=additions
+                        save_live_watchdog_profile(profile)
+        except (OSError,ValueError,TypeError,KeyError):
+            print("Completed handoff timing extension retained locally",flush=True)
 
 def cleanup():
     # Preserve the failure record if one already exists; capture final state

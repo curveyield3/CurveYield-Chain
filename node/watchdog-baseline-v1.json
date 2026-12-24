@@ -29,6 +29,13 @@
     "Explicit native batch publication": 1200,
     "Slot B published final head": 1200,
     "Recover canonical checkpoint before handoff": 611,
-    "Slot B restored publication target": 60
+    "Slot B restored publication target": 60,
+    "Track exact successor workflow": 25,
+    "Dispatch authorized successor": 60,
+    "Read successor sync evidence": 25,
+    "Close incumbent RPC after successor wait": 40,
+    "Verify elected native journal head": 12,
+    "Dispose unadmitted journal snapshot": 10,
+    "Persist verified handoff stage timings": 45
   }
 }
