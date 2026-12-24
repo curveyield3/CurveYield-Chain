@@ -28,6 +28,7 @@
     "Active local node health": 60,
     "Explicit native batch publication": 1200,
     "Slot B published final head": 1200,
-    "Recover canonical checkpoint before handoff": 611
+    "Recover canonical checkpoint before handoff": 611,
+    "Slot B restored publication target": 60
   }
 }
