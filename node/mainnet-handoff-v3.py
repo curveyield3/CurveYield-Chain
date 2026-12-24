@@ -648,6 +648,8 @@ def runtime(active=False, flush=False, reuse_signers=False, publication_only=Fal
             cfg["node"]["sequencer"]=False
             cfg["execution"]["sequencer"]["enable"]=False
             cfg["node"]["delayed-sequencer"]["enable"]=False
+            # Nitro requires an explicit forwarding target when sequencing is disabled.
+            cfg["execution"]["forwarding-target"]="null"
             cfg["node"]["seq-coordinator"]["my-url"]="https://mainnet-origin.curveyield.org/batch-poster"
     path=STATE/("active.json" if active else "observer.json")
     if path.exists(): path.chmod(0o600)
