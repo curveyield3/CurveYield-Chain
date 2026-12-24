@@ -1,0 +1,41 @@
+{
+  "schema": "curveyield-sanitized-recovery-v1",
+  "checked_at": "2026-12-24T05:33:30Z",
+  "failed_incumbent": {
+    "run": "51468610322",
+    "phase": "finish",
+    "stage": "Slot B restored publication target",
+    "exit_code": 1,
+    "root_cause": "Fatal configuration error: ForwardingTarget not set and not sequencer (can use null)",
+    "diagnostic_artifact": "17740760224",
+    "watchdog_seconds": 24,
+    "source_revision": "e7e4ac5bd29ae1d2e82abc3137215c44f41bc45a"
+  },
+  "failed_successor": {
+    "run": "51515945762",
+    "stage": "Incumbent job terminated",
+    "timeout_seconds": 312.3184823989868,
+    "explanation": "Incumbent was still running after this successor's bounded wait; no activation acquired."
+  },
+  "recovery": {
+    "run": "51517021474",
+    "serving": true,
+    "public_chain_id": 7333,
+    "public_head": 160,
+    "init_seconds": 234.43640327453613,
+    "incumbent_wait_seconds": 124.027,
+    "public_rpc_verified_at": "2026-12-24T05:30:16.193Z"
+  },
+  "repair": {
+    "branch": "publication-forwarding-fix-20261224",
+    "commit": "ad572d6058ca3f3d72fd492f0e29992ef9c2ad56",
+    "scope": "Explicit null forwarding target for non-sequencer publication runtime only; bounded 60s fallback for unmeasured publication target; preserve sequencing authority, journal, fee policy and signer configuration.",
+    "verification": [
+      "Python compile passed",
+      "Executed exact publication branch using inert configuration; only forwarding target differs from failing configuration",
+      "Watchdog calibration confirmed 60-second fallback, measured successor wait and unmeasured journal-write fallback"
+    ],
+    "rollout": "Staged, not activated. Existing running campaign pins its source SHA; updating its branch would prevent automated handoff. Requires controlled revision handoff, not restart merely to test."
+  },
+  "timing_profile_commit": "99fcb1cc14e6a5ae37a76cd2edee6aba8fc88fc8"
+}
