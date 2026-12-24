@@ -1,0 +1,27 @@
+{
+  "kind": "sanitized-maintenance-resolution",
+  "checked_at": "2026-12-24T00:30:19.379Z",
+  "failed_run": "51467703220",
+  "recovery_run": "51468610322",
+  "predecessor": "51408869312",
+  "evidence_branch": "handoff-evidence-51408869312",
+  "failure": {
+    "stage": "Incumbent job terminated",
+    "reason": "watchdog_or_bounded_timeout",
+    "elapsed_seconds": 230.10379648208618,
+    "diagnosed_condition": "Pre-activation successor completed independent canonical checkpoint recovery, but predecessor had not yet terminated when the stage deadline expired.",
+    "underlying_reason_for_predecessor_wait": "Not established from the failure receipt alone."
+  },
+  "recovery": {
+    "action": "Existing automatic bounded retry; no manually triggered restart.",
+    "predecessor_finish": "success",
+    "successor_init": "success",
+    "public_rpc_chain_id": 7333,
+    "public_rpc_head": 160,
+    "journal_entries": 98,
+    "incumbent_wait_success_seconds": 156.1592411994934,
+    "profile_verified_blob": "ab2467bf9b646f8574836e2b235eb2ace60cdaa1",
+    "profile_commit": "909998a12d03a5e27a150bda659c6c712e61b15b",
+    "qualification": "Observed recovery and refreshed measured timings only; next handoff not yet tested with the refreshed profile."
+  }
+}
