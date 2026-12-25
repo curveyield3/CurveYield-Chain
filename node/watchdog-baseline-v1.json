@@ -36,6 +36,9 @@
     "Close incumbent RPC after successor wait": 40,
     "Verify elected native journal head": 12,
     "Dispose unadmitted journal snapshot": 10,
-    "Persist verified handoff stage timings": 45
+    "Persist verified handoff stage timings": 45,
+    "Graceful canonical cycle shutdown": 95,
+    "Archive canonical cycle snapshot": 240,
+    "Record canonical cycle handoff": 40
   }
 }
