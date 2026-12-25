@@ -1,0 +1,1 @@
+{"campaign": "51593747483", "data": {"chainId": 7333, "configSha": "cffa2a0f3dc1b3a3f68c598b6eb32d025d137d66", "elapsedSeconds": 347.78311347961426, "epoch": 1798157450.7832398, "localNodeHealthy": true, "ready": false, "reason": "http_403", "run": "51691030747"}, "repository": "curveyield3/CurveYield-Chain", "run": "51691030747"}
