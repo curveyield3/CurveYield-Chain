@@ -246,17 +246,17 @@ def fail_wait(label,reason):
     persist_diagnostics(state)
     raise SystemExit(label+": "+reason)
 
-def bounded_clean_stop():
+def bounded_clean_stop(stage="Graceful Nitro shutdown"):
     # Fail closed rather than waiting indefinitely or snapshotting an unclean DB.
-    heartbeat_stage("Graceful Nitro shutdown")
+    heartbeat_stage(stage)
     try:
         subprocess.run(["docker","stop","--signal","SIGINT","--timeout","68",h.NODE],check=True,timeout=75)
         status=json.loads(subprocess.check_output(["docker","inspect","--format","{{json .State}}",h.NODE],text=True,timeout=8))
         if status["Running"] or status["OOMKilled"] or status["ExitCode"]!=0:
-            fail_wait("Graceful Nitro shutdown","Nitro did not shut down cleanly; snapshot refused")
+            fail_wait(stage,"Nitro did not shut down cleanly; snapshot refused")
         subprocess.run(["docker","rm",h.NODE],check=True,timeout=8)
     except (subprocess.TimeoutExpired,subprocess.CalledProcessError,OSError,ValueError,KeyError):
-        fail_wait("Graceful Nitro shutdown","Bounded shutdown failed; snapshot refused")
+        fail_wait(stage,"Bounded shutdown failed; snapshot refused")
 
 h.clean_stop=bounded_clean_stop
 
@@ -830,7 +830,8 @@ def dispatch(predecessor=RUN,stage=3-STAGE):
 HANDOFF_TIMING_STAGES={
     "Incumbent local node health","Track exact successor workflow",
     "Dispatch authorized successor","Read successor sync evidence",
-    "Scheduled successor polling interval"
+    "Scheduled successor polling interval",
+    "Graceful canonical cycle shutdown","Archive canonical cycle snapshot"
 }
 HANDOFF_COMPLETED_KEYS=set()
 
@@ -931,7 +932,9 @@ def capture_cycle_snapshot():
     if not head: raise SystemExit("Cannot establish pre-stop child head")
     genesis=json.loads((STATE/"genesis.json").read_text())
     layout=h.discover_databases()
-    h.clean_stop()
+    bounded_clean_stop("Graceful canonical cycle shutdown")
+    completed_handoff_stage()
+    heartbeat_stage("Archive canonical cycle snapshot")
     h.SNAP.mkdir(exist_ok=False)
     archive=h.SNAP/"snapshot.tar.gz"
     dirs=[str(pathlib.PurePosixPath(layout["instance"])/name) for name in layout["dirs"]]
@@ -942,6 +945,8 @@ def capture_cycle_snapshot():
               "configSha":os.environ["GITHUB_SHA"],"genesis":genesis,"block":head,"layout":layout,
               "bytes":archive.stat().st_size,"sha256":h.file_digest(archive)}
     (h.SNAP/"manifest.json").write_text(json.dumps(manifest,indent=2)+"\n")
+    completed_handoff_stage()
+    heartbeat_stage("Record canonical cycle handoff")
     return manifest
 
 def restore_cycle_snapshot(manifest, source_run=PREDECESSOR, source_campaign=CAMPAIGN, source_sha=None):
