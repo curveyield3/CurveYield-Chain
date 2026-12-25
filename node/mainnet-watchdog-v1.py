@@ -12,11 +12,28 @@ def measured_budget(seconds,multiplier,basis):
     return max(1.0,raw),("operator-approved 1-second minimum for subsecond measured stage" if raw<1.0 else basis+(" (4x short historical completion)" if seconds<60 else ""))
 
 def budget(policy,phase,label,serving=False,stage_key=None):
+    seconds,basis=_base_budget(policy,phase,label,serving,stage_key)
+    # Operator approved: extend every existing sub-minute stage deadline 4x.
+    # This affects watchdog limits only; scheduled polling sleeps are unchanged.
+    if seconds < 60:
+        return seconds*4, basis+"; operator-approved 4x sub-minute limit"
+    return seconds,basis
+
+def _base_budget(policy,phase,label,serving=False,stage_key=None):
     name=group(label)
     if policy["mode"] not in ("testing","production"): raise ValueError("invalid watchdog mode")
     multiplier=policy[policy["mode"]+"_multiplier"]
     if name in ("Scheduled node serving interval","Scheduled successor polling interval"):
         return 10*multiplier,"2x/4x configured 10-second service interval"
+    if name=="Graceful canonical cycle shutdown":
+        # Live DB flushing is bounded by the existing stop/inspect/remove
+        # subprocess timeouts (75+8+8); startup observer timing is not comparable.
+        return policy["legacy_bounds_seconds"][name],"bounded clean live Nitro shutdown"
+    if name=="Incumbent job terminated":
+        # This is a scheduled service/terminal-state wait, not processing latency.
+        # A successor may be dispatched at minute 315 before the incumbent's
+        # existing minute-350 job deadline. Do not reuse an earlier quick exit.
+        return 35*60,"bounded incumbent remaining job window (350-315 minutes)"
     if stage_key and stage_key in policy["stage_seconds"]:
         return measured_budget(policy["stage_seconds"][stage_key],multiplier,"measured phase/occurrence hard stage upper bound")
     if name in policy["stage_seconds"]:
